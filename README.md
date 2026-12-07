@@ -25,7 +25,7 @@ fun main() {
 }
 ```
 
-`println` is a function that prints its argument, followed by a newline, to standard output. `print` behaves identically but omits the trailing newline. Both accept any type that implements `std::fmt::Display`; `str`, `String`, `bool`, `char`, the integer types, and `f32`/`f64` implement it today.
+`println` is a function that prints its argument, followed by a newline, to standard output. `print` behaves identically but omits the trailing newline.
 
 ### Running a program
 
@@ -150,7 +150,7 @@ fun add(x: i32, y: i32) -> i32 {
 Parameter types and return types must always be annotated; only local variable types are inferred. For trivially copyable types, parameters are passed by value. 
 For non-trivially-copyable types, a parameter can be passed in one of three ways:
 
-**1. Immutable borrow** — the callee may read but not mutate or move the argument:
+**1. Immutable borrow**: the callee may read but not mutate or move the argument:
 
 ```phi
 fun print_both(x: &String, y: &String) {
@@ -159,7 +159,7 @@ fun print_both(x: &String, y: &String) {
 }
 ```
 
-**2. Mutable borrow** — the callee may read and mutate the argument, but not move it out:
+**2. Mutable borrow**: the callee may read and mutate the argument, but not move or destroy it:
 
 ```phi
 fun append_bang(x: &mut String) {
@@ -167,7 +167,7 @@ fun append_bang(x: &mut String) {
 }
 ```
 
-**3. Ownership transfer** — the callee receives the value and now owns it. it may further move it, mutate it, return it, or let it drop:
+**3. Ownership transfer**: the callee receives the value and now owns it. it may further move it, mutate it, return it, or let it drop:
 
 ```phi
 fun framed(base: String) -> String {
@@ -181,7 +181,7 @@ let title = framed(greeting);  // greeting is gone now (String isn't trivial)
 
 ### Closures
 
-Closures are written the same way as in Rust:
+The syntax for closures is similar to that of Rust:
 
 ```phi
 let add = |x: i32, y: i32| -> i32 { x + y };
@@ -197,7 +197,7 @@ let doubled = xs.map(|x| x * 2);
 
 ### Function types
 
-The type of a function or closure is written `fun(ParamType, ...) -> ReturnType`, and is used anywhere a closure or function is passed or stored as a value — most commonly a higher-order function's parameter type:
+The type of a function or closure is written `fun(ParamType, ...) -> ReturnType`:
 
 ```phi
 fun apply_twice(f: fun(i32) -> i32, x: i32) -> i32 {
@@ -207,7 +207,7 @@ fun apply_twice(f: fun(i32) -> i32, x: i32) -> i32 {
 apply_twice(|x| x + 1, 5);
 ```
 
-A function type with no `->` — `fun(String)` — describes a function that doesn't return a value. Function types nest like any other type, so `fun(fun(i32) -> i32) -> fun() -> bool` is the type of a function that takes an `i32 -> i32` function and returns a `() -> bool` function.
+A function type with no `->` (such as `fun(String)`) describes a function that doesn't return a value.
 
 ---
 
@@ -234,7 +234,7 @@ fun main() {
 
 ### Bounding a projection explicitly with `with`
 
-A `with` block gives one or more projections a fixed, declared lifetime — the block itself — rather than leaving the end point to be inferred from last use:
+A `with` block gives one or more projections a fixed, declared lifetime (the scope of the block itself) rather than leaving the end point to be inferred from last use:
 
 ```phi
 let mut point = Point { x: 1, y: 2 };
@@ -266,7 +266,7 @@ fun min(x: &mut i32, y: &mut i32) -> &mut i32 {
 ```
 The use of any does not have any impact on the performance of the program. The compiler generates a separate function underneath the hood for each mode.
 
-As long as the returned projection lives — which may be a single line if it is used inline at the call site — the source parameters are subject to the same aliasing rules as any local projection. For example, if a function returns a mutable projection which is stored into a variable, the source parameters cannot be read, mutated, moved, or destroyed while the returned projection lives.
+As long as the returned projection lives, which may be a single line if it is used inline at the call site, the source parameters are subject to the same aliasing rules as any local projection. For example, if a function returns a mutable projection which is stored into a variable, the source parameters cannot be read, mutated, moved, or destroyed while the returned projection lives.
 
 ### Rules
 
@@ -297,7 +297,7 @@ for i in 0..5 {
 }
 ```
 
-Looping over a data structure uses projections, and the loop's binding mode is written explicitly after the `in`:
+We can borrow the contents of a data structure using projections. Similarly, we can also consume the data structure:
 
 ```phi
 for x in &a {
@@ -327,7 +327,7 @@ if x < 5 {
 let label = if x < 5 { "small" } else { "large" };
 ```
 
-`if`, `match`,`spawn`, and `concurrent` are the only constructs usable as expressions. `while` and `for` are always statements and never produce a value.
+`if` and `match` are the only constructs usable as expressions. `while` and `for` cannot return a value.
 
 ### Pattern matching with statements
 
@@ -436,7 +436,7 @@ extend Pair {
 
 ## 10. Enums and Pattern Matching
 
-Phi is not an object-oriented language — there is no inheritance. Polymorphism is achieved through sum types called enums.
+Phi is not an object-oriented language; there is no inheritance. Polymorphism is achieved through sum types called enums.
 
 ```phi
 struct Rectangle {
@@ -493,7 +493,7 @@ A variant is built by naming it after a `.`, and the payload is written the way 
 | `square: { l: f64 }` | `.square { l: 4.0 }` |
 | `nothing,` | `.nothing` |
 
-Parentheses hold exactly one value, whatever its type. Braces are only for a payload declared inline as an anonymous struct, because only then do the field names belong to the variant's own declaration. `.square { l }` is shorthand for `.square { l: l }`.
+Parentheses hold exactly one value, whatever its type. Braces are only for a payload declared inline as an anonymous struct, because only then do the field names belong to the variant's own declaration. We can write `.square { l }` as  a shorthand for `.square { l: l }`.
 
 The leading `.` allows you to elide the enum type and have the compiler infer it from the context of the program. You may also name it explicitly when it is ambiguous what enum you are referring to or when it is clearer to be explicit.
 
