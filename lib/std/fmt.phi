@@ -1,6 +1,9 @@
 module std::fmt;
 
+import core::option::Option;
+import core::result::Result;
 import std::string::String;
+import std::vector::Vector;
 
 public trait Display {
     fun fmt(&self, out: &mut String);
@@ -97,6 +100,271 @@ extend f32 with Display {
 extend f64 with Display {
     fun fmt(&self, out: &mut String) {
         out.push_f64(*self);
+    }
+}
+
+extend<T: Display> Option<T> with Display {
+    fun fmt(&self, out: &mut String) {
+        match self {
+            .some(value) => {
+                out.push_str("some(");
+                value.fmt(&mut *out);
+                out.push_char(')');
+            }
+            .none => {
+                out.push_str("none");
+            }
+        }
+    }
+}
+
+extend<T: Display, E: Display> Result<T, E> with Display {
+    fun fmt(&self, out: &mut String) {
+        match self {
+            .ok(value) => {
+                out.push_str("ok(");
+                value.fmt(&mut *out);
+                out.push_char(')');
+            }
+            .err(error) => {
+                out.push_str("err(");
+                error.fmt(&mut *out);
+                out.push_char(')');
+            }
+        }
+    }
+}
+
+extend<T: Display> Vector<T> with Display {
+    fun fmt(&self, out: &mut String) {
+        out.push_char('[');
+        for index in 0..self.len() {
+            if index > 0 {
+                out.push_str(", ");
+            }
+            self[index].fmt(&mut *out);
+        }
+        out.push_char(']');
+    }
+}
+
+extend<T0: Display, T1: Display> (T0, T1) with Display {
+    fun fmt(&self, out: &mut String) {
+        out.push_char('(');
+        self.0.fmt(&mut *out);
+        out.push_str(", ");
+        self.1.fmt(&mut *out);
+        out.push_char(')');
+    }
+}
+
+extend<T0: Display, T1: Display, T2: Display> (T0, T1, T2) with Display {
+    fun fmt(&self, out: &mut String) {
+        out.push_char('(');
+        self.0.fmt(&mut *out);
+        out.push_str(", ");
+        self.1.fmt(&mut *out);
+        out.push_str(", ");
+        self.2.fmt(&mut *out);
+        out.push_char(')');
+    }
+}
+
+extend<T0: Display, T1: Display, T2: Display, T3: Display> (T0, T1, T2, T3) with Display {
+    fun fmt(&self, out: &mut String) {
+        out.push_char('(');
+        self.0.fmt(&mut *out);
+        out.push_str(", ");
+        self.1.fmt(&mut *out);
+        out.push_str(", ");
+        self.2.fmt(&mut *out);
+        out.push_str(", ");
+        self.3.fmt(&mut *out);
+        out.push_char(')');
+    }
+}
+
+extend<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display> (T0, T1, T2, T3, T4) with Display {
+    fun fmt(&self, out: &mut String) {
+        out.push_char('(');
+        self.0.fmt(&mut *out);
+        out.push_str(", ");
+        self.1.fmt(&mut *out);
+        out.push_str(", ");
+        self.2.fmt(&mut *out);
+        out.push_str(", ");
+        self.3.fmt(&mut *out);
+        out.push_str(", ");
+        self.4.fmt(&mut *out);
+        out.push_char(')');
+    }
+}
+
+extend<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Display> (T0, T1, T2, T3, T4, T5) with Display {
+    fun fmt(&self, out: &mut String) {
+        out.push_char('(');
+        self.0.fmt(&mut *out);
+        out.push_str(", ");
+        self.1.fmt(&mut *out);
+        out.push_str(", ");
+        self.2.fmt(&mut *out);
+        out.push_str(", ");
+        self.3.fmt(&mut *out);
+        out.push_str(", ");
+        self.4.fmt(&mut *out);
+        out.push_str(", ");
+        self.5.fmt(&mut *out);
+        out.push_char(')');
+    }
+}
+
+extend<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Display, T6: Display> (T0, T1, T2, T3, T4, T5, T6) with Display {
+    fun fmt(&self, out: &mut String) {
+        out.push_char('(');
+        self.0.fmt(&mut *out);
+        out.push_str(", ");
+        self.1.fmt(&mut *out);
+        out.push_str(", ");
+        self.2.fmt(&mut *out);
+        out.push_str(", ");
+        self.3.fmt(&mut *out);
+        out.push_str(", ");
+        self.4.fmt(&mut *out);
+        out.push_str(", ");
+        self.5.fmt(&mut *out);
+        out.push_str(", ");
+        self.6.fmt(&mut *out);
+        out.push_char(')');
+    }
+}
+
+extend<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Display, T6: Display, T7: Display> (T0, T1, T2, T3, T4, T5, T6, T7) with Display {
+    fun fmt(&self, out: &mut String) {
+        out.push_char('(');
+        self.0.fmt(&mut *out);
+        out.push_str(", ");
+        self.1.fmt(&mut *out);
+        out.push_str(", ");
+        self.2.fmt(&mut *out);
+        out.push_str(", ");
+        self.3.fmt(&mut *out);
+        out.push_str(", ");
+        self.4.fmt(&mut *out);
+        out.push_str(", ");
+        self.5.fmt(&mut *out);
+        out.push_str(", ");
+        self.6.fmt(&mut *out);
+        out.push_str(", ");
+        self.7.fmt(&mut *out);
+        out.push_char(')');
+    }
+}
+
+extend<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Display, T6: Display, T7: Display, T8: Display> (T0, T1, T2, T3, T4, T5, T6, T7, T8) with Display {
+    fun fmt(&self, out: &mut String) {
+        out.push_char('(');
+        self.0.fmt(&mut *out);
+        out.push_str(", ");
+        self.1.fmt(&mut *out);
+        out.push_str(", ");
+        self.2.fmt(&mut *out);
+        out.push_str(", ");
+        self.3.fmt(&mut *out);
+        out.push_str(", ");
+        self.4.fmt(&mut *out);
+        out.push_str(", ");
+        self.5.fmt(&mut *out);
+        out.push_str(", ");
+        self.6.fmt(&mut *out);
+        out.push_str(", ");
+        self.7.fmt(&mut *out);
+        out.push_str(", ");
+        self.8.fmt(&mut *out);
+        out.push_char(')');
+    }
+}
+
+extend<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Display, T6: Display, T7: Display, T8: Display, T9: Display> (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9) with Display {
+    fun fmt(&self, out: &mut String) {
+        out.push_char('(');
+        self.0.fmt(&mut *out);
+        out.push_str(", ");
+        self.1.fmt(&mut *out);
+        out.push_str(", ");
+        self.2.fmt(&mut *out);
+        out.push_str(", ");
+        self.3.fmt(&mut *out);
+        out.push_str(", ");
+        self.4.fmt(&mut *out);
+        out.push_str(", ");
+        self.5.fmt(&mut *out);
+        out.push_str(", ");
+        self.6.fmt(&mut *out);
+        out.push_str(", ");
+        self.7.fmt(&mut *out);
+        out.push_str(", ");
+        self.8.fmt(&mut *out);
+        out.push_str(", ");
+        self.9.fmt(&mut *out);
+        out.push_char(')');
+    }
+}
+
+extend<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Display, T6: Display, T7: Display, T8: Display, T9: Display, T10: Display> (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10) with Display {
+    fun fmt(&self, out: &mut String) {
+        out.push_char('(');
+        self.0.fmt(&mut *out);
+        out.push_str(", ");
+        self.1.fmt(&mut *out);
+        out.push_str(", ");
+        self.2.fmt(&mut *out);
+        out.push_str(", ");
+        self.3.fmt(&mut *out);
+        out.push_str(", ");
+        self.4.fmt(&mut *out);
+        out.push_str(", ");
+        self.5.fmt(&mut *out);
+        out.push_str(", ");
+        self.6.fmt(&mut *out);
+        out.push_str(", ");
+        self.7.fmt(&mut *out);
+        out.push_str(", ");
+        self.8.fmt(&mut *out);
+        out.push_str(", ");
+        self.9.fmt(&mut *out);
+        out.push_str(", ");
+        self.10.fmt(&mut *out);
+        out.push_char(')');
+    }
+}
+
+extend<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Display, T6: Display, T7: Display, T8: Display, T9: Display, T10: Display, T11: Display> (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11) with Display {
+    fun fmt(&self, out: &mut String) {
+        out.push_char('(');
+        self.0.fmt(&mut *out);
+        out.push_str(", ");
+        self.1.fmt(&mut *out);
+        out.push_str(", ");
+        self.2.fmt(&mut *out);
+        out.push_str(", ");
+        self.3.fmt(&mut *out);
+        out.push_str(", ");
+        self.4.fmt(&mut *out);
+        out.push_str(", ");
+        self.5.fmt(&mut *out);
+        out.push_str(", ");
+        self.6.fmt(&mut *out);
+        out.push_str(", ");
+        self.7.fmt(&mut *out);
+        out.push_str(", ");
+        self.8.fmt(&mut *out);
+        out.push_str(", ");
+        self.9.fmt(&mut *out);
+        out.push_str(", ");
+        self.10.fmt(&mut *out);
+        out.push_str(", ");
+        self.11.fmt(&mut *out);
+        out.push_char(')');
     }
 }
 

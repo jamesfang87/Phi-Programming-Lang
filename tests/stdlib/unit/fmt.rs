@@ -93,3 +93,89 @@ fun main() {
         "(1, 2)\n",
     );
 }
+
+#[test]
+fn display_formats_option() {
+    run(
+        "fmt_option",
+        r#"module app;
+fun main() {
+    let some = Option.some(42);
+    let none: Option<i32> = .none;
+    println(some);
+    println(none);
+}
+"#,
+        "some(42)\nnone\n",
+    );
+}
+
+#[test]
+fn display_formats_result() {
+    run(
+        "fmt_result",
+        r#"module app;
+fun main() {
+    let ok: Result<i32, str> = .ok(7);
+    let err: Result<i32, str> = .err("boom");
+    println(ok);
+    println(err);
+}
+"#,
+        "ok(7)\nerr(boom)\n",
+    );
+}
+
+#[test]
+fn display_formats_vector() {
+    run(
+        "fmt_vector",
+        r#"module app;
+import std::vector::Vector;
+fun main() {
+    let mut values: Vector<i32> = Vector::empty();
+    values.push(1);
+    values.push(2);
+    values.push(3);
+    println(values);
+
+    let empty: Vector<i32> = Vector::empty();
+    println(empty);
+}
+"#,
+        "[1, 2, 3]\n[]\n",
+    );
+}
+
+#[test]
+fn display_formats_tuples() {
+    run(
+        "fmt_tuples",
+        r#"module app;
+fun main() {
+    println((1, 2));
+    println((1, 2, 3));
+    println((1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12));
+}
+"#,
+        "(1, 2)\n(1, 2, 3)\n(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)\n",
+    );
+}
+
+#[test]
+fn display_formats_nested_containers() {
+    run(
+        "fmt_nested",
+        r#"module app;
+import std::vector::Vector;
+fun main() {
+    let mut values: Vector<Option<i32>> = Vector::empty();
+    values.push(Option.some(1));
+    values.push(.none);
+    println(values);
+    println(Option.some((1, "two")));
+}
+"#,
+        "[some(1), none]\nsome((1, two))\n",
+    );
+}
