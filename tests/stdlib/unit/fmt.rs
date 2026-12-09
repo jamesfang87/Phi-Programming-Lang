@@ -76,7 +76,7 @@ fn a_user_type_can_implement_display() {
 import std::fmt::Display;
 import std::string::String;
 struct Point { x: i32, y: i32 }
-extend Point with Display {
+impl Point with Display {
     fun fmt(&self, out: &mut String) {
         out.push_char('(');
         out.push_i64(self.x as i64);

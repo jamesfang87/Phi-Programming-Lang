@@ -84,6 +84,28 @@ impl<'s> Parser<'s> {
                         Ty::new(
                             TyKind::Projection {
                                 base: Box::new(base),
+                                trait_path: None,
+                                name,
+                            },
+                            span,
+                        )
+                    })
+                    .boxed();
+
+                let qualified_projection_ty = self
+                    .kind(TokenKind::OpenAngle)
+                    .then(ty.clone())
+                    .then_ignore(self.kind(TokenKind::AsKw))
+                    .then(self.path_parser())
+                    .then_ignore(self.kind(TokenKind::CloseAngle))
+                    .then_ignore(self.kind(TokenKind::DoubleColon))
+                    .then(self.ident_parser())
+                    .map(|(((open_tok, base), trait_path), name)| {
+                        let span = open_tok.span.merge(name.span);
+                        Ty::new(
+                            TyKind::Projection {
+                                base: Box::new(base),
+                                trait_path: Some(trait_path),
                                 name,
                             },
                             span,
@@ -150,6 +172,7 @@ impl<'s> Parser<'s> {
 
                 let any_target = choice((
                     self_projection_ty.clone(),
+                    qualified_projection_ty.clone(),
                     self_ty.clone(),
                     primitive_ty.clone(),
                     path_ty.clone(),
@@ -164,6 +187,23 @@ impl<'s> Parser<'s> {
                     .map(|(any_tok, inner_ty)| {
                         let span = any_tok.span.merge(inner_ty.span);
                         Ty::new(TyKind::Any(Box::new(inner_ty)), span)
+                    })
+                    .boxed();
+
+                let impl_trait_ty = self
+                    .kind(TokenKind::ImplKw)
+                    .then(
+                        self.bound_parser(ty.clone().boxed())
+                            .separated_by(self.kind(TokenKind::Plus))
+                            .at_least(1)
+                            .collect::<Vec<_>>(),
+                    )
+                    .map(|(impl_tok, bounds)| {
+                        let end = bounds
+                            .last()
+                            .expect("at least one bound follows `impl`")
+                            .span;
+                        Ty::new(TyKind::ImplTrait(bounds), impl_tok.span.merge(end))
                     })
                     .boxed();
 
@@ -220,6 +260,7 @@ impl<'s> Parser<'s> {
 
                 let iso_target = choice((
                     self_projection_ty.clone(),
+                    qualified_projection_ty.clone(),
                     self_ty.clone(),
                     primitive_ty.clone(),
                     path_ty.clone(),
@@ -242,6 +283,7 @@ impl<'s> Parser<'s> {
                     |ref_ty: Recursive<dyn ChumskyParser<'a, &'a [Token], Ty, Extra<'a>>>| {
                         let ref_target = choice((
                             self_projection_ty.clone(),
+                            qualified_projection_ty.clone(),
                             self_ty.clone(),
                             dyn_ty.clone(),
                             iso_ty.clone(),
@@ -314,12 +356,14 @@ impl<'s> Parser<'s> {
 
                 choice((
                     self_projection_ty,
+                    qualified_projection_ty,
                     self_ty,
                     dyn_ty,
                     any_ty,
                     iso_ty,
                     ref_ty,
                     fun_ty,
+                    impl_trait_ty,
                     primitive_ty,
                     tuple_ty,
                     array_ty,
@@ -500,6 +544,76 @@ mod tests {
     fn self_type_parses_as_its_own_kind() {
         let ty = parse_ty("Self");
         assert!(matches!(ty.kind, TyKind::SelfTy));
+    }
+
+    #[test]
+    fn parses_self_projection_without_a_trait_path() {
+        let ty = parse_ty("Self::Item");
+        match &ty.kind {
+            TyKind::Projection {
+                base,
+                trait_path,
+                name,
+            } => {
+                assert!(matches!(base.kind, TyKind::SelfTy));
+                assert!(trait_path.is_none());
+                assert_eq!(crate::testing::resolve(name.text), "Item");
+            }
+            other => panic!("expected a projection type, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_a_qualified_projection() {
+        let ty = parse_ty("<T as Container>::Item");
+        match &ty.kind {
+            TyKind::Projection {
+                base,
+                trait_path,
+                name,
+            } => {
+                assert_eq!(base_name(base), "T");
+                let path = trait_path.as_ref().expect("expected the trait path");
+                assert_eq!(crate::testing::resolve(path.segments[0].text), "Container");
+                assert_eq!(crate::testing::resolve(name.text), "Item");
+            }
+            other => panic!("expected a projection type, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_impl_trait_with_one_bound() {
+        let ty = parse_ty("impl Shape");
+        match &ty.kind {
+            TyKind::ImplTrait(bounds) => {
+                assert_eq!(bounds.len(), 1);
+                assert_eq!(
+                    crate::testing::resolve(bounds[0].path.segments[0].text),
+                    "Shape"
+                );
+            }
+            other => panic!("expected an impl trait type, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_impl_trait_with_several_bounds() {
+        let ty = parse_ty("impl Shape + Named<i32>");
+        match &ty.kind {
+            TyKind::ImplTrait(bounds) => {
+                assert_eq!(bounds.len(), 2);
+                assert_eq!(
+                    crate::testing::resolve(bounds[0].path.segments[0].text),
+                    "Shape"
+                );
+                assert_eq!(
+                    crate::testing::resolve(bounds[1].path.segments[0].text),
+                    "Named"
+                );
+                assert_eq!(bounds[1].args.len(), 1);
+            }
+            other => panic!("expected an impl trait type, got {other:?}"),
+        }
     }
 
     #[test]

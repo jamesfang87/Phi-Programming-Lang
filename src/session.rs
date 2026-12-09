@@ -8,10 +8,40 @@ use crate::diagnostics::{Diagnostic, Diagnostics};
 use crate::driver::source::FileOrigin;
 use crate::driver::source::{SrcFile, SrcMap, SrcSpan};
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct PointerWidth(u32);
+
+impl PointerWidth {
+    pub fn host() -> Self {
+        PointerWidth(usize::BITS)
+    }
+
+    pub fn bits(self) -> u32 {
+        self.0
+    }
+
+    pub fn bytes(self) -> u64 {
+        u64::from(self.0 / 8)
+    }
+}
+
+impl Default for PointerWidth {
+    fn default() -> Self {
+        PointerWidth::host()
+    }
+}
+
+impl From<u32> for PointerWidth {
+    fn from(bits: u32) -> Self {
+        PointerWidth(bits)
+    }
+}
+
 pub struct Session {
     sources: RefCell<SrcMap>,
     interner: RefCell<Interner>,
     diagnostics: RefCell<Diagnostics>,
+    pointer_width: PointerWidth,
 }
 
 impl Default for Session {
@@ -26,7 +56,12 @@ impl Session {
             sources: RefCell::new(SrcMap::new()),
             interner: RefCell::new(Interner::new()),
             diagnostics: RefCell::new(Diagnostics::new()),
+            pointer_width: PointerWidth::host(),
         }
+    }
+
+    pub fn pointer_width(&self) -> PointerWidth {
+        self.pointer_width
     }
 
     // ---------------------------------------------------------------

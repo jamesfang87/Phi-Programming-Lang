@@ -1,4 +1,4 @@
-//! Collecting the program's trait knowledge: reading every `extend` header and building the
+//! Collecting the program's trait knowledge: reading every `impl` header and building the
 //! index the rest of type checking looks traits and methods up in.
 
 use std::collections::HashMap;
@@ -16,7 +16,7 @@ use crate::typeck::Typeck;
 use crate::typeck::traits::TraitRef;
 use crate::typeck::ty::{Ty, TyKind};
 
-/// The kind of type an `extend` block is keyed on, without its arguments: every `Wrap<i32>`
+/// The kind of type an `impl` block is keyed on, without its arguments: every `Wrap<i32>`
 /// and `Wrap<bool>` share the head `Adt(Wrap)`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum TypeHead {
@@ -43,10 +43,10 @@ fn sort_key(head: &TypeHead) -> (u8, usize) {
     }
 }
 
-/// Every `extend` block, grouped by the type it extends.
+/// Every `impl` block, grouped by the type it extends.
 #[derive(Default)]
 pub struct ExtendIndex {
-    /// Type -> all the blocks that extend it, in declaration order.
+    /// Type -> all the blocks that implement it, in declaration order.
     by_type: HashMap<TypeHead, Vec<DefId>>,
 
     /// Extend block -> the trait it implements, when it implements one.
@@ -65,13 +65,13 @@ impl ExtendIndex {
         }
     }
 
-    /// Returns an Option representing which trait `block` (an extend block) implements
+    /// Returns an Option representing which trait `block` (an impl block) implements
     /// If it does not implement a trait, return `None`
     pub fn trait_of(&self, block: DefId) -> Option<&TraitRef> {
         self.by_block.get(&block)
     }
 
-    /// Returns the DefIds of the extend blocks blocks extending `head`
+    /// Returns the DefIds of the impl blocks blocks extending `head`
     pub fn for_type(&self, head: TypeHead) -> &[DefId] {
         self.by_type.get(&head).map_or(&[], Vec::as_slice)
     }
@@ -91,7 +91,7 @@ impl ExtendIndex {
             .collect()
     }
 
-    /// Returns every pair of blocks that extend the same type head. Only these pairs can overlap.
+    /// Returns every pair of blocks that implement the same type head. Only these pairs can overlap.
     pub fn pairs_per_type(&self) -> Vec<(DefId, DefId)> {
         let mut pairs = Vec::new();
         for head in self.extended_types() {
@@ -114,7 +114,7 @@ impl ExtendIndex {
     }
 }
 
-/// A single `extend` block's header: what it extends, what it implements, and the parameters
+/// A single `impl` block's header: what it extends, what it implements, and the parameters
 /// left open while matching it.
 pub struct ExtendHeader {
     /// The block itself, which is what a diagnostic about it points at.
@@ -135,7 +135,7 @@ impl<'hir> Typeck<'hir> {
     // The collect phase
     // -----------------------------------------------------------------
 
-    /// Builds the trait knowledge the rest of type checking reads: for every `extend` block,
+    /// Builds the trait knowledge the rest of type checking reads: for every `impl` block,
     /// which type it extends and which trait it implements.
     pub fn collect_traits(&mut self) {
         let blocks: Vec<DefId> = self.extend_blocks().collect();
@@ -144,7 +144,7 @@ impl<'hir> Typeck<'hir> {
         }
     }
 
-    /// Records one `extend` block in the index, dropping it when the type it names cannot be
+    /// Records one `impl` block in the index, dropping it when the type it names cannot be
     /// extended.
     fn index_extend_block(&mut self, block: DefId) {
         let Some(head) = self.extend_head(block) else {
@@ -154,7 +154,7 @@ impl<'hir> Typeck<'hir> {
         self.extends.insert(head, block, trait_);
     }
 
-    /// Returns every `extend` block in the program.
+    /// Returns every `impl` block in the program.
     fn extend_blocks(&self) -> impl Iterator<Item = DefId> + '_ {
         let hir = self.hir;
         hir.def_ids()
@@ -179,7 +179,7 @@ impl<'hir> Typeck<'hir> {
     pub(crate) fn extended_type(&self, block: DefId) -> Ty {
         self.types
             .ty_of_def(block)
-            .expect("collect_extend records every extend block's self type")
+            .expect("collect_extend records every impl block's self type")
     }
 
     /// Returns the span of `block`'s `with`-clause trait path, or the whole block when it has
@@ -191,7 +191,7 @@ impl<'hir> Typeck<'hir> {
             .map_or(node.span, |path| path.span())
     }
 
-    /// Returns the type head `ty` is keyed on, or `None` for a type no `extend` block can name.
+    /// Returns the type head `ty` is keyed on, or `None` for a type no `impl` block can name.
     pub(crate) fn type_head(&self, ty: Ty) -> Option<TypeHead> {
         match *self.tcx.kind(ty) {
             TyKind::Adt { def, .. } => Some(TypeHead::Adt(def)),
@@ -264,7 +264,7 @@ impl<'hir> Typeck<'hir> {
     // -----------------------------------------------------------------
 
     /// Returns the index head `block`'s extended type maps to, reporting and rejecting the forms an
-    /// `extend` block is not allowed to name.
+    /// `impl` block is not allowed to name.
     fn extend_head(&self, block: DefId) -> Option<TypeHead> {
         let node = self.hir.extend(block);
         match &self.hir.ty(node.self_ty).kind {
@@ -283,7 +283,7 @@ impl<'hir> Typeck<'hir> {
                 }
                 Res::Err => None,
                 Res::SelfTy(_) | Res::Local(_) | Res::Function(_) => unreachable!(
-                    "an extend block's own path cannot resolve to Self, a local, a function, or \
+                    "an impl block's own path cannot resolve to Self, a local, a function, or \
                      a module"
                 ),
             },
@@ -305,6 +305,7 @@ impl<'hir> Typeck<'hir> {
                 None
             }
             HirTyKind::Projection { .. } => None,
+            HirTyKind::ImplTrait(_) => None,
             HirTyKind::Error => None,
         }
     }
@@ -331,7 +332,7 @@ impl<'hir> Typeck<'hir> {
             .map(|&id| {
                 self.types
                     .ty(id.into())
-                    .expect("collect_extend lowers every trait argument an extend block writes")
+                    .expect("collect_extend lowers every trait argument an impl block writes")
             })
             .collect();
 
@@ -403,7 +404,7 @@ mod tests {
     fn an_inherent_extend_is_indexed_against_the_type_it_extends() {
         let hir = lower_to_hir(
             "struct Foo {}
-             extend Foo { fun get(&self) {} }",
+             impl Foo { fun get(&self) {} }",
         );
         let checker = indexed(&hir);
 
@@ -411,7 +412,7 @@ mod tests {
         let block = checker.extends.for_type(foo(&checker))[0];
         assert!(
             checker.extends.trait_of(block).is_none(),
-            "an inherent extend has no trait"
+            "an inherent impl has no trait"
         );
         assert_eq!(hir.extend(block).methods.len(), 1);
         assert!(
@@ -423,7 +424,7 @@ mod tests {
 
     #[test]
     fn a_primitive_extend_is_indexed_against_the_primitive() {
-        let hir = lower_to_hir("extend i32 { fun get(&self) -> i32 { return *self; } }");
+        let hir = lower_to_hir("impl i32 { fun get(&self) -> i32 { return *self; } }");
         let checker = indexed(&hir);
 
         assert_eq!(checker.extends.len(), 1);
@@ -442,7 +443,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Show { fun show(&self); }
              struct Foo {}
-             extend Foo with Show { fun show(&self) {} }",
+             impl Foo with Show { fun show(&self) {} }",
         );
         let checker = indexed(&hir);
 
@@ -450,7 +451,7 @@ mod tests {
         let trait_ref = checker
             .extends
             .trait_of(block)
-            .expect("`extend Foo with Show` implements a trait");
+            .expect("`impl Foo with Show` implements a trait");
         assert!(trait_ref.args.is_empty());
         assert!(
             crate::testing::messages().is_empty(),
@@ -463,7 +464,7 @@ mod tests {
     fn an_impls_generics_are_the_blocks_own_parameters() {
         let hir = lower_to_hir(
             "struct Wrap<T> { inner: T }
-             extend<T> Wrap<T> { fun get(&self) {} }",
+             impl<T> Wrap<T> { fun get(&self) {} }",
         );
         let checker = indexed(&hir);
         let block = checker.extends.for_type(wrap(&checker))[0];
@@ -475,7 +476,7 @@ mod tests {
 
     #[test]
     fn a_tuple_extend_is_indexed_against_its_arity() {
-        let hir = lower_to_hir("extend (i32, i32) { fun get(&self) {} }");
+        let hir = lower_to_hir("impl (i32, i32) { fun get(&self) {} }");
         let checker = indexed(&hir);
 
         assert_eq!(checker.extends.len(), 1);
@@ -493,7 +494,7 @@ mod tests {
     fn extending_an_unsized_array_is_accepted() {
         let hir = lower_to_hir(
             "trait Show { fun show(&self); }
-             extend [i32] with Show { fun show(&self) {} }",
+             impl [i32] with Show { fun show(&self) {} }",
         );
         let checker = indexed(&hir);
 
@@ -509,17 +510,17 @@ mod tests {
     fn extending_a_type_parameter_is_reported_and_dropped() {
         let hir = lower_to_hir(
             "trait Show { fun show(&self); }
-             extend<T> T with Show { fun show(&self) {} }",
+             impl<T> T with Show { fun show(&self) {} }",
         );
         let checker = indexed(&hir);
 
         assert_eq!(
             crate::testing::messages(),
-            ["a generic type parameter cannot be extended"]
+            ["an impl block cannot target a generic type parameter"]
         );
         assert!(
             checker.extends.is_empty(),
-            "a rejected extend must not reach the index"
+            "a rejected impl must not reach the index"
         );
     }
 
@@ -527,14 +528,17 @@ mod tests {
     fn extending_any_is_reported_and_dropped() {
         let hir = lower_to_hir(
             "trait Show { fun show(&self); }
-             extend any i32 with Show { fun show(&self) {} }",
+             impl any i32 with Show { fun show(&self) {} }",
         );
         let checker = indexed(&hir);
 
-        assert_eq!(crate::testing::messages(), ["`any` cannot be extended"]);
+        assert_eq!(
+            crate::testing::messages(),
+            ["an impl block cannot target `any`"]
+        );
         assert!(
             checker.extends.is_empty(),
-            "a rejected extend must not reach the index"
+            "a rejected impl must not reach the index"
         );
     }
 
@@ -542,17 +546,17 @@ mod tests {
     fn extending_a_dyn_trait_is_reported_and_dropped() {
         let hir = lower_to_hir(
             "trait Show { fun show(&self); }
-             extend dyn Show with Show { fun show(&self) {} }",
+             impl dyn Show with Show { fun show(&self) {} }",
         );
         let checker = indexed(&hir);
 
         assert_eq!(
             crate::testing::messages(),
-            ["`dyn Trait` cannot be extended"]
+            ["an impl block cannot target `dyn Trait`"]
         );
         assert!(
             checker.extends.is_empty(),
-            "a rejected extend must not reach the index"
+            "a rejected impl must not reach the index"
         );
     }
 
@@ -560,17 +564,20 @@ mod tests {
     fn extending_a_trait_is_reported_and_dropped() {
         let hir = lower_to_hir(
             "trait Show { fun show(&self); }
-             extend Show { fun show(&self) {} }",
+             impl Show { fun show(&self) {} }",
         );
         let checker = indexed(&hir);
 
-        assert_eq!(crate::testing::messages(), ["a trait cannot be extended"]);
+        assert_eq!(
+            crate::testing::messages(),
+            ["an impl block cannot target a trait"]
+        );
         assert!(checker.extends.is_empty());
     }
 
     #[test]
     fn extending_an_unresolved_path_reports_nothing_further() {
-        let hir = lower_to_hir("extend Nope { fun get(&self) {} }");
+        let hir = lower_to_hir("impl Nope { fun get(&self) {} }");
         let checker = indexed(&hir);
 
         assert!(
@@ -586,7 +593,7 @@ mod tests {
         let hir = lower_to_hir(
             "struct Foo {}
              struct Bar {}
-             extend Foo with Bar {}",
+             impl Foo with Bar {}",
         );
         let checker = indexed(&hir);
 

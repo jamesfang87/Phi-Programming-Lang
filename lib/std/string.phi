@@ -16,7 +16,7 @@ public struct String {
 }
 
 
-extend String {
+impl String {
     public fun empty() -> String {
         return String { buf: new [0_u8; 0], len: 0 };
     }
@@ -382,7 +382,7 @@ extend String {
     }
 }
 
-extend String with Eq {
+impl String with Eq {
     fun eq(&self, other: &Self) -> bool {
         if self.len != other.len {
             return false;
@@ -391,7 +391,7 @@ extend String with Eq {
     }
 }
 
-extend String with Comparable {
+impl String with Comparable {
     fun less_than(&self, other: &Self) -> bool {
         let n = if self.len < other.len { self.len } else { other.len };
         let order = memcmp(self.as_bytes(), other.as_bytes(), n);
@@ -405,7 +405,7 @@ extend String with Comparable {
     }
 }
 
-extend String with Add<String> {
+impl String with Add<String> {
     fun add(&self, other: &String) -> String {
         let mut result = String { buf: new [0_u8; 0], len: 0 };
         result.push_str(self.as_str());
@@ -414,7 +414,7 @@ extend String with Add<String> {
     }
 }
 
-extend String with Add<str> {
+impl String with Add<str> {
     fun add(&self, other: &str) -> String {
         let mut result = String { buf: new [0_u8; 0], len: 0 };
         result.push_str(self.as_str());
@@ -423,7 +423,7 @@ extend String with Add<str> {
     }
 }
 
-extend str with Add<String> {
+impl str with Add<String> {
     type Output = String;
     fun add(&self, other: &String) -> String {
         let mut result = String { buf: new [0_u8; 0], len: 0 };

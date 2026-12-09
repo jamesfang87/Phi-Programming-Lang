@@ -9,19 +9,19 @@ public trait Display {
     fun fmt(&self, out: &mut String);
 }
 
-extend str with Display {
+impl str with Display {
     fun fmt(&self, out: &mut String) {
         out.push_str(*self);
     }
 }
 
-extend String with Display {
+impl String with Display {
     fun fmt(&self, out: &mut String) {
         out.push_str(self.as_str());
     }
 }
 
-extend bool with Display {
+impl bool with Display {
     fun fmt(&self, out: &mut String) {
         if *self {
             out.push_str("true");
@@ -31,79 +31,79 @@ extend bool with Display {
     }
 }
 
-extend i8 with Display {
+impl i8 with Display {
     fun fmt(&self, out: &mut String) {
         out.push_i64(*self as i64);
     }
 }
 
-extend i16 with Display {
+impl i16 with Display {
     fun fmt(&self, out: &mut String) {
         out.push_i64(*self as i64);
     }
 }
 
-extend i32 with Display {
+impl i32 with Display {
     fun fmt(&self, out: &mut String) {
         out.push_i64(*self as i64);
     }
 }
 
-extend i64 with Display {
+impl i64 with Display {
     fun fmt(&self, out: &mut String) {
         out.push_i64(*self);
     }
 }
 
-extend u8 with Display {
+impl u8 with Display {
     fun fmt(&self, out: &mut String) {
         out.push_u64(*self as u64);
     }
 }
 
-extend u16 with Display {
+impl u16 with Display {
     fun fmt(&self, out: &mut String) {
         out.push_u64(*self as u64);
     }
 }
 
-extend u32 with Display {
+impl u32 with Display {
     fun fmt(&self, out: &mut String) {
         out.push_u64(*self as u64);
     }
 }
 
-extend u64 with Display {
+impl u64 with Display {
     fun fmt(&self, out: &mut String) {
         out.push_u64(*self);
     }
 }
 
-extend usize with Display {
+impl usize with Display {
     fun fmt(&self, out: &mut String) {
         out.push_u64(*self as u64);
     }
 }
 
-extend char with Display {
+impl char with Display {
     fun fmt(&self, out: &mut String) {
         out.push_char(*self);
     }
 }
 
-extend f32 with Display {
+impl f32 with Display {
     fun fmt(&self, out: &mut String) {
         out.push_f32(*self);
     }
 }
 
-extend f64 with Display {
+impl f64 with Display {
     fun fmt(&self, out: &mut String) {
         out.push_f64(*self);
     }
 }
 
-extend<T: Display> Option<T> with Display {
+impl<T: Display> Option<T> with Display {
     fun fmt(&self, out: &mut String) {
         match self {
             .some(value) => {
@@ -118,7 +118,7 @@ extend<T: Display> Option<T> with Display {
     }
 }
 
-extend<T: Display, E: Display> Result<T, E> with Display {
+impl<T: Display, E: Display> Result<T, E> with Display {
     fun fmt(&self, out: &mut String) {
         match self {
             .ok(value) => {
@@ -135,7 +135,7 @@ extend<T: Display, E: Display> Result<T, E> with Display {
     }
 }
 
-extend<T: Display> Vector<T> with Display {
+impl<T: Display> Vector<T> with Display {
     fun fmt(&self, out: &mut String) {
         out.push_char('[');
         for index in 0..self.len() {
@@ -148,7 +148,7 @@ extend<T: Display> Vector<T> with Display {
     }
 }
 
-extend<T0: Display, T1: Display> (T0, T1) with Display {
+impl<T0: Display, T1: Display> (T0, T1) with Display {
     fun fmt(&self, out: &mut String) {
         out.push_char('(');
         self.0.fmt(&mut *out);
@@ -158,7 +158,7 @@ extend<T0: Display, T1: Display> (T0, T1) with Display {
     }
 }
 
-extend<T0: Display, T1: Display, T2: Display> (T0, T1, T2) with Display {
+impl<T0: Display, T1: Display, T2: Display> (T0, T1, T2) with Display {
     fun fmt(&self, out: &mut String) {
         out.push_char('(');
         self.0.fmt(&mut *out);
@@ -170,7 +170,7 @@ extend<T0: Display, T1: Display, T2: Display> (T0, T1, T2) with Display {
     }
 }
 
-extend<T0: Display, T1: Display, T2: Display, T3: Display> (T0, T1, T2, T3) with Display {
+impl<T0: Display, T1: Display, T2: Display, T3: Display> (T0, T1, T2, T3) with Display {
     fun fmt(&self, out: &mut String) {
         out.push_char('(');
         self.0.fmt(&mut *out);
@@ -184,7 +184,7 @@ extend<T0: Display, T1: Display, T2: Display, T3: Display> (T0, T1, T2, T3) with
     }
 }
 
-extend<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display> (T0, T1, T2, T3, T4) with Display {
+impl<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display> (T0, T1, T2, T3, T4) with Display {
     fun fmt(&self, out: &mut String) {
         out.push_char('(');
         self.0.fmt(&mut *out);
@@ -200,7 +200,7 @@ extend<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display> (T0, T1,
     }
 }
 
-extend<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Display> (T0, T1, T2, T3, T4, T5) with Display {
+impl<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Display> (T0, T1, T2, T3, T4, T5) with Display {
     fun fmt(&self, out: &mut String) {
         out.push_char('(');
         self.0.fmt(&mut *out);
@@ -218,7 +218,7 @@ extend<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Disp
     }
 }
 
-extend<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Display, T6: Display> (T0, T1, T2, T3, T4, T5, T6) with Display {
+impl<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Display, T6: Display> (T0, T1, T2, T3, T4, T5, T6) with Display {
     fun fmt(&self, out: &mut String) {
         out.push_char('(');
         self.0.fmt(&mut *out);
@@ -238,7 +238,7 @@ extend<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Disp
     }
 }
 
-extend<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Display, T6: Display, T7: Display> (T0, T1, T2, T3, T4, T5, T6, T7) with Display {
+impl<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Display, T6: Display, T7: Display> (T0, T1, T2, T3, T4, T5, T6, T7) with Display {
     fun fmt(&self, out: &mut String) {
         out.push_char('(');
         self.0.fmt(&mut *out);
@@ -260,7 +260,7 @@ extend<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Disp
     }
 }
 
-extend<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Display, T6: Display, T7: Display, T8: Display> (T0, T1, T2, T3, T4, T5, T6, T7, T8) with Display {
+impl<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Display, T6: Display, T7: Display, T8: Display> (T0, T1, T2, T3, T4, T5, T6, T7, T8) with Display {
     fun fmt(&self, out: &mut String) {
         out.push_char('(');
         self.0.fmt(&mut *out);
@@ -284,7 +284,7 @@ extend<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Disp
     }
 }
 
-extend<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Display, T6: Display, T7: Display, T8: Display, T9: Display> (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9) with Display {
+impl<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Display, T6: Display, T7: Display, T8: Display, T9: Display> (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9) with Display {
     fun fmt(&self, out: &mut String) {
         out.push_char('(');
         self.0.fmt(&mut *out);
@@ -310,7 +310,7 @@ extend<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Disp
     }
 }
 
-extend<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Display, T6: Display, T7: Display, T8: Display, T9: Display, T10: Display> (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10) with Display {
+impl<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Display, T6: Display, T7: Display, T8: Display, T9: Display, T10: Display> (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10) with Display {
     fun fmt(&self, out: &mut String) {
         out.push_char('(');
         self.0.fmt(&mut *out);
@@ -338,7 +338,7 @@ extend<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Disp
     }
 }
 
-extend<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Display, T6: Display, T7: Display, T8: Display, T9: Display, T10: Display, T11: Display> (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11) with Display {
+impl<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Display, T6: Display, T7: Display, T8: Display, T9: Display, T10: Display, T11: Display> (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11) with Display {
     fun fmt(&self, out: &mut String) {
         out.push_char('(');
         self.0.fmt(&mut *out);
@@ -368,7 +368,7 @@ extend<T0: Display, T1: Display, T2: Display, T3: Display, T4: Display, T5: Disp
     }
 }
 
-extend<T: Display> &T with Display {
+impl<T: Display> &T with Display {
     fun fmt(&self, out: &mut String) {
         (**self).fmt(out);
     }

@@ -49,13 +49,14 @@ impl Literal {
     pub fn int(session: &Session, tok: Token) -> Literal {
         let (value, suffix) = numeric_literal_parts(session, tok);
         Literal::Int {
-            value: session.intern(&value),
+            value: session.intern(&literal::normalize_integer(&value)),
             suffix,
         }
     }
 
     pub fn negated_int(session: &Session, tok: Token) -> Literal {
         let (value, suffix) = numeric_literal_parts(session, tok);
+        let value = literal::normalize_integer(&value);
         Literal::Int {
             value: session.intern(&format!("-{value}")),
             suffix,
@@ -79,8 +80,15 @@ impl Literal {
     }
 
     pub fn string(session: &Session, tok: Token) -> Literal {
-        let inner = quoted_inner(&tok.text(session), '"');
-        Literal::Str(session.intern(&literal::decode_escapes(&inner)))
+        let text = tok.text(session);
+        let value = match literal::raw_string_inner(&text) {
+            Some(inner) => inner,
+            None => {
+                let inner = quoted_inner(&text, '"');
+                literal::decode_escapes(&inner)
+            }
+        };
+        Literal::Str(session.intern(&value))
     }
 
     pub fn char(session: &Session, tok: Token) -> Literal {
@@ -137,5 +145,35 @@ mod tests {
         };
         assert_eq!(crate::testing::resolve(value), "-1.5");
         assert_eq!(suffix.map(crate::testing::resolve), Some("f32"));
+    }
+
+    #[test]
+    fn radix_integer_literals_are_normalized_to_decimal() {
+        for (src, expected) in [("0xff", "255"), ("0b1010", "10"), ("0o755", "493")] {
+            let literal = Literal::int(crate::testing::session(), numeric_token(src));
+            let Literal::Int { value, suffix } = literal else {
+                panic!("expected an integer literal");
+            };
+            assert_eq!(crate::testing::resolve(value), expected, "for {src:?}");
+            assert!(suffix.is_none(), "for {src:?}");
+        }
+
+        let literal = Literal::int(crate::testing::session(), numeric_token("0xff_u8"));
+        let Literal::Int { value, suffix } = literal else {
+            panic!("expected an integer literal");
+        };
+        assert_eq!(crate::testing::resolve(value), "255");
+        assert_eq!(suffix.map(crate::testing::resolve), Some("u8"));
+    }
+
+    #[test]
+    fn raw_string_literals_do_not_decode_escapes() {
+        let (tokens, diagnostics) = crate::testing::lex_src(r#"r"a\nb""#);
+        assert_eq!(diagnostics, 0);
+        let literal = Literal::string(crate::testing::session(), tokens[0]);
+        let Literal::Str(value) = literal else {
+            panic!("expected a string literal");
+        };
+        assert_eq!(crate::testing::resolve(value), "a\\nb");
     }
 }

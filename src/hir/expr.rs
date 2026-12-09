@@ -83,8 +83,8 @@ pub enum ExprKind {
         scrutinee: ExprId,
         arms: Vec<ArmId>,
     },
-    /// A loop. `source` records whether it came from `while`, `for`, or a bare `loop`, since all
-    /// three converge to this one node during lowering.
+    /// A loop. `source` records whether it came from `while` or `for`, since both converge to
+    /// this one node during lowering.
     Loop {
         source: LoopSource,
         block: BlockId,

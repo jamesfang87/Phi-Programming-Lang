@@ -358,7 +358,7 @@ mod tests {
     #[test]
     fn rendering_a_cross_file_secondary_does_not_panic() {
         let decl: Vec<char> = "trait Show { fun show(self); }\n".chars().collect();
-        let use_: Vec<char> = "extend Foo with Show {}\n".chars().collect();
+        let use_: Vec<char> = "impl Foo with Show {}\n".chars().collect();
         let mut sources = SrcMap::new();
         let decl_at = sources.add_file("<decl>".to_string(), decl.clone(), FileOrigin::User);
         let use_at = sources.add_file("<use>".to_string(), use_.clone(), FileOrigin::User);

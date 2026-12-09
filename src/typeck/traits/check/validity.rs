@@ -136,7 +136,7 @@ mod tests {
         let hir = lower_to_hir(
             "struct Foo {}
              struct Wrap<T> { inner: T }
-             extend<T: Foo> Wrap<T> { fun a(&self) {} fun b(&self) {} }",
+             impl<T: Foo> Wrap<T> { fun a(&self) {} fun b(&self) {} }",
         );
 
         assert_eq!(validity(&hir), ["`Foo` is not a trait"]);
@@ -167,7 +167,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Index<K, V> { fun get(&self, key: K) -> V; }
              struct Map {}
-             extend Map with Index { fun get(&self, key: i32) -> bool {} }",
+             impl Map with Index { fun get(&self, key: i32) -> bool {} }",
         );
 
         assert_eq!(
@@ -180,7 +180,7 @@ mod tests {
     fn a_primitive_with_clause_missing_the_traits_arguments_is_reported() {
         let hir = lower_to_hir(
             "trait Index<K, V> { fun get(&self, key: K) -> V; }
-             extend i32 with Index { fun get(&self, key: i32) -> bool { return true; } }",
+             impl i32 with Index { fun get(&self, key: i32) -> bool { return true; } }",
         );
 
         assert_eq!(
@@ -194,7 +194,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Index<K, V> { fun get(&self, key: K) -> V; }
              struct Map {}
-             extend Map with Index<i32, bool> { fun get(&self, key: i32) -> bool {} }",
+             impl Map with Index<i32, bool> { fun get(&self, key: i32) -> bool {} }",
         );
 
         assert!(validity(&hir).is_empty());
@@ -204,7 +204,7 @@ mod tests {
     fn an_extend_block_applying_the_wrong_number_of_arguments_is_reported() {
         let hir = lower_to_hir(
             "struct Wrap<T> { inner: T }
-             extend Wrap<i32, bool> { fun get(&self) {} }",
+             impl Wrap<i32, bool> { fun get(&self) {} }",
         );
 
         assert_eq!(

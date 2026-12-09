@@ -67,7 +67,7 @@ struct Celsius {
     degrees: i32,
 }
 
-extend Celsius with Display {
+impl Celsius with Display {
     fun fmt(&self, out: &mut String) {
         self.degrees.fmt(&mut *out);
         out.push_str("C");

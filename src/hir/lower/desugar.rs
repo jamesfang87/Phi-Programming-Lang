@@ -37,8 +37,8 @@ impl OwnerLowerer<'_, '_> {
         }
     }
 
-    /// `while let pat = scrutinee { body }` ->
-    /// `loop { match scrutinee { pat => { body }, _ => break } }`.
+    /// `while let pat = scrutinee { body }` becomes a `Loop` whose body matches `scrutinee`
+    /// against `pat` and breaks when the pattern does not match.
     pub(super) fn lower_while_let(
         &mut self,
         pat: &ast::Pat,
@@ -81,7 +81,8 @@ impl OwnerLowerer<'_, '_> {
         })
     }
 
-    /// `while cond { body }` desugars to `loop { if !cond { break }; body }`.
+    /// `while cond { body }` desugars to a `Loop` whose first statement breaks when `cond` is
+    /// false, followed by `body`.
     pub(super) fn lower_while(&mut self, cond: &ast::Expr, body: &ast::Block) -> ExprId {
         let span = cond.span;
         self.synth_expr(span, |low, _loop_id| {
@@ -119,9 +120,9 @@ impl OwnerLowerer<'_, '_> {
         })
     }
 
-    /// `for pat in iter { body }`, desugared through the iterator protocol:
-    /// `{ let __iterable = iter; let mut __iter = __iterable.into_iter(); loop { match
-    /// __iter.next() { Some(pat) => { body }, None => break } } }`. See `LoopSource::For`.
+    /// `for pat in iter { body }`, desugared through the iterator protocol: binds `iter` to a
+    /// fresh local, calls `into_iter`, and runs a `Loop` whose body matches `next()` against
+    /// `Some(pat)`, breaking on `None`. See `LoopSource::For`.
     pub(super) fn lower_for(
         &mut self,
         pat: &ast::Pat,

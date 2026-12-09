@@ -17,7 +17,7 @@ pub fn report_operator_trait_missing(
         )
         .with_code(codes::OPERATOR_TRAIT_MISSING)
         .with_label(format!(
-            "this operator needs an `extend .. with {trait_name}` block providing it"
+            "this operator needs an `impl .. with {trait_name}` block providing it"
         )),
     );
 }

@@ -16,8 +16,6 @@ pub fn check(session: &Session, mir: &Mir) {
     }
 }
 
-/// Returns whether every path from the entry block reaches a `return`, so a function without an
-/// explicit trailing return is accepted.
 fn body_always_returns(body: &Body) -> bool {
     let solved = lattice::solve(
         body,
@@ -25,11 +23,7 @@ fn body_always_returns(body: &Body) -> bool {
         ReturnState::DoesNotReturn,
         meet,
         |entry, _id, block| match block.terminator.kind {
-            // A block that aborts cannot fall off the end, so it satisfies the check the same
-            // way an explicit `return` does.
-            TerminatorKind::Return
-            | TerminatorKind::Assert { .. }
-            | TerminatorKind::Unreachable => ReturnState::DoesReturn,
+            TerminatorKind::Return | TerminatorKind::Unreachable => ReturnState::DoesReturn,
             _ => *entry,
         },
     );
@@ -40,8 +34,6 @@ fn body_always_returns(body: &Body) -> bool {
         .all(|id| solved.exit(id) == Some(&ReturnState::DoesReturn))
 }
 
-/// Returns the meet of a block's predecessor states: `DoesReturn` only when every predecessor
-/// returns, and `entry` when it has no predecessors.
 fn meet(entry: &ReturnState, predecessor_states: &[&ReturnState]) -> ReturnState {
     if predecessor_states.is_empty() {
         return *entry;

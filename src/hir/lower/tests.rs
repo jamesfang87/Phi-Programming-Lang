@@ -47,7 +47,7 @@ fn only_function(hir: &Hir) -> (DefId, &Function) {
 
 #[test]
 fn every_definition_has_a_def_id_before_any_body_is_lowered() {
-    let hir = lower_to_hir("struct A {} fun f() {} enum E { x } trait T {} extend A {}");
+    let hir = lower_to_hir("struct A {} fun f() {} enum E { x } trait T {} impl A {}");
     assert_eq!(hir.def_ids().count(), 6);
 }
 
@@ -226,7 +226,7 @@ fn trait_functions_are_lowered_as_independent_owners() {
 
 #[test]
 fn extend_methods_and_generics_are_lowered() {
-    let hir = lower_to_hir("extend<T> Box<T> with Container<T> { fun get(&self) {} }");
+    let hir = lower_to_hir("impl<T> Box<T> with Container<T> { fun get(&self) {} }");
     let m = hir.root();
     assert_eq!(m.items.len(), 1);
     let id = m.items[0];
@@ -269,7 +269,7 @@ fn a_traits_generics_are_lowered_before_its_functions() {
 
 #[test]
 fn an_extend_blocks_generics_are_lowered_before_its_methods() {
-    let hir = lower_to_hir("struct S {} extend<T> S { fun get(self) -> T {} }");
+    let hir = lower_to_hir("struct S {} impl<T> S { fun get(self) -> T {} }");
     let extend_id = crate::testing::first_extend(&hir);
     let e = hir.extend(extend_id);
     assert_eq!(e.extend_generics.len(), 1);
@@ -386,7 +386,7 @@ fn a_methods_parent_is_its_trait_or_extend_block() {
     let hir = lower_to_hir(
         "trait T { fun t(self) {} }
          struct S {}
-         extend S with T { fun m(self) {} }",
+         impl S with T { fun m(self) {} }",
     );
     let root = hir.root();
     let trait_id = find_type(&hir, root, "T");

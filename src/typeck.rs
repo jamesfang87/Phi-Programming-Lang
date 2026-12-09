@@ -36,10 +36,12 @@ pub struct Typeck<'hir> {
 
 impl<'hir> Typeck<'hir> {
     pub fn new(session: &'hir Session, hir: &'hir Hir) -> Self {
+        let mut tcx = TyCtx::new();
+        tcx.set_pointer_width(session.pointer_width());
         Typeck {
             session,
             hir,
-            tcx: TyCtx::new(),
+            tcx,
             types: TypeResolutions::new(),
             unifier: Unifier::new(),
             extends: ExtendIndex::new(),

@@ -5,7 +5,7 @@ const PRELUDE: &str = "trait Show { fun show(&self); }
                        struct Bare {}
                        struct Wrap<T> { inner: T }
                        struct Sorted<T: Show> { inner: T }
-                       extend Foo with Show { fun show(&self) {} }";
+                       impl Foo with Show { fun show(&self) {} }";
 
 fn src(rest: &str) -> String {
     format!("{PRELUDE}\n{rest}")
@@ -38,7 +38,7 @@ fn an_obligation_carries_the_definition_whose_assumptions_prove_it() {
 #[test]
 fn a_method_is_proved_against_its_extend_blocks_bounds() {
     typeck_accepts(&src(
-        "extend<T: Show> Wrap<T> { fun get(&self, x: Sorted<T>) {} }",
+        "impl<T: Show> Wrap<T> { fun get(&self, x: Sorted<T>) {} }",
     ));
 }
 
@@ -54,7 +54,7 @@ fn a_traits_default_method_can_call_the_trait_it_is_declared_in() {
 
 #[test]
 fn a_conditional_impl_only_applies_when_its_own_bound_holds() {
-    let conditional = "extend<T: Show> Wrap<T> with Show { fun show(&self) {} }";
+    let conditional = "impl<T: Show> Wrap<T> with Show { fun show(&self) {} }";
     typeck_accepts(&src(&format!(
         "{conditional} fun f(x: Sorted<Wrap<Foo>>) {{}}"
     )));
@@ -91,9 +91,9 @@ fn a_dyn_satisfies_the_trait_it_names_and_no_other() {
 
 #[test]
 fn an_unresolved_goal_is_answered_the_same_way_whatever_the_declaration_order() {
-    let foo = "extend Wrap<Foo> with Add \
+    let foo = "impl Wrap<Foo> with Add \
                { fun add(&self, other: &Self) -> Self { return .{ inner: self.inner }; } }";
-    let bare = "extend Wrap<Bare> with Add \
+    let bare = "impl Wrap<Bare> with Add \
                 { fun add(&self, other: &Self) -> Self { return .{ inner: self.inner }; } }";
     let program = |blocks: String| {
         format!(
@@ -164,7 +164,7 @@ fn an_unmet_bound_points_at_the_bound_that_requires_it() {
 
 #[test]
 fn a_method_from_a_conditional_block_needs_that_blocks_bound() {
-    let conditional = "extend<T: Show> Wrap<T> with Show { fun show(&self) {} }";
+    let conditional = "impl<T: Show> Wrap<T> with Show { fun show(&self) {} }";
     typeck_accepts(&src(&format!(
         "{conditional} fun f(x: Wrap<Foo>) {{ x.show(); }}"
     )));
@@ -178,7 +178,7 @@ fn a_method_from_a_conditional_block_needs_that_blocks_bound() {
 
 #[test]
 fn two_conflicting_impls_are_reported_once_at_their_declarations() {
-    let messages = typeck_src(&src("extend Foo with Show { fun show(&self) {} }
+    let messages = typeck_src(&src("impl Foo with Show { fun show(&self) {} }
          fun f(x: Sorted<Foo>) {}"));
     assert_eq!(messages.len(), 2, "{messages:?}");
     assert!(

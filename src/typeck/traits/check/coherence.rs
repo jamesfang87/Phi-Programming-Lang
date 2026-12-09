@@ -17,7 +17,7 @@ impl<'hir> Typeck<'hir> {
         }
     }
 
-    // Checks for two distinct extend blocks (1) implementing the same trait and (2)
+    // Checks for two distinct impl blocks (1) implementing the same trait and (2)
     // declaring the same methods
     fn check_overlapping_extends(&mut self, first: DefId, second: DefId) {
         let (a, b) = (self.extend_header(first), self.extend_header(second));
@@ -59,7 +59,7 @@ impl<'hir> Typeck<'hir> {
         names
     }
 
-    /// Returns a Vec of the methods that this extend block declares.
+    /// Returns a Vec of the methods that this impl block declares.
     /// This also includes default implementations from Traits
     fn declared_methods(&self, extend: DefId) -> Vec<Symbol> {
         let names = |methods: &[DefId]| {
@@ -93,8 +93,8 @@ mod tests {
         let hir = lower_to_hir(
             "trait Show { fun show(&self); }
              struct Foo {}
-             extend Foo with Show { fun show(&self) {} }
-             extend Foo with Show { fun show(&self) {} }",
+             impl Foo with Show { fun show(&self) {} }
+             impl Foo with Show { fun show(&self) {} }",
         );
 
         assert_eq!(
@@ -111,8 +111,8 @@ mod tests {
         let hir = lower_to_hir(
             "trait Marker {}
              struct Foo {}
-             extend Foo with Marker {}
-             extend Foo with Marker {}",
+             impl Foo with Marker {}
+             impl Foo with Marker {}",
         );
 
         let mut checker = checker_through(&hir, TypeckStage::Index);
@@ -137,8 +137,8 @@ mod tests {
         let hir = lower_to_hir(
             "trait Marker {}
              struct Foo {}
-             extend Foo with Marker {}
-             extend Foo with Marker {}",
+             impl Foo with Marker {}
+             impl Foo with Marker {}",
         );
 
         assert_eq!(
@@ -152,8 +152,8 @@ mod tests {
         let hir = lower_to_hir(
             "trait Marker {}
              struct Wrap<T> { inner: T }
-             extend<T> Wrap<T> with Marker {}
-             extend Wrap<i32> with Marker {}",
+             impl<T> Wrap<T> with Marker {}
+             impl Wrap<i32> with Marker {}",
         );
 
         assert_eq!(
@@ -167,8 +167,8 @@ mod tests {
         let hir = lower_to_hir(
             "trait Marker {}
              struct Wrap<T> { inner: T }
-             extend Wrap<i32> with Marker {}
-             extend Wrap<bool> with Marker {}",
+             impl Wrap<i32> with Marker {}
+             impl Wrap<bool> with Marker {}",
         );
 
         assert!(coherence(&hir).is_empty());
@@ -180,8 +180,8 @@ mod tests {
             "trait A {}
              trait B {}
              struct Foo {}
-             extend Foo with A {}
-             extend Foo with B {}",
+             impl Foo with A {}
+             impl Foo with B {}",
         );
 
         assert!(coherence(&hir).is_empty());
@@ -193,8 +193,8 @@ mod tests {
             "trait Marker {}
              struct Foo {}
              struct Bar {}
-             extend Foo with Marker {}
-             extend Bar with Marker {}",
+             impl Foo with Marker {}
+             impl Bar with Marker {}",
         );
 
         assert!(coherence(&hir).is_empty());
@@ -205,8 +205,8 @@ mod tests {
         let hir = lower_to_hir(
             "trait Marker {}
              struct Wrap<T> { inner: T }
-             extend<T: Marker> Wrap<T> with Marker {}
-             extend Wrap<i32> with Marker {}",
+             impl<T: Marker> Wrap<T> with Marker {}
+             impl Wrap<i32> with Marker {}",
         );
 
         assert_eq!(coherence(&hir).len(), 1);
@@ -218,8 +218,8 @@ mod tests {
             "trait A { fun size(&self); }
              trait B { fun size(&self); }
              struct Foo {}
-             extend Foo with A { fun size(&self) {} }
-             extend Foo with B { fun size(&self) {} }",
+             impl Foo with A { fun size(&self) {} }
+             impl Foo with B { fun size(&self) {} }",
         );
 
         assert_eq!(
@@ -233,8 +233,8 @@ mod tests {
         let hir = lower_to_hir(
             "trait A { fun size(&self) {} }
              struct Foo {}
-             extend Foo with A {}
-             extend Foo { fun size(&self) {} }",
+             impl Foo with A {}
+             impl Foo { fun size(&self) {} }",
         );
 
         assert_eq!(
@@ -248,8 +248,8 @@ mod tests {
         let hir = lower_to_hir(
             "trait A { fun size(&self); }
              struct Foo {}
-             extend Foo with A { fun size(&self) {} }
-             extend Foo { fun size(&self) {} }",
+             impl Foo with A { fun size(&self) {} }
+             impl Foo { fun size(&self) {} }",
         );
 
         assert_eq!(
@@ -262,8 +262,8 @@ mod tests {
     fn two_inherent_blocks_with_different_method_names_do_not_conflict() {
         let hir = lower_to_hir(
             "struct Foo {}
-             extend Foo { fun a(&self) {} }
-             extend Foo { fun b(&self) {} }",
+             impl Foo { fun a(&self) {} }
+             impl Foo { fun b(&self) {} }",
         );
 
         assert!(coherence(&hir).is_empty());
@@ -273,8 +273,8 @@ mod tests {
     fn impls_for_disjoint_types_may_share_method_names() {
         let hir = lower_to_hir(
             "struct Wrap<T> { inner: T }
-             extend Wrap<i32> { fun size(&self) {} }
-             extend Wrap<bool> { fun size(&self) {} }",
+             impl Wrap<i32> { fun size(&self) {} }
+             impl Wrap<bool> { fun size(&self) {} }",
         );
 
         assert!(coherence(&hir).is_empty());
@@ -284,8 +284,8 @@ mod tests {
     fn every_shared_method_name_is_reported() {
         let hir = lower_to_hir(
             "struct Foo {}
-             extend Foo { fun a(&self) {} fun b(&self) {} }
-             extend Foo { fun a(&self) {} fun b(&self) {} }",
+             impl Foo { fun a(&self) {} fun b(&self) {} }
+             impl Foo { fun a(&self) {} fun b(&self) {} }",
         );
 
         assert_eq!(

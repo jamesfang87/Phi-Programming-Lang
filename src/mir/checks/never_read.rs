@@ -9,22 +9,25 @@ use crate::mir::{
 };
 use crate::session::Session;
 
-type UnreadLocals = HashSet<Local>;
+type LiveLocals = HashSet<Local>;
 
-type Lattice = lattice::Lattice<BasicBlock, UnreadLocals>;
+type Lattice = lattice::Lattice<BasicBlock, LiveLocals>;
+
+#[derive(Clone, Copy)]
+enum NeverReadKind {
+    Parameter,
+    Value,
+}
+
+struct NeverReadWarning {
+    span: SrcSpan,
+    name: Ident,
+    kind: NeverReadKind,
+}
 
 pub fn check(session: &Session, mir: &Mir) {
     for body in mir.bodies.values() {
         check_body(session, body);
-    }
-}
-
-fn meet(current: &UnreadLocals, predecessor_states: &[&UnreadLocals]) -> UnreadLocals {
-    match predecessor_states.split_first() {
-        None => current.clone(),
-        Some((first, rest)) => rest.iter().fold((*first).clone(), |acc, state| {
-            acc.intersection(state).cloned().collect()
-        }),
     }
 }
 
@@ -34,66 +37,94 @@ fn check_body(session: &Session, body: &Body) {
         .iter()
         .map(|decl| decl.name.is_some())
         .collect();
-    let initial: UnreadLocals = (1..=body.param_count)
-        .map(Local::from_usize)
-        .filter(|local| tracked[local.index()])
-        .collect();
-    let unread_states = solve_fixed_point(body, &tracked, &initial);
-    report_body(session, body, &tracked, &unread_states);
+    let live_states = solve_fixed_point(body);
+    let warnings = collect_warnings(session, body, &tracked, &live_states);
+    emit_warnings(session, warnings);
 }
 
-fn solve_fixed_point(body: &Body, tracked: &[bool], initial: &UnreadLocals) -> Lattice {
-    lattice::solve(
+fn meet_live(_current: &LiveLocals, successor_states: &[&LiveLocals]) -> LiveLocals {
+    successor_states
+        .iter()
+        .flat_map(|state| state.iter().copied())
+        .collect()
+}
+
+fn solve_fixed_point(body: &Body) -> Lattice {
+    lattice::solve_backward(
         body,
-        initial.clone(),
-        UnreadLocals::default(),
-        meet,
-        |entry, _id, block| {
-            let mut state = entry.clone();
-            for stmt in &block.statements {
-                apply_statement(&mut state, tracked, stmt);
+        LiveLocals::default(),
+        LiveLocals::default(),
+        meet_live,
+        |exit, _id, block| {
+            let mut live = exit.clone();
+            mark_terminator_reads(&mut live, &block.terminator);
+            for stmt in block.statements.iter().rev() {
+                apply_statement(&mut live, stmt);
             }
-            apply_terminator(&mut state, tracked, &block.terminator);
-            state
+            live
         },
     )
 }
 
-fn report_body(session: &Session, body: &Body, tracked: &[bool], unread_states: &Lattice) {
+fn collect_warnings(
+    session: &Session,
+    body: &Body,
+    tracked: &[bool],
+    live_states: &Lattice,
+) -> Vec<NeverReadWarning> {
+    let mut warnings = Vec::new();
+
+    let entry_live = live_states
+        .entry(BasicBlock::START_BLOCK)
+        .expect("every block's entry is given above");
+    for index in 1..=body.param_count {
+        let local = Local::from_usize(index);
+        if tracked[index]
+            && !entry_live.contains(&local)
+            && let Some(name) = resolve_reported_name(session, body, local)
+        {
+            warnings.push(NeverReadWarning {
+                span: body.local_decls[index].span,
+                name,
+                kind: NeverReadKind::Parameter,
+            });
+        }
+    }
+
     for (index, block) in body.basic_blocks.iter().enumerate() {
         let id = BasicBlock::from_usize(index);
-        let mut state = unread_states
-            .entry(id)
-            .expect("every block's entry is given above")
+        let mut live = live_states
+            .exit(id)
+            .expect("every block's exit is given above")
             .clone();
-        for stmt in &block.statements {
-            check_statement(session, &mut state, tracked, body, stmt);
-        }
-        apply_terminator(&mut state, tracked, &block.terminator);
-    }
-    if let Some(exit) = compute_exit_state(body, unread_states) {
-        for index in 0..body.local_decls.len() {
-            let local = Local::from_usize(index);
-            if exit.contains(&local)
-                && let Some(name) = resolve_reported_name(session, body, local)
-            {
-                let span = body.local_decls[index].span;
-                if index <= body.param_count {
-                    report_parameter_never_read(session, name, span);
-                } else {
-                    report_value_never_read(session, name, span);
-                }
-            }
+        check_terminator(
+            session,
+            &live,
+            tracked,
+            body,
+            &block.terminator,
+            &mut warnings,
+        );
+        mark_terminator_reads(&mut live, &block.terminator);
+        for stmt in block.statements.iter().rev() {
+            check_statement(session, &live, tracked, body, stmt, &mut warnings);
+            apply_statement(&mut live, stmt);
         }
     }
+
+    warnings
 }
 
-fn compute_exit_state(body: &Body, unread_states: &Lattice) -> Option<UnreadLocals> {
-    (0..body.basic_blocks.len())
-        .map(BasicBlock::from_usize)
-        .filter(|&id| body.successors(id).next().is_none())
-        .filter_map(|id| unread_states.exit(id).cloned())
-        .reduce(|acc, state| acc.intersection(&state).cloned().collect())
+fn emit_warnings(session: &Session, mut warnings: Vec<NeverReadWarning>) {
+    warnings.sort_by_key(|warning| warning.span.get_begin());
+    for warning in warnings {
+        match warning.kind {
+            NeverReadKind::Parameter => {
+                report_parameter_never_read(session, warning.name, warning.span)
+            }
+            NeverReadKind::Value => report_value_never_read(session, warning.name, warning.span),
+        }
+    }
 }
 
 fn resolve_reported_name(session: &Session, body: &Body, local: Local) -> Option<Ident> {
@@ -101,25 +132,92 @@ fn resolve_reported_name(session: &Session, body: &Body, local: Local) -> Option
     (!session.resolve(name.text).starts_with('_')).then_some(name)
 }
 
-fn apply_place(unread: &mut UnreadLocals, place: &Place) {
-    unread.remove(&place.local);
+fn check_terminator(
+    session: &Session,
+    live: &LiveLocals,
+    tracked: &[bool],
+    body: &Body,
+    terminator: &Terminator,
+    warnings: &mut Vec<NeverReadWarning>,
+) {
+    let TerminatorKind::Call {
+        destination,
+        target: Some(_),
+        ..
+    } = &terminator.kind
+    else {
+        return;
+    };
+    if tracked[destination.local.index()]
+        && !live.contains(&destination.local)
+        && let Some(name) = resolve_reported_name(session, body, destination.local)
+    {
+        warnings.push(NeverReadWarning {
+            span: terminator.span,
+            name,
+            kind: NeverReadKind::Value,
+        });
+    }
 }
 
-fn apply_operand(unread: &mut UnreadLocals, operand: &Operand) {
+fn check_statement(
+    session: &Session,
+    live: &LiveLocals,
+    tracked: &[bool],
+    body: &Body,
+    stmt: &Statement,
+    warnings: &mut Vec<NeverReadWarning>,
+) {
+    let StatementKind::Assign(place, _) = &stmt.kind else {
+        return;
+    };
+    if tracked[place.local.index()]
+        && !live.contains(&place.local)
+        && let Some(name) = resolve_reported_name(session, body, place.local)
+    {
+        warnings.push(NeverReadWarning {
+            span: stmt.span,
+            name,
+            kind: NeverReadKind::Value,
+        });
+    }
+}
+
+fn apply_statement(live: &mut LiveLocals, stmt: &Statement) {
+    match &stmt.kind {
+        StatementKind::StorageLive(local) | StatementKind::StorageDead(local) => {
+            live.remove(local);
+        }
+        StatementKind::Assign(place, rvalue) => {
+            live.remove(&place.local);
+            mark_rvalue_reads(live, rvalue);
+        }
+        StatementKind::PlaceMention(place) => {
+            mark_place_read(live, place);
+        }
+        StatementKind::SetDiscriminant { .. } | StatementKind::WithLend(_) => {}
+    }
+}
+
+fn mark_place_read(live: &mut LiveLocals, place: &Place) {
+    live.insert(place.local);
+}
+
+fn mark_operand_read(live: &mut LiveLocals, operand: &Operand) {
     match operand {
-        Operand::Copy(place) | Operand::Move(place) => apply_place(unread, place),
+        Operand::Copy(place) | Operand::Move(place) => mark_place_read(live, place),
         Operand::Constant(_) => {}
     }
 }
 
-fn apply_rvalue(unread: &mut UnreadLocals, rvalue: &Rvalue) {
+fn mark_rvalue_reads(live: &mut LiveLocals, rvalue: &Rvalue) {
     match rvalue {
         Rvalue::Use(operand)
         | Rvalue::UnaryOp(_, operand)
         | Rvalue::Cast { operand, .. }
         | Rvalue::New(operand)
         | Rvalue::Unsize { operand, .. } => {
-            apply_operand(unread, operand);
+            mark_operand_read(live, operand);
         }
         Rvalue::BinaryOp(_, lhs, rhs)
         | Rvalue::CheckedBinaryOp(_, lhs, rhs)
@@ -127,72 +225,54 @@ fn apply_rvalue(unread: &mut UnreadLocals, rvalue: &Rvalue) {
             elem: lhs,
             count: rhs,
         } => {
-            apply_operand(unread, lhs);
-            apply_operand(unread, rhs);
+            mark_operand_read(live, lhs);
+            mark_operand_read(live, rhs);
         }
         Rvalue::Aggregate(_, operands) => {
             for operand in operands {
-                apply_operand(unread, operand);
+                mark_operand_read(live, operand);
             }
         }
         Rvalue::Replace { place, value } => {
-            apply_place(unread, place);
-            apply_operand(unread, value);
+            mark_place_read(live, place);
+            mark_operand_read(live, value);
         }
         Rvalue::Swap { left, right } => {
-            apply_place(unread, left);
-            apply_place(unread, right);
+            mark_place_read(live, left);
+            mark_place_read(live, right);
         }
         Rvalue::LibcCall { args, .. } => {
             for arg in args {
-                apply_operand(unread, arg);
+                mark_operand_read(live, arg);
             }
         }
         Rvalue::EncodeUtf8 { value, buffer } => {
-            apply_operand(unread, value);
-            apply_operand(unread, buffer);
+            mark_operand_read(live, value);
+            mark_operand_read(live, buffer);
         }
         Rvalue::StrEq { left, right } => {
-            apply_operand(unread, left);
-            apply_operand(unread, right);
+            mark_operand_read(live, left);
+            mark_operand_read(live, right);
         }
         Rvalue::SizeOf(_) | Rvalue::AlignOf(_) => {}
         Rvalue::WriteUninit { place, value } => {
-            apply_place(unread, place);
-            apply_operand(unread, value);
+            mark_place_read(live, place);
+            mark_operand_read(live, value);
         }
-        Rvalue::ReadUninit(place) | Rvalue::AssumeInitRef(place) => apply_place(unread, place),
+        Rvalue::ReadUninit(place) | Rvalue::AssumeInitRef(place) => mark_place_read(live, place),
         Rvalue::Ref { place, .. } | Rvalue::Discriminant(place) | Rvalue::Len(place) => {
-            apply_place(unread, place);
+            mark_place_read(live, place);
         }
     }
 }
 
-fn apply_statement(unread: &mut UnreadLocals, tracked: &[bool], stmt: &Statement) {
-    match &stmt.kind {
-        StatementKind::StorageLive(local) | StatementKind::StorageDead(local) => {
-            unread.remove(local);
-        }
-        StatementKind::Assign(place, rvalue) => {
-            apply_rvalue(unread, rvalue);
-            if tracked[place.local.index()] {
-                unread.insert(place.local);
-            }
-        }
-        StatementKind::PlaceMention(place) => {
-            apply_place(unread, place);
-        }
-        StatementKind::SetDiscriminant { .. } | StatementKind::WithLend(_) => {}
-    }
-}
-
-fn apply_terminator(unread: &mut UnreadLocals, tracked: &[bool], terminator: &Terminator) {
+fn mark_terminator_reads(live: &mut LiveLocals, terminator: &Terminator) {
     match &terminator.kind {
-        TerminatorKind::SwitchInt { discr, .. } => apply_operand(unread, discr),
+        TerminatorKind::SwitchInt { discr, .. } => mark_operand_read(live, discr),
         TerminatorKind::Assert { cond, msg, .. } => {
-            apply_operand(unread, cond);
+            mark_operand_read(live, cond);
             if let Some(msg) = msg.user_message() {
-                apply_operand(unread, msg);
+                mark_operand_read(live, msg);
             }
         }
         TerminatorKind::Call {
@@ -201,58 +281,16 @@ fn apply_terminator(unread: &mut UnreadLocals, tracked: &[bool], terminator: &Te
             destination,
             ..
         } => {
-            apply_operand(unread, func);
+            live.remove(&destination.local);
+            mark_operand_read(live, func);
             for arg in args {
-                apply_operand(unread, arg);
-            }
-            if tracked[destination.local.index()] {
-                unread.insert(destination.local);
+                mark_operand_read(live, arg);
             }
         }
         TerminatorKind::Drop { place, .. } | TerminatorKind::DropIso { place, .. } => {
-            apply_place(unread, place);
+            mark_place_read(live, place);
         }
         TerminatorKind::Goto { .. } | TerminatorKind::Return | TerminatorKind::Unreachable => {}
-    }
-}
-
-fn check_never_read(
-    session: &Session,
-    unread: &UnreadLocals,
-    body: &Body,
-    local: Local,
-    span: SrcSpan,
-) {
-    if unread.contains(&local)
-        && let Some(name) = resolve_reported_name(session, body, local)
-    {
-        report_value_never_read(session, name, span);
-    }
-}
-
-fn check_statement(
-    session: &Session,
-    unread: &mut UnreadLocals,
-    tracked: &[bool],
-    body: &Body,
-    stmt: &Statement,
-) {
-    match &stmt.kind {
-        StatementKind::StorageDead(local) => {
-            check_never_read(session, unread, body, *local, stmt.span);
-            apply_statement(unread, tracked, stmt);
-        }
-        StatementKind::Assign(place, rvalue) => {
-            apply_rvalue(unread, rvalue);
-            check_never_read(session, unread, body, place.local, stmt.span);
-            if tracked[place.local.index()] {
-                unread.insert(place.local);
-            }
-        }
-        StatementKind::StorageLive(_)
-        | StatementKind::PlaceMention(_)
-        | StatementKind::SetDiscriminant { .. }
-        | StatementKind::WithLend(_) => apply_statement(unread, tracked, stmt),
     }
 }
 
@@ -360,7 +398,7 @@ mod tests {
     fn an_unused_self_parameter_is_never_reported() {
         accepts(
             "struct P { v: i32 }
-             extend P { fun get(&self) -> i32 { return 1; } }",
+             impl P { fun get(&self) -> i32 { return 1; } }",
         );
     }
 

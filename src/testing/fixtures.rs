@@ -10,22 +10,22 @@ pub const OPS_PREAMBLE: &str = "module core::ops;
      public trait Comparable { fun less_than(&self, other: &Self) -> bool; }
      public trait Not { fun not(&self) -> Self; }
      public trait Copy { fun copy(&self) -> Self; }
-     extend bool with Not { fun not(&self) -> Self { return !*self; } }
-     extend bool with Copy { fun copy(&self) -> Self { return *self; } }
-     extend i32 with Copy { fun copy(&self) -> Self { return *self; } }
-     extend f64 with Copy { fun copy(&self) -> Self { return *self; } }
-     extend i32 with Add { fun add(&self, other: &Self) -> Self { return *self + *other; } }
-     extend i32 with Sub { fun sub(&self, other: &Self) -> Self { return *self - *other; } }
-     extend i32 with Mul { fun mul(&self, other: &Self) -> Self { return *self * *other; } }
-     extend i32 with Div { fun div(&self, other: &Self) -> Self { return *self / *other; } }
-     extend i32 with Rem { fun rem(&self, other: &Self) -> Self { return *self % *other; } }
-     extend i32 with Eq { fun eq(&self, other: &Self) -> bool { return *self == *other; } }
-     extend i32 with Comparable { fun less_than(&self, other: &Self) -> bool { return *self < *other; } }
-     extend f64 with Add { fun add(&self, other: &Self) -> Self { return *self + *other; } }
-     extend f64 with Sub { fun sub(&self, other: &Self) -> Self { return *self - *other; } }
-     extend f64 with Mul { fun mul(&self, other: &Self) -> Self { return *self * *other; } }
-     extend f64 with Div { fun div(&self, other: &Self) -> Self { return *self / *other; } }
-     extend f64 with Rem { fun rem(&self, other: &Self) -> Self { return *self % *other; } }
-     extend f64 with Eq { fun eq(&self, other: &Self) -> bool { return *self == *other; } }
-     extend f64 with Comparable { fun less_than(&self, other: &Self) -> bool { return *self < *other; } }
+     impl bool with Not { fun not(&self) -> Self { return !*self; } }
+     impl bool with Copy { fun copy(&self) -> Self { return *self; } }
+     impl i32 with Copy { fun copy(&self) -> Self { return *self; } }
+     impl f64 with Copy { fun copy(&self) -> Self { return *self; } }
+     impl i32 with Add { fun add(&self, other: &Self) -> Self { return *self + *other; } }
+     impl i32 with Sub { fun sub(&self, other: &Self) -> Self { return *self - *other; } }
+     impl i32 with Mul { fun mul(&self, other: &Self) -> Self { return *self * *other; } }
+     impl i32 with Div { fun div(&self, other: &Self) -> Self { return *self / *other; } }
+     impl i32 with Rem { fun rem(&self, other: &Self) -> Self { return *self % *other; } }
+     impl i32 with Eq { fun eq(&self, other: &Self) -> bool { return *self == *other; } }
+     impl i32 with Comparable { fun less_than(&self, other: &Self) -> bool { return *self < *other; } }
+     impl f64 with Add { fun add(&self, other: &Self) -> Self { return *self + *other; } }
+     impl f64 with Sub { fun sub(&self, other: &Self) -> Self { return *self - *other; } }
+     impl f64 with Mul { fun mul(&self, other: &Self) -> Self { return *self * *other; } }
+     impl f64 with Div { fun div(&self, other: &Self) -> Self { return *self / *other; } }
+     impl f64 with Rem { fun rem(&self, other: &Self) -> Self { return *self % *other; } }
+     impl f64 with Eq { fun eq(&self, other: &Self) -> bool { return *self == *other; } }
+     impl f64 with Comparable { fun less_than(&self, other: &Self) -> bool { return *self < *other; } }
      ";

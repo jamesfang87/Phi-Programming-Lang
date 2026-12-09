@@ -39,12 +39,12 @@ pub enum TokenKind {
     DynKw,
     ElseKw,
     EnumKw,
-    ExtendKw,
     FalseKw,
     ForKw,
     FunKw,
     IfKw,
     ImportKw,
+    ImplKw,
     InKw,
     IsoKw,
     LetKw,
@@ -157,8 +157,6 @@ pub enum TokenKind {
 }
 
 pub(crate) const KEYWORDS: &[(&str, TokenKind)] = &[
-    // TODO: there is no `const`, `static`, or `type` keyword, yet real programs need
-    // global `const`/`static` items and `type` aliases. The lexer cannot even spell them.
     ("any", TokenKind::AnyKw),
     ("as", TokenKind::AsKw),
     ("bool", TokenKind::BoolKw),
@@ -169,12 +167,12 @@ pub(crate) const KEYWORDS: &[(&str, TokenKind)] = &[
     ("dyn", TokenKind::DynKw),
     ("else", TokenKind::ElseKw),
     ("enum", TokenKind::EnumKw),
-    ("extend", TokenKind::ExtendKw),
     ("false", TokenKind::FalseKw),
     ("for", TokenKind::ForKw),
     ("fun", TokenKind::FunKw),
     ("if", TokenKind::IfKw),
     ("import", TokenKind::ImportKw),
+    ("impl", TokenKind::ImplKw),
     ("in", TokenKind::InKw),
     ("iso", TokenKind::IsoKw),
     ("let", TokenKind::LetKw),
@@ -260,7 +258,7 @@ pub(crate) const ITEM_STARTERS: &[TokenKind] = &[
     TokenKind::StructKw,
     TokenKind::EnumKw,
     TokenKind::TraitKw,
-    TokenKind::ExtendKw,
+    TokenKind::ImplKw,
     TokenKind::ModuleKw,
     TokenKind::ImportKw,
 ];

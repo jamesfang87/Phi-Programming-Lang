@@ -53,119 +53,119 @@ public trait Copy {
     fun copy(&self) -> Self;
 }
 
-extend i8 with Add<i8> { fun add(&self, other: &Self) -> Self { return core::llvm::add(*self, *other); } }
-extend i16 with Add<i16> { fun add(&self, other: &Self) -> Self { return core::llvm::add(*self, *other); } }
-extend i32 with Add<i32> { fun add(&self, other: &Self) -> Self { return core::llvm::add(*self, *other); } }
-extend i64 with Add<i64> { fun add(&self, other: &Self) -> Self { return core::llvm::add(*self, *other); } }
-extend u8 with Add<u8> { fun add(&self, other: &Self) -> Self { return core::llvm::add(*self, *other); } }
-extend u16 with Add<u16> { fun add(&self, other: &Self) -> Self { return core::llvm::add(*self, *other); } }
-extend u32 with Add<u32> { fun add(&self, other: &Self) -> Self { return core::llvm::add(*self, *other); } }
-extend u64 with Add<u64> { fun add(&self, other: &Self) -> Self { return core::llvm::add(*self, *other); } }
-extend usize with Add<usize> { fun add(&self, other: &Self) -> Self { return core::llvm::add(*self, *other); } }
-extend f32 with Add<f32> { fun add(&self, other: &Self) -> Self { return core::llvm::add(*self, *other); } }
-extend f64 with Add<f64> { fun add(&self, other: &Self) -> Self { return core::llvm::add(*self, *other); } }
+impl i8 with Add<i8> { fun add(&self, other: &Self) -> Self { return core::llvm::add(*self, *other); } }
+impl i16 with Add<i16> { fun add(&self, other: &Self) -> Self { return core::llvm::add(*self, *other); } }
+impl i32 with Add<i32> { fun add(&self, other: &Self) -> Self { return core::llvm::add(*self, *other); } }
+impl i64 with Add<i64> { fun add(&self, other: &Self) -> Self { return core::llvm::add(*self, *other); } }
+impl u8 with Add<u8> { fun add(&self, other: &Self) -> Self { return core::llvm::add(*self, *other); } }
+impl u16 with Add<u16> { fun add(&self, other: &Self) -> Self { return core::llvm::add(*self, *other); } }
+impl u32 with Add<u32> { fun add(&self, other: &Self) -> Self { return core::llvm::add(*self, *other); } }
+impl u64 with Add<u64> { fun add(&self, other: &Self) -> Self { return core::llvm::add(*self, *other); } }
+impl usize with Add<usize> { fun add(&self, other: &Self) -> Self { return core::llvm::add(*self, *other); } }
+impl f32 with Add<f32> { fun add(&self, other: &Self) -> Self { return core::llvm::add(*self, *other); } }
+impl f64 with Add<f64> { fun add(&self, other: &Self) -> Self { return core::llvm::add(*self, *other); } }
 
-extend i8 with Sub { fun sub(&self, other: &Self) -> Self { return core::llvm::sub(*self, *other); } }
-extend i16 with Sub { fun sub(&self, other: &Self) -> Self { return core::llvm::sub(*self, *other); } }
-extend i32 with Sub { fun sub(&self, other: &Self) -> Self { return core::llvm::sub(*self, *other); } }
-extend i64 with Sub { fun sub(&self, other: &Self) -> Self { return core::llvm::sub(*self, *other); } }
-extend u8 with Sub { fun sub(&self, other: &Self) -> Self { return core::llvm::sub(*self, *other); } }
-extend u16 with Sub { fun sub(&self, other: &Self) -> Self { return core::llvm::sub(*self, *other); } }
-extend u32 with Sub { fun sub(&self, other: &Self) -> Self { return core::llvm::sub(*self, *other); } }
-extend u64 with Sub { fun sub(&self, other: &Self) -> Self { return core::llvm::sub(*self, *other); } }
-extend usize with Sub { fun sub(&self, other: &Self) -> Self { return core::llvm::sub(*self, *other); } }
-extend f32 with Sub { fun sub(&self, other: &Self) -> Self { return core::llvm::sub(*self, *other); } }
-extend f64 with Sub { fun sub(&self, other: &Self) -> Self { return core::llvm::sub(*self, *other); } }
+impl i8 with Sub { fun sub(&self, other: &Self) -> Self { return core::llvm::sub(*self, *other); } }
+impl i16 with Sub { fun sub(&self, other: &Self) -> Self { return core::llvm::sub(*self, *other); } }
+impl i32 with Sub { fun sub(&self, other: &Self) -> Self { return core::llvm::sub(*self, *other); } }
+impl i64 with Sub { fun sub(&self, other: &Self) -> Self { return core::llvm::sub(*self, *other); } }
+impl u8 with Sub { fun sub(&self, other: &Self) -> Self { return core::llvm::sub(*self, *other); } }
+impl u16 with Sub { fun sub(&self, other: &Self) -> Self { return core::llvm::sub(*self, *other); } }
+impl u32 with Sub { fun sub(&self, other: &Self) -> Self { return core::llvm::sub(*self, *other); } }
+impl u64 with Sub { fun sub(&self, other: &Self) -> Self { return core::llvm::sub(*self, *other); } }
+impl usize with Sub { fun sub(&self, other: &Self) -> Self { return core::llvm::sub(*self, *other); } }
+impl f32 with Sub { fun sub(&self, other: &Self) -> Self { return core::llvm::sub(*self, *other); } }
+impl f64 with Sub { fun sub(&self, other: &Self) -> Self { return core::llvm::sub(*self, *other); } }
 
-extend i8 with Mul { fun mul(&self, other: &Self) -> Self { return core::llvm::mul(*self, *other); } }
-extend i16 with Mul { fun mul(&self, other: &Self) -> Self { return core::llvm::mul(*self, *other); } }
-extend i32 with Mul { fun mul(&self, other: &Self) -> Self { return core::llvm::mul(*self, *other); } }
-extend i64 with Mul { fun mul(&self, other: &Self) -> Self { return core::llvm::mul(*self, *other); } }
-extend u8 with Mul { fun mul(&self, other: &Self) -> Self { return core::llvm::mul(*self, *other); } }
-extend u16 with Mul { fun mul(&self, other: &Self) -> Self { return core::llvm::mul(*self, *other); } }
-extend u32 with Mul { fun mul(&self, other: &Self) -> Self { return core::llvm::mul(*self, *other); } }
-extend u64 with Mul { fun mul(&self, other: &Self) -> Self { return core::llvm::mul(*self, *other); } }
-extend usize with Mul { fun mul(&self, other: &Self) -> Self { return core::llvm::mul(*self, *other); } }
-extend f32 with Mul { fun mul(&self, other: &Self) -> Self { return core::llvm::mul(*self, *other); } }
-extend f64 with Mul { fun mul(&self, other: &Self) -> Self { return core::llvm::mul(*self, *other); } }
+impl i8 with Mul { fun mul(&self, other: &Self) -> Self { return core::llvm::mul(*self, *other); } }
+impl i16 with Mul { fun mul(&self, other: &Self) -> Self { return core::llvm::mul(*self, *other); } }
+impl i32 with Mul { fun mul(&self, other: &Self) -> Self { return core::llvm::mul(*self, *other); } }
+impl i64 with Mul { fun mul(&self, other: &Self) -> Self { return core::llvm::mul(*self, *other); } }
+impl u8 with Mul { fun mul(&self, other: &Self) -> Self { return core::llvm::mul(*self, *other); } }
+impl u16 with Mul { fun mul(&self, other: &Self) -> Self { return core::llvm::mul(*self, *other); } }
+impl u32 with Mul { fun mul(&self, other: &Self) -> Self { return core::llvm::mul(*self, *other); } }
+impl u64 with Mul { fun mul(&self, other: &Self) -> Self { return core::llvm::mul(*self, *other); } }
+impl usize with Mul { fun mul(&self, other: &Self) -> Self { return core::llvm::mul(*self, *other); } }
+impl f32 with Mul { fun mul(&self, other: &Self) -> Self { return core::llvm::mul(*self, *other); } }
+impl f64 with Mul { fun mul(&self, other: &Self) -> Self { return core::llvm::mul(*self, *other); } }
 
-extend i8 with Div { fun div(&self, other: &Self) -> Self { return core::llvm::div(*self, *other); } }
-extend i16 with Div { fun div(&self, other: &Self) -> Self { return core::llvm::div(*self, *other); } }
-extend i32 with Div { fun div(&self, other: &Self) -> Self { return core::llvm::div(*self, *other); } }
-extend i64 with Div { fun div(&self, other: &Self) -> Self { return core::llvm::div(*self, *other); } }
-extend u8 with Div { fun div(&self, other: &Self) -> Self { return core::llvm::div(*self, *other); } }
-extend u16 with Div { fun div(&self, other: &Self) -> Self { return core::llvm::div(*self, *other); } }
-extend u32 with Div { fun div(&self, other: &Self) -> Self { return core::llvm::div(*self, *other); } }
-extend u64 with Div { fun div(&self, other: &Self) -> Self { return core::llvm::div(*self, *other); } }
-extend usize with Div { fun div(&self, other: &Self) -> Self { return core::llvm::div(*self, *other); } }
-extend f32 with Div { fun div(&self, other: &Self) -> Self { return core::llvm::div(*self, *other); } }
-extend f64 with Div { fun div(&self, other: &Self) -> Self { return core::llvm::div(*self, *other); } }
+impl i8 with Div { fun div(&self, other: &Self) -> Self { return core::llvm::div(*self, *other); } }
+impl i16 with Div { fun div(&self, other: &Self) -> Self { return core::llvm::div(*self, *other); } }
+impl i32 with Div { fun div(&self, other: &Self) -> Self { return core::llvm::div(*self, *other); } }
+impl i64 with Div { fun div(&self, other: &Self) -> Self { return core::llvm::div(*self, *other); } }
+impl u8 with Div { fun div(&self, other: &Self) -> Self { return core::llvm::div(*self, *other); } }
+impl u16 with Div { fun div(&self, other: &Self) -> Self { return core::llvm::div(*self, *other); } }
+impl u32 with Div { fun div(&self, other: &Self) -> Self { return core::llvm::div(*self, *other); } }
+impl u64 with Div { fun div(&self, other: &Self) -> Self { return core::llvm::div(*self, *other); } }
+impl usize with Div { fun div(&self, other: &Self) -> Self { return core::llvm::div(*self, *other); } }
+impl f32 with Div { fun div(&self, other: &Self) -> Self { return core::llvm::div(*self, *other); } }
+impl f64 with Div { fun div(&self, other: &Self) -> Self { return core::llvm::div(*self, *other); } }
 
-extend i8 with Rem { fun rem(&self, other: &Self) -> Self { return core::llvm::rem(*self, *other); } }
-extend i16 with Rem { fun rem(&self, other: &Self) -> Self { return core::llvm::rem(*self, *other); } }
-extend i32 with Rem { fun rem(&self, other: &Self) -> Self { return core::llvm::rem(*self, *other); } }
-extend i64 with Rem { fun rem(&self, other: &Self) -> Self { return core::llvm::rem(*self, *other); } }
-extend u8 with Rem { fun rem(&self, other: &Self) -> Self { return core::llvm::rem(*self, *other); } }
-extend u16 with Rem { fun rem(&self, other: &Self) -> Self { return core::llvm::rem(*self, *other); } }
-extend u32 with Rem { fun rem(&self, other: &Self) -> Self { return core::llvm::rem(*self, *other); } }
-extend u64 with Rem { fun rem(&self, other: &Self) -> Self { return core::llvm::rem(*self, *other); } }
-extend usize with Rem { fun rem(&self, other: &Self) -> Self { return core::llvm::rem(*self, *other); } }
-extend f32 with Rem { fun rem(&self, other: &Self) -> Self { return core::llvm::rem(*self, *other); } }
-extend f64 with Rem { fun rem(&self, other: &Self) -> Self { return core::llvm::rem(*self, *other); } }
+impl i8 with Rem { fun rem(&self, other: &Self) -> Self { return core::llvm::rem(*self, *other); } }
+impl i16 with Rem { fun rem(&self, other: &Self) -> Self { return core::llvm::rem(*self, *other); } }
+impl i32 with Rem { fun rem(&self, other: &Self) -> Self { return core::llvm::rem(*self, *other); } }
+impl i64 with Rem { fun rem(&self, other: &Self) -> Self { return core::llvm::rem(*self, *other); } }
+impl u8 with Rem { fun rem(&self, other: &Self) -> Self { return core::llvm::rem(*self, *other); } }
+impl u16 with Rem { fun rem(&self, other: &Self) -> Self { return core::llvm::rem(*self, *other); } }
+impl u32 with Rem { fun rem(&self, other: &Self) -> Self { return core::llvm::rem(*self, *other); } }
+impl u64 with Rem { fun rem(&self, other: &Self) -> Self { return core::llvm::rem(*self, *other); } }
+impl usize with Rem { fun rem(&self, other: &Self) -> Self { return core::llvm::rem(*self, *other); } }
+impl f32 with Rem { fun rem(&self, other: &Self) -> Self { return core::llvm::rem(*self, *other); } }
+impl f64 with Rem { fun rem(&self, other: &Self) -> Self { return core::llvm::rem(*self, *other); } }
 
-extend i8 with Neg { fun neg(&self) -> Self { return core::llvm::neg(*self); } }
-extend i16 with Neg { fun neg(&self) -> Self { return core::llvm::neg(*self); } }
-extend i32 with Neg { fun neg(&self) -> Self { return core::llvm::neg(*self); } }
-extend i64 with Neg { fun neg(&self) -> Self { return core::llvm::neg(*self); } }
-extend f32 with Neg { fun neg(&self) -> Self { return core::llvm::neg(*self); } }
-extend f64 with Neg { fun neg(&self) -> Self { return core::llvm::neg(*self); } }
+impl i8 with Neg { fun neg(&self) -> Self { return core::llvm::neg(*self); } }
+impl i16 with Neg { fun neg(&self) -> Self { return core::llvm::neg(*self); } }
+impl i32 with Neg { fun neg(&self) -> Self { return core::llvm::neg(*self); } }
+impl i64 with Neg { fun neg(&self) -> Self { return core::llvm::neg(*self); } }
+impl f32 with Neg { fun neg(&self) -> Self { return core::llvm::neg(*self); } }
+impl f64 with Neg { fun neg(&self) -> Self { return core::llvm::neg(*self); } }
 
-extend bool with Not { fun not(&self) -> Self { return core::llvm::not(*self); } }
+impl bool with Not { fun not(&self) -> Self { return core::llvm::not(*self); } }
 
-extend i8 with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
-extend i16 with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
-extend i32 with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
-extend i64 with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
-extend u8 with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
-extend u16 with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
-extend u32 with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
-extend u64 with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
-extend usize with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
-extend f32 with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
-extend f64 with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
-extend i8 with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }
-extend i16 with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }
-extend i32 with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }
-extend i64 with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }
-extend u8 with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }
-extend u16 with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }
-extend u32 with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }
-extend u64 with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }
-extend usize with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }
-extend f32 with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }
-extend f64 with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }
+impl i8 with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
+impl i16 with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
+impl i32 with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
+impl i64 with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
+impl u8 with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
+impl u16 with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
+impl u32 with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
+impl u64 with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
+impl usize with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
+impl f32 with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
+impl f64 with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
+impl i8 with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }
+impl i16 with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }
+impl i32 with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }
+impl i64 with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }
+impl u8 with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }
+impl u16 with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }
+impl u32 with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }
+impl u64 with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }
+impl usize with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }
+impl f32 with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }
+impl f64 with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }
 
-extend i8 with Copy { fun copy(&self) -> Self { return *self; } }
-extend i16 with Copy { fun copy(&self) -> Self { return *self; } }
-extend i32 with Copy { fun copy(&self) -> Self { return *self; } }
-extend i64 with Copy { fun copy(&self) -> Self { return *self; } }
-extend u8 with Copy { fun copy(&self) -> Self { return *self; } }
-extend u16 with Copy { fun copy(&self) -> Self { return *self; } }
-extend u32 with Copy { fun copy(&self) -> Self { return *self; } }
-extend u64 with Copy { fun copy(&self) -> Self { return *self; } }
-extend usize with Copy { fun copy(&self) -> Self { return *self; } }
-extend f32 with Copy { fun copy(&self) -> Self { return *self; } }
-extend f64 with Copy { fun copy(&self) -> Self { return *self; } }
-extend bool with Copy { fun copy(&self) -> Self { return *self; } }
-extend char with Copy { fun copy(&self) -> Self { return *self; } }
-extend str with Copy { fun copy(&self) -> Self { return *self; } }
+impl i8 with Copy { fun copy(&self) -> Self { return *self; } }
+impl i16 with Copy { fun copy(&self) -> Self { return *self; } }
+impl i32 with Copy { fun copy(&self) -> Self { return *self; } }
+impl i64 with Copy { fun copy(&self) -> Self { return *self; } }
+impl u8 with Copy { fun copy(&self) -> Self { return *self; } }
+impl u16 with Copy { fun copy(&self) -> Self { return *self; } }
+impl u32 with Copy { fun copy(&self) -> Self { return *self; } }
+impl u64 with Copy { fun copy(&self) -> Self { return *self; } }
+impl usize with Copy { fun copy(&self) -> Self { return *self; } }
+impl f32 with Copy { fun copy(&self) -> Self { return *self; } }
+impl f64 with Copy { fun copy(&self) -> Self { return *self; } }
+impl bool with Copy { fun copy(&self) -> Self { return *self; } }
+impl char with Copy { fun copy(&self) -> Self { return *self; } }
+impl str with Copy { fun copy(&self) -> Self { return *self; } }
 
-extend<T> &T with Copy { fun copy(&self) -> Self { return *self; } }
+impl<T> &T with Copy { fun copy(&self) -> Self { return *self; } }
 
-extend bool with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
+impl bool with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
 
-extend bool with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }
+impl bool with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }
 
-extend char with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
+impl char with Eq { fun eq(&self, other: &Self) -> bool { return core::llvm::eq(*self, *other); } }
 
-extend char with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }
+impl char with Comparable { fun less_than(&self, other: &Self) -> bool { return core::llvm::less_than(*self, *other); } }

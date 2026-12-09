@@ -5,10 +5,6 @@ use crate::driver::source::SrcSpan;
 use crate::hir::ids::{BlockId, DefId, HirId, TyId};
 use crate::hir::path::Path;
 
-// TODO: no `Const`/`Static`/`TypeAlias`/inline-`Module` owners exist here either (mirrors the
-// `ast::ItemKind` gap), so HIR has nowhere to hold global constants or type aliases even if
-// the parser learned them.
-
 #[derive(Debug)]
 pub struct Module {
     pub hir_id: HirId,
@@ -112,7 +108,7 @@ pub struct AssociatedType {
     pub span: SrcSpan,
 }
 
-/// An associated type an `extend` block defines.
+/// An associated type an `impl` block defines.
 #[derive(Debug)]
 pub struct AssociatedTypeDef {
     pub name: Ident,
@@ -150,7 +146,7 @@ pub struct Generic {
 }
 
 /// A trait bound on a generic parameter, such as `T: Conv<i32>`
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Bound {
     pub path: Path,
     pub args: Vec<TyId>,

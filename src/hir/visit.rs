@@ -467,6 +467,14 @@ pub fn walk_ty<'hir, V: Visitor<'hir>>(v: &mut V, id: HirId) {
                 v.visit_ty(arg.into());
             }
         }
+        TyKind::ImplTrait(bounds) => {
+            for bound in bounds {
+                v.visit_path(&bound.path);
+                for &arg in &bound.args {
+                    v.visit_ty(arg.into());
+                }
+            }
+        }
         TyKind::SelfTy(args) => {
             for &arg in args {
                 v.visit_ty(arg.into());
@@ -640,7 +648,7 @@ mod tests {
 
         trait Draw { fun draw(&self) -> i32; }
 
-        extend<T> Pair<T> with Draw {
+        impl<T> Pair<T> with Draw {
             fun draw(&self) -> i32 { return self.snd; }
         }
 
@@ -732,7 +740,7 @@ mod tests {
 
         assert!(
             named.iter().filter(|n| *n == "Draw").count() >= 2,
-            "expected the generic bound and the extend header's trait path, got {named:?}"
+            "expected the generic bound and the impl header's trait path, got {named:?}"
         );
         assert!(named.iter().any(|n| n == "Pair"), "got {named:?}");
     }

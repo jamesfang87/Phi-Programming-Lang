@@ -170,7 +170,7 @@ impl<'ast> SymbolTable<'ast> {
                 ItemKind::Trait(t) => {
                     scope.insert_type(self.session, t.name, TyDef::Trait(item.id))
                 }
-                // `extend` blocks are unnamed, so neither namespace can hold them.
+                // `impl` blocks are unnamed, so neither namespace can hold them.
                 ItemKind::Extend(_) => {}
                 ItemKind::Error => {}
             }
@@ -858,7 +858,7 @@ impl<'ast> SymbolTable<'ast> {
     }
 
     /// This is used for cases where due to a program error, a Self does not exist.
-    /// For example, an `extend` block whose `adt_path` is unresolved
+    /// For example, an `impl` block whose `adt_path` is unresolved
     pub fn insert_self_unresolved(&mut self) {
         self.self_scopes.push(SelfScope::Unresolved);
     }

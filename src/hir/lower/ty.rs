@@ -41,8 +41,25 @@ impl OwnerLowerer<'_, '_> {
                 path: low.cx.lower_path(node_id, path),
                 args: args.iter().map(|a| low.lower_ty(a)).collect(),
             },
-            ast::TyKind::Projection { base, name } => TyKind::Projection {
+            ast::TyKind::ImplTrait(bounds) => TyKind::ImplTrait(
+                bounds
+                    .iter()
+                    .map(|bound| crate::hir::Bound {
+                        path: low.cx.lower_path(node_id, &bound.path),
+                        args: bound.args.iter().map(|arg| low.lower_ty(arg)).collect(),
+                        span: bound.span,
+                    })
+                    .collect(),
+            ),
+            ast::TyKind::Projection {
+                base,
+                trait_path,
+                name,
+            } => TyKind::Projection {
                 base: low.lower_ty(base),
+                trait_path: trait_path
+                    .as_ref()
+                    .map(|path| low.cx.lower_path(node_id, path)),
                 name: *name,
             },
             ast::TyKind::Error => TyKind::Error,

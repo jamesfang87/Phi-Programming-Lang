@@ -7,7 +7,7 @@ fn a_custom_iterator_yields_until_none() {
         r#"module app;
 import core::iter::Iterator;
 struct Countdown { current: i32 }
-extend Countdown with Iterator<i32> {
+impl Countdown with Iterator<i32> {
     fun next(&mut self) -> Option<i32> {
         if self.current <= 0 {
             return .none;
@@ -40,7 +40,7 @@ import core::iter::Iterator;
 import core::option::Option;
 struct Counter { current: i32, limit: i32 }
 struct CounterIter { current: i32, limit: i32 }
-extend CounterIter with Iterator<i32> {
+impl CounterIter with Iterator<i32> {
     fun next(&mut self) -> Option<i32> {
         if self.current >= self.limit {
             return .none;
@@ -50,7 +50,7 @@ extend CounterIter with Iterator<i32> {
         return .some(value);
     }
 }
-extend Counter with IntoIterator {
+impl Counter with IntoIterator {
     type Iter = CounterIter;
     fun into_iter(&self) -> CounterIter {
         return CounterIter { current: self.current, limit: self.limit };

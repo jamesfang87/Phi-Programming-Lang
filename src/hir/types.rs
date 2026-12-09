@@ -1,6 +1,7 @@
 use crate::ast::Mutability;
 use crate::driver::source::SrcSpan;
 use crate::hir::ids::{ExprId, TyId};
+use crate::hir::items::Bound;
 use crate::hir::path::Path;
 
 #[derive(Debug)]
@@ -36,8 +37,10 @@ pub enum TyKind {
         path: Path,
         args: Vec<TyId>,
     },
+    ImplTrait(Vec<Bound>),
     Projection {
         base: TyId,
+        trait_path: Option<Path>,
         name: crate::ast::Ident,
     },
     Error,

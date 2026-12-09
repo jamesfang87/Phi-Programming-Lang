@@ -136,6 +136,36 @@ pub fn report_associated_type_base_not_self(session: &Session, span: SrcSpan) {
     );
 }
 
+pub fn report_associated_type_base_not_trait(session: &Session, span: SrcSpan) {
+    session.emit(
+        Diagnostic::error(
+            "the path after `as` in a qualified associated type has to name a trait",
+            span,
+        )
+        .with_code(codes::ASSOCIATED_TYPE_BASE_NOT_TRAIT)
+        .with_label("not a trait"),
+    );
+}
+
+pub fn report_associated_type_not_implemented(session: &Session, span: SrcSpan) {
+    session.emit(
+        Diagnostic::error(
+            "the type on the left of `as` does not implement the trait it names",
+            span,
+        )
+        .with_code(codes::ASSOCIATED_TYPE_NOT_IMPLEMENTED)
+        .with_label("no implementation of this trait"),
+    );
+}
+
+pub fn report_impl_trait_not_return_position(session: &Session, span: SrcSpan) {
+    session.emit(
+        Diagnostic::error("`impl Trait` is only allowed in return position", span)
+            .with_code(codes::IMPL_TRAIT_NOT_RETURN_POSITION)
+            .with_label("not a return type"),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -17,7 +17,7 @@ pub fn report_unsatisfied_bound(hir: &Hir, cx: DisplayCtx<'_>, obligation: &Obli
         .with_code(codes::UNSATISFIED_BOUND)
         .with_label("this instantiation does not meet the bound its declaration writes")
         .with_secondary(obligation.declared_at, "required by this bound")
-        .with_help("consider implementing the trait for this type using an `extend .. with` block"),
+        .with_help("consider implementing the trait for this type using an `impl .. with` block"),
     );
 }
 

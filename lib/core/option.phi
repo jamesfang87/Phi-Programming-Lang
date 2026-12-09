@@ -7,7 +7,7 @@ public enum Option<T> {
     none,
 }
 
-extend<T> Option<T> {
+impl<T> Option<T> {
     public fun is_some(&self) -> bool {
         return match self {
             .some(_) => true,

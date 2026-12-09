@@ -95,8 +95,8 @@ fn reject_conflicting_trait_impls() {
         r#"module app;
 trait T { fun t(&self) -> i32; }
 struct S { public x: i32 }
-extend S with T { fun t(&self) -> i32 { return 1; } }
-extend S with T { fun t(&self) -> i32 { return 2; } }
+impl S with T { fun t(&self) -> i32 { return 1; } }
+impl S with T { fun t(&self) -> i32 { return 2; } }
 fun main() {}
 "#,
         "conflicting implementations",
@@ -128,7 +128,7 @@ fn reject_missing_trait_member() {
         r#"module app;
 trait T { fun t(&self) -> i32; }
 struct S { public x: i32 }
-extend S with T {}
+impl S with T {}
 fun main() {}
 "#,
         "t",

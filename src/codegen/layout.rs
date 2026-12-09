@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use crate::hir::DefId;
 use crate::mir::{Mir, VariantIdx};
 use crate::nameres::PrimTy;
+use crate::session::PointerWidth;
 use crate::typeck::ty::ctx::TyCtx;
 use crate::typeck::ty::{Ty, TyKind};
 
@@ -168,7 +169,7 @@ pub(super) fn compute_size_align(
     visiting: &mut HashSet<Ty>,
 ) -> (u64, u64) {
     match tcx.kind(ty).clone() {
-        TyKind::Primitive(prim) => primitive_size_align(prim),
+        TyKind::Primitive(prim) => primitive_size_align(prim, tcx.pointer_width()),
         TyKind::Unit | TyKind::Never => (0, 1),
         TyKind::Fun { .. } => (8, 8),
         TyKind::Ref { base, .. } | TyKind::Iso(base) => {
@@ -197,12 +198,13 @@ pub(super) fn compute_size_align(
     }
 }
 
-fn primitive_size_align(prim: PrimTy) -> (u64, u64) {
+fn primitive_size_align(prim: PrimTy, pointer_width: PointerWidth) -> (u64, u64) {
     match prim {
         PrimTy::I8 | PrimTy::U8 | PrimTy::Bool => (1, 1),
         PrimTy::I16 | PrimTy::U16 => (2, 2),
         PrimTy::I32 | PrimTy::U32 | PrimTy::F32 | PrimTy::Char => (4, 4),
-        PrimTy::I64 | PrimTy::U64 | PrimTy::F64 | PrimTy::Usize => (8, 8),
+        PrimTy::I64 | PrimTy::U64 | PrimTy::F64 => (8, 8),
+        PrimTy::Usize => (pointer_width.bytes(), pointer_width.bytes()),
         PrimTy::Str => (16, 8),
     }
 }
@@ -387,6 +389,7 @@ mod tag_and_scalar_tests {
         let dyn_ty = tcx.mk_dyn(DefId::from_usize(1), Vec::new());
         let i16_ty = tcx.mk_prim(PrimTy::I16);
         let u16_ty = tcx.mk_prim(PrimTy::U16);
+        let usize_ty = tcx.mk_prim(PrimTy::Usize);
 
         assert_eq!(
             compute_size_align(&mut tcx, &mir, unit, &mut visiting),
@@ -411,6 +414,11 @@ mod tag_and_scalar_tests {
         assert_eq!(
             compute_size_align(&mut tcx, &mir, u16_ty, &mut visiting),
             (2, 2)
+        );
+        let pointer_width = PointerWidth::host().bytes();
+        assert_eq!(
+            compute_size_align(&mut tcx, &mir, usize_ty, &mut visiting),
+            (pointer_width, pointer_width)
         );
     }
 

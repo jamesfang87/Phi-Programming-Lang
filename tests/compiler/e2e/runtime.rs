@@ -195,7 +195,7 @@ struct Loud {
     id: i32,
 }
 
-extend Loud with Drop {
+impl Loud with Drop {
     fun drop(self) {
         core::io::write_bytes(1, "l" as &[u8]);
     }
@@ -226,7 +226,7 @@ struct Loud {
     id: i32,
 }
 
-extend Loud with Drop {
+impl Loud with Drop {
     fun drop(self) {
         core::io::write_bytes(1, "l" as &[u8]);
     }
@@ -236,7 +236,7 @@ struct Box<T> {
     value: T,
 }
 
-extend<T> Box<T> with Drop {
+impl<T> Box<T> with Drop {
     fun drop(self) {
         core::io::write_bytes(1, "b" as &[u8]);
     }
@@ -264,7 +264,7 @@ struct Loud {
     id: i32,
 }
 
-extend Loud with Drop {
+impl Loud with Drop {
     fun drop(self) {
         core::io::write_bytes(1, "l" as &[u8]);
     }

@@ -104,7 +104,7 @@ fn name_of_def(hir: &Hir, session: &Session, def: DefId) -> String {
         OwnerNode::Struct(s) => session.resolve(s.name.text).to_string(),
         OwnerNode::Enum(e) => session.resolve(e.name.text).to_string(),
         OwnerNode::Trait(t) => session.resolve(t.name.text).to_string(),
-        OwnerNode::Extend(_) => format!("extend{}", def.index()),
+        OwnerNode::Extend(_) => format!("impl{}", def.index()),
         OwnerNode::Closure(_) => format!("closure{}", def.index()),
     }
 }

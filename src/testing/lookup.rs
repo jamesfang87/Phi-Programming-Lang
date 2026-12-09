@@ -40,9 +40,7 @@ pub fn first_trait(hir: &Hir) -> DefId {
 }
 
 pub fn first_extend(hir: &Hir) -> DefId {
-    first_item(hir, "extend block", |def| {
-        matches!(def, OwnerNode::Extend(_))
-    })
+    first_item(hir, "impl block", |def| matches!(def, OwnerNode::Extend(_)))
 }
 
 pub fn first_extend_method(hir: &Hir) -> DefId {
@@ -72,7 +70,7 @@ mod tests {
         struct Point { x: i32 }
         enum Choice { some: i32, none }
         trait Show { fun show(&self) -> i32; }
-        extend Point with Show { fun show(&self) -> i32 { return self.x; } }
+        impl Point with Show { fun show(&self) -> i32 { return self.x; } }
         fun f() { let value = 1; }
     ";
 

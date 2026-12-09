@@ -9,7 +9,7 @@ use crate::typeck::ty::unify::Unifier;
 use crate::typeck::ty::visitor;
 
 impl<'hir> Typeck<'hir> {
-    /// Checks whether two headers extend the same type.
+    /// Checks whether two headers implement the same type.
     pub fn overlaps(&mut self, a: &ExtendHeader, b: &ExtendHeader) -> bool {
         if visitor::mentions_error(&self.tcx, a.self_ty)
             || visitor::mentions_error(&self.tcx, b.self_ty)
@@ -24,7 +24,7 @@ impl<'hir> Typeck<'hir> {
             && self.check_trait_arguments_overlap(&mut unifier, a, b, &a_subst, &b_subst)
     }
 
-    /// Checks whether the two headers extend the same type, by unifying their self types under
+    /// Checks whether the two headers implement the same type, by unifying their self types under
     /// their fresh parameter substitutions.
     fn check_self_overlaps(
         &mut self,
@@ -67,7 +67,7 @@ impl<'hir> Typeck<'hir> {
             })
     }
 
-    /// Returns a substitution mapping an extend block's type parameters to inference variables.
+    /// Returns a substitution mapping an impl block's type parameters to inference variables.
     fn header_subst(&mut self, header: &ExtendHeader) -> visitor::Subst {
         visitor::Subst {
             generics: instantiate(&mut self.tcx, &header.generics),

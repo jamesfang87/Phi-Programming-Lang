@@ -851,7 +851,8 @@ impl<'hir> Typeck<'hir> {
             }
         };
 
-        if let Err(reason) = cast::is_lossless_cast(from, to) {
+        let pointer_width = self.tcx.pointer_width();
+        if let Err(reason) = cast::is_lossless_cast(from, to, pointer_width) {
             report_cast_not_allowed(self.display_cx(), operand_ty, target_resolved, reason, span);
         }
 
@@ -1752,7 +1753,7 @@ mod tests {
     fn self_names_the_enum_inside_an_extend_block() {
         accepts(
             "enum Shape { unit, circle: f64 }
-             extend Shape { fun make() -> Shape { return Self.circle(2.0); } }",
+             impl Shape { fun make() -> Shape { return Self.circle(2.0); } }",
         );
     }
 
@@ -1884,13 +1885,13 @@ mod tests {
         accepts(
             "module core::ops;
              public trait Copy { fun copy(&self) -> Self; }
-             extend i32 with Copy { fun copy(&self) -> Self { return *self; } }
+             impl i32 with Copy { fun copy(&self) -> Self { return *self; } }
              fun f(p: &i32) -> i32 { return *p; }",
         );
         accepts(
             "module core::ops;
              public trait Copy { fun copy(&self) -> Self; }
-             extend i32 with Copy { fun copy(&self) -> Self { return *self; } }
+             impl i32 with Copy { fun copy(&self) -> Self { return *self; } }
              fun f(p: &mut i32) -> i32 { return *p; }",
         );
     }
@@ -1900,8 +1901,8 @@ mod tests {
         accepts(
             "module core::ops;
              public trait Copy { fun copy(&self) -> Self; }
-             extend i32 with Copy { fun copy(&self) -> Self { return *self; } }
-             extend<T> &T with Copy { fun copy(&self) -> Self { return *self; } }
+             impl i32 with Copy { fun copy(&self) -> Self { return *self; } }
+             impl<T> &T with Copy { fun copy(&self) -> Self { return *self; } }
              fun f(p: &&i32) -> i32 { return **p; }",
         );
     }
@@ -1955,13 +1956,13 @@ mod tests {
         accepts(
             "module core::ops;
              public trait Copy { fun copy(&self) -> Self; }
-             extend i32 with Copy { fun copy(&self) -> Self { return *self; } }
+             impl i32 with Copy { fun copy(&self) -> Self { return *self; } }
              fun f(p: &i32) -> i32 { return *p; }",
         );
         accepts(
             "module core::ops;
              public trait Copy { fun copy(&self) -> Self; }
-             extend i32 with Copy { fun copy(&self) -> Self { return *self; } }
+             impl i32 with Copy { fun copy(&self) -> Self { return *self; } }
              fun f(p: &mut i32) -> i32 { return *p; }",
         );
     }
@@ -1986,7 +1987,7 @@ mod tests {
     fn a_ref_self_method_called_through_an_explicit_deref_is_fine() {
         accepts(
             "struct Counter { n: i32 }
-             extend Counter { fun peek(&self) -> i32 { return self.n; } }
+             impl Counter { fun peek(&self) -> i32 { return self.n; } }
              fun f(p: &Counter) -> i32 { return (*p).peek(); }",
         );
     }
@@ -1995,7 +1996,7 @@ mod tests {
     fn a_mut_self_method_called_through_an_explicit_deref_is_fine() {
         accepts(
             "struct Counter { n: i32 }
-             extend Counter { fun bump(&mut self) { self.n = self.n + 1; } }
+             impl Counter { fun bump(&mut self) { self.n = self.n + 1; } }
              fun f(p: &mut Counter) { (*p).bump(); }",
         );
     }
@@ -2004,7 +2005,7 @@ mod tests {
     fn a_by_value_self_method_called_through_an_explicit_deref_is_rejected() {
         rejects(
             "struct Counter { n: i32 }
-             extend Counter { fun consume(self) {} }
+             impl Counter { fun consume(self) {} }
              fun f(p: &Counter) { (*p).consume(); }",
             "cannot move",
         );
@@ -2050,7 +2051,7 @@ mod tests {
     fn a_reference_to_an_iso_field_pointee_is_a_slice() {
         accepts(
             "struct Bytes { buf: iso [u8], len: usize }
-             extend Bytes {
+             impl Bytes {
                  fun as_bytes(&self) -> &[u8] { return &*self.buf; }
              }",
         );
@@ -2061,7 +2062,7 @@ mod tests {
         accepts(
             "module core::mem;
              public fun slice_len<T>(value: &[T]) -> usize { return 0; }
-             extend<T> [T] {
+             impl<T> [T] {
                  public fun len(&self) -> usize { return slice_len(self); }
              }
              fun f(x: &[i32]) -> usize { return x.len(); }",
@@ -2077,7 +2078,7 @@ mod tests {
 
              struct Map { value: bool }
 
-             extend Map with Index<i32, bool> {
+             impl Map with Index<i32, bool> {
                  fun index(&self, key: i32) -> &bool { return &self.value; }
              }
 
@@ -2168,16 +2169,16 @@ mod tests {
             "module core::ops;
              public trait Add { fun add(&self, other: &Self) -> Self; }
              public trait Copy { fun copy(&self) -> Self; }
-             extend i32 with Add { fun add(&self, other: &Self) -> Self { return *self + *other; } }
-             extend i32 with Copy { fun copy(&self) -> Self { return *self; } }
+             impl i32 with Add { fun add(&self, other: &Self) -> Self { return *self + *other; } }
+             impl i32 with Copy { fun copy(&self) -> Self { return *self; } }
              fun f() { let g: fun(i32) -> i32 = |x: i32| { x + 1 }; }",
         );
         rejects(
             "module core::ops;
              public trait Add { fun add(&self, other: &Self) -> Self; }
              public trait Copy { fun copy(&self) -> Self; }
-             extend i32 with Add { fun add(&self, other: &Self) -> Self { return *self + *other; } }
-             extend i32 with Copy { fun copy(&self) -> Self { return *self; } }
+             impl i32 with Add { fun add(&self, other: &Self) -> Self { return *self + *other; } }
+             impl i32 with Copy { fun copy(&self) -> Self { return *self; } }
              fun f() { let g: fun(i32) -> bool = |x: i32| { x + 1 }; }",
             "mismatched types",
         );
@@ -2405,16 +2406,16 @@ mod tests {
             "module core::ops;
              public trait Not { fun not(&self) -> Self; }
              public trait Copy { fun copy(&self) -> Self; }
-             extend bool with Not { fun not(&self) -> Self { return !*self; } }
-             extend bool with Copy { fun copy(&self) -> Self { return *self; } }
+             impl bool with Not { fun not(&self) -> Self { return !*self; } }
+             impl bool with Copy { fun copy(&self) -> Self { return *self; } }
              fun f(c: bool) { while c {} }",
         );
         rejects(
             "module core::ops;
              public trait Not { fun not(&self) -> Self; }
              public trait Copy { fun copy(&self) -> Self; }
-             extend bool with Not { fun not(&self) -> Self { return !*self; } }
-             extend bool with Copy { fun copy(&self) -> Self { return *self; } }
+             impl bool with Not { fun not(&self) -> Self { return !*self; } }
+             impl bool with Copy { fun copy(&self) -> Self { return *self; } }
              fun f(x: i32) { while x {} }",
             "does not implement `Not`",
         );
@@ -2452,8 +2453,8 @@ mod tests {
             "module core::option;
              public enum Option<T> { some: T, none }
              struct Counter { n: i32 }
-             extend Counter { fun next(&mut self) -> Option<i32> { return .none; } }
-             extend Counter { fun into_iter(&self) -> Counter { return Counter { n: self.n }; } }
+             impl Counter { fun next(&mut self) -> Option<i32> { return .none; } }
+             impl Counter { fun into_iter(&self) -> Counter { return Counter { n: self.n }; } }
              fun f() {
                  let c = Counter { n: 0 };
                  for x in c { let y: i32 = x; }
@@ -2463,8 +2464,8 @@ mod tests {
             "module core::option;
              public enum Option<T> { some: T, none }
              struct Counter { n: i32 }
-             extend Counter { fun next(&mut self) -> Option<i32> { return .none; } }
-             extend Counter { fun into_iter(&self) -> Counter { return Counter { n: self.n }; } }
+             impl Counter { fun next(&mut self) -> Option<i32> { return .none; } }
+             impl Counter { fun into_iter(&self) -> Counter { return Counter { n: self.n }; } }
              fun f() {
                  let c = Counter { n: 0 };
                  for x in c { let y: bool = x; }
@@ -2479,8 +2480,8 @@ mod tests {
             "struct A {}
              struct B {}
              struct C {}
-             extend A { fun to_b(self) -> B { return .{}; } }
-             extend B { fun to_c(self) -> C { return .{}; } }
+             impl A { fun to_b(self) -> B { return .{}; } }
+             impl B { fun to_c(self) -> C { return .{}; } }
              fun f(a: A) -> C { return a.to_b().to_c(); }",
         );
     }
@@ -2490,8 +2491,8 @@ mod tests {
         rejects(
             "struct A {}
              struct B {}
-             extend A { fun to_b(self) -> B { return .{}; } }
-             extend B { fun show(&self) {} }
+             impl A { fun to_b(self) -> B { return .{}; } }
+             impl B { fun show(&self) {} }
              fun f(a: A) { a.to_b().show(); }",
             "receiver is a temporary",
         );
@@ -2753,7 +2754,7 @@ mod tests {
         accepts(
             "trait Sh { fun sh(&self) -> i32; }
                  struct W { v: i32 }
-                 extend W with Sh { fun sh(&self) -> i32 { return self.v; } }
+                 impl W with Sh { fun sh(&self) -> i32 { return self.v; } }
                  fun draw(s: &dyn Sh) -> i32 { return s.sh(); }
                  fun f() -> i32 { let w: W = W { v: 1 }; return draw(&w); }",
         );
@@ -2764,7 +2765,7 @@ mod tests {
         accepts(
             "trait Sh { fun sh(&self) -> i32; }
                  struct W { v: i32 }
-                 extend W with Sh { fun sh(&self) -> i32 { return self.v; } }
+                 impl W with Sh { fun sh(&self) -> i32 { return self.v; } }
                  fun f() -> &dyn Sh {
                      let w: W = W { v: 1 };
                      let d: &dyn Sh = &w;
@@ -2779,13 +2780,13 @@ mod tests {
         accepts(
             "trait Sh { fun sh(&mut self) -> i32; }
                  struct W { v: i32 }
-                 extend W with Sh { fun sh(&mut self) -> i32 { return self.v; } }
+                 impl W with Sh { fun sh(&mut self) -> i32 { return self.v; } }
                  fun f(w: &mut W) -> i32 { let d: &mut dyn Sh = w; return d.sh(); }",
         );
         rejects(
             "trait Sh { fun sh(&self) -> i32; }
                  struct W { v: i32 }
-                 extend W with Sh { fun sh(&self) -> i32 { return self.v; } }
+                 impl W with Sh { fun sh(&self) -> i32 { return self.v; } }
                  fun f(w: &mut W) -> i32 { let d: &mut dyn Sh = &w; return d.sh(); }",
             "mismatched types",
         );
@@ -2807,7 +2808,7 @@ mod tests {
         let reported = crate::testing::typeck_src(
             "trait Sh { fun sh(self) -> i32; }
                  struct W { v: i32 }
-                 extend W with Sh { fun sh(self) -> i32 { return self.v; } }
+                 impl W with Sh { fun sh(self) -> i32 { return self.v; } }
                  fun draw(s: &dyn Sh) -> i32 { return s.sh(); }",
         );
         assert!(
@@ -2823,7 +2824,7 @@ mod tests {
         let reported = crate::testing::typeck_src(
             "trait Sh { fun sh(&self) -> Self; }
                  struct W { v: i32 }
-                 extend W with Sh { fun sh(&self) -> Self { return *self; } }
+                 impl W with Sh { fun sh(&self) -> Self { return *self; } }
                  fun draw(s: &dyn Sh) -> W { return s.sh(); }",
         );
         assert!(
@@ -2845,7 +2846,7 @@ mod tests {
             "module core::ops;
              public trait Add { fun add(&self, other: &Self) -> Self; }
              struct N { v: i32 }
-             extend N with Add { fun add(&self, other: &Self) -> Self { return N { v: self.v }; } }
+             impl N with Add { fun add(&self, other: &Self) -> Self { return N { v: self.v }; } }
              fun f(x: any N, y: any N) { x += y; }",
             "expected `any N`, found `N`",
         );

@@ -41,8 +41,8 @@ const COPY_DROP_PREAMBLE: &str = "module core::ops;
 
 const REF_COPY_PREAMBLE: &str = "module core::ops;
      public trait Copy { fun copy(&self) -> Self; }
-     extend i32 with Copy { fun copy(&self) -> Self { return *self; } }
-     extend<T> &T with Copy { fun copy(&self) -> Self { return *self; } }";
+     impl i32 with Copy { fun copy(&self) -> Self { return *self; } }
+     impl<T> &T with Copy { fun copy(&self) -> Self { return *self; } }";
 
 fn lower_mir_src_with_ref_copy(src: &str) -> (Hir, TyCtx, TypeResolutions, Mir) {
     crate::testing::clear_diagnostics();
@@ -291,7 +291,7 @@ fn a_release_profile_body_wraps_instead_of_checking() {
 fn a_method_call_lowers_to_a_call_terminator() {
     let (hir, _tcx, _types, program) = lower_mir_src(
         "struct Rectangle { public l: f64, public w: f64 }
-         extend Rectangle {
+         impl Rectangle {
              public fun area(&self) -> f64 { return self.l * self.w; }
          }
          fun f(r: &Rectangle) -> f64 { return r.area(); }",
@@ -721,7 +721,7 @@ fn dereferencing_a_copy_type_copies_the_value() {
         "import core::ops::Copy;
 
          struct Point { x: i32 }
-         extend Point with Copy {}
+         impl Point with Copy {}
 
          fun f(p: iso Point) -> Point { return *p; }",
     );
@@ -734,7 +734,7 @@ fn dereferencing_a_drop_type_moves_the_value() {
         "import core::ops::Drop;
 
          struct Handle { x: i32 }
-         extend Handle with Drop {}
+         impl Handle with Drop {}
 
          fun f(p: iso Handle) -> Handle { return *p; }",
     );
@@ -1908,7 +1908,7 @@ fn an_overloaded_index_used_as_a_value_lowers_to_its_method_call() {
     let (hir, _tcx, _types, program) = lower_mir_src(
         "public trait Index<K, V> { fun index(&self, key: K) -> &V; }
          struct Map { value: bool }
-         extend Map with Index<i32, bool> {
+         impl Map with Index<i32, bool> {
              fun index(&self, key: i32) -> &bool { return &self.value; }
          }
          fun f(m: Map) -> &bool { return m[0]; }",
@@ -1953,7 +1953,7 @@ fn an_index_set_assignment_lowers_to_the_trait_call() {
     let (hir, _tcx, _types, program) = lower_mir_src(
         "public trait IndexSet<K, V> { fun index_set(&mut self, key: K, value: V); }
          struct Map { value: bool }
-         extend Map with IndexSet<i32, bool> {
+         impl Map with IndexSet<i32, bool> {
              fun index_set(&mut self, key: i32, value: bool) { self.value = value; }
          }
          fun f(m: &mut Map) { m[0] = true; }",
@@ -1975,9 +1975,9 @@ fn a_method_call_through_an_overloaded_index_reads_through_its_reference() {
     let (hir, _tcx, _types, program) = lower_mir_src(
         "public trait Index<K, V> { fun index(&self, key: K) -> &V; }
          struct Inner { value: bool }
-         extend Inner { fun peek(&self) -> bool { return self.value; } }
+         impl Inner { fun peek(&self) -> bool { return self.value; } }
          struct Map { value: Inner }
-         extend Map with Index<i32, Inner> {
+         impl Map with Index<i32, Inner> {
              fun index(&self, key: i32) -> &Inner { return &self.value; }
          }
          fun f(m: Map) -> bool { return m[0].peek(); }",
@@ -2067,7 +2067,7 @@ fn a_mutably_borrowed_any_specialized_index_uses_ref_mut_mode() {
     let (hir, _tcx, _types, program) = lower_mir_src(
         "public trait Index<K, V> { fun index(&self, key: K) -> any V; }
          struct Map { value: i32 }
-         extend Map with Index<i32, i32> {
+         impl Map with Index<i32, i32> {
              fun index(&self, key: i32) -> any i32 { return self.value; }
          }
          fun f(m: &mut Map) { let r = &mut m[0]; }",
@@ -2086,7 +2086,7 @@ fn a_dyn_receiver_dispatches_through_the_traits_own_declaration() {
     let (hir, _tcx, _types, program) = lower_mir_src(
         "trait Show { fun add(&self, x: i32) -> i32; }
          struct W { v: i32 }
-         extend W with Show { fun add(&self, x: i32) -> i32 { return x; } }
+         impl W with Show { fun add(&self, x: i32) -> i32 { return x; } }
          fun draw(s: &dyn Show, x: i32) -> i32 { return s.add(x); }",
     );
     let body = first_function_body(&program, &hir);
@@ -2106,7 +2106,7 @@ fn a_dyn_index_receiver_dispatches_through_the_trait_declaration() {
     let (hir, _tcx, _types, program) = lower_mir_src(
         "public trait Index<K, V> { fun index(&self, key: K) -> &V; }
          struct Map { value: bool }
-         extend Map with Index<i32, bool> {
+         impl Map with Index<i32, bool> {
              fun index(&self, key: i32) -> &bool { return &self.value; }
          }
          fun f(x: &dyn Index<i32, bool>) -> &bool { return x[0]; }",
@@ -2124,7 +2124,7 @@ fn a_dyn_index_receiver_dispatches_through_the_trait_declaration() {
 fn a_method_on_an_any_receiver_peels_the_any_wrapper() {
     let (hir, _tcx, _types, program) = lower_mir_src(
         "struct Foo {}
-         extend Foo { fun show(any self) {} }
+         impl Foo { fun show(any self) {} }
          fun f(d: any Foo) { d.show(); }",
     );
     let body = first_function_body(&program, &hir);
@@ -2140,7 +2140,7 @@ fn a_method_on_an_any_receiver_peels_the_any_wrapper() {
 fn an_any_receiver_reaching_a_shared_method_takes_a_shared_reference() {
     let (hir, _tcx, _types, program) = lower_mir_src(
         "struct Foo {}
-         extend Foo { fun show(&self) {} }
+         impl Foo { fun show(&self) {} }
          fun f(d: any Foo) { d.show(); }",
     );
     let body = first_function_body(&program, &hir);
@@ -2170,7 +2170,7 @@ fn an_any_receiver_reaching_a_shared_method_takes_a_shared_reference() {
 fn an_any_receiver_reaching_a_mutable_method_takes_a_mutable_reference() {
     let (hir, _tcx, _types, program) = lower_mir_src(
         "struct Foo {}
-         extend Foo { fun set(&mut self) {} }
+         impl Foo { fun set(&mut self) {} }
          fun f(d: any Foo) { d.set(); }",
     );
     let body = first_function_body(&program, &hir);
@@ -2227,7 +2227,7 @@ fn an_any_parameter_resolved_mutably_takes_a_mutable_borrow() {
     let (hir, _tcx, _types, program) = lower_mir_src(
         "public trait Index { fun index(&self, key: any i32) -> any i32; }
          struct Map { value: i32 }
-         extend Map with Index {
+         impl Map with Index {
              fun index(&self, key: any i32) -> any i32 { return self.value; }
          }
          fun f(m: &mut Map, k: i32) { let r = &mut m[k]; }",
@@ -2461,7 +2461,7 @@ fn reifying_a_generic_function_infers_its_type_argument_from_the_value_type() {
 fn an_iso_receiver_is_dereferenced_for_a_by_value_method() {
     let (hir, _tcx, _types, program) = lower_mir_src(
         "struct S { value: i32 }
-         extend S { fun into_value(self) -> i32 { return self.value; } }
+         impl S { fun into_value(self) -> i32 { return self.value; } }
          fun f(owned: iso S) -> i32 { return owned.into_value(); }",
     );
     let body = program

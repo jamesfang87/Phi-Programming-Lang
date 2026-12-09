@@ -527,7 +527,7 @@ mod tests {
 
     #[test]
     fn a_name_glued_to_a_number_says_what_is_missing() {
-        let diagnostic = only_diagnostic("fun main() { let x = 1e5; }");
+        let diagnostic = only_diagnostic("fun main() { let x = 1abc; }");
         assert_eq!(diagnostic.message, "expected `;`, found identifier");
         assert_eq!(
             diagnostic.help.as_deref(),
@@ -554,7 +554,7 @@ mod tests {
         let diagnostic = only_diagnostic("let x = 1;");
         assert_eq!(
             diagnostic.message,
-            "expected `public`, `fun`, `struct`, `enum`, `trait`, `extend`, `module`, \
+            "expected `public`, `fun`, `struct`, `enum`, `trait`, `impl`, `module`, \
              or `import`, found `let`"
         );
     }

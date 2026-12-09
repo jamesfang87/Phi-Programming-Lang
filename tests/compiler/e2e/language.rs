@@ -39,6 +39,81 @@ fun main() {
 }
 
 #[test]
+fn radix_integer_literals() {
+    run(
+        "radix_integer_literals",
+        r#"module app;
+fun main() {
+    let a: i32 = 0xff;
+    let b: i32 = 0b1010;
+    let c: i32 = 0o755;
+    let d: i32 = 0xff_ff;
+    let e: u8 = 0xff_u8;
+    if a == 255 { core::io::write_bytes(1, "a" as &[u8]); }
+    if b == 10 { core::io::write_bytes(1, "b" as &[u8]); }
+    if c == 493 { core::io::write_bytes(1, "c" as &[u8]); }
+    if d == 65535 { core::io::write_bytes(1, "d" as &[u8]); }
+    if e == 255 { core::io::write_bytes(1, "e" as &[u8]); }
+}
+"#,
+        "abcde",
+    );
+}
+
+#[test]
+fn float_exponents() {
+    run(
+        "float_exponents",
+        r#"module app;
+fun main() {
+    let a: f64 = 1e6;
+    let b: f64 = 1.5e-3;
+    let c: f32 = 2e2_f32;
+    if a == 1000000.0 { core::io::write_bytes(1, "a" as &[u8]); }
+    if b > 0.0014 && b < 0.0016 { core::io::write_bytes(1, "b" as &[u8]); }
+    if c == 200.0_f32 { core::io::write_bytes(1, "c" as &[u8]); }
+}
+"#,
+        "abc",
+    );
+}
+
+#[test]
+fn hex_and_unicode_escapes_and_raw_strings() {
+    run(
+        "escapes_and_raw_strings",
+        r##"module app;
+fun main() {
+    core::io::write_bytes(1, "\x41\u{1F600}" as &[u8]);
+    let a: char = '\x41';
+    let b: char = '\u{1F600}';
+    if (a as u32) == 65 { core::io::write_bytes(1, "a" as &[u8]); }
+    if (b as u32) == 0x1F600 { core::io::write_bytes(1, "b" as &[u8]); }
+    core::io::write_bytes(1, r"\x41" as &[u8]);
+    core::io::write_bytes(1, r#"he said "hi""# as &[u8]);
+}
+"##,
+        "A😀ab\\x41he said \"hi\"",
+    );
+}
+
+#[test]
+fn non_ascii_identifiers() {
+    run(
+        "non_ascii_identifiers",
+        r#"module app;
+fun main() {
+    let café = 1;
+    let 变量 = 2;
+    if café == 1 { core::io::write_bytes(1, "a" as &[u8]); }
+    if 变量 == 2 { core::io::write_bytes(1, "b" as &[u8]); }
+}
+"#,
+        "ab",
+    );
+}
+
+#[test]
 fn bool_literals_and_not() {
     run(
         "bool_literals_and_not",
@@ -524,7 +599,7 @@ fn struct_methods_by_reference_and_value() {
         "struct_methods",
         r#"module app;
 struct Counter { public count: i32 }
-extend Counter {
+impl Counter {
     public fun get(&self) -> i32 { return self.count; }
     public fun bumped(&self) -> Counter { return Counter { count: self.count + 1 }; }
     public fun into(self) -> i32 { return self.count; }
@@ -547,7 +622,7 @@ fn mutable_struct_method_changes_state() {
         "struct_mut_method",
         r#"module app;
 struct Counter { public count: i32 }
-extend Counter {
+impl Counter {
     public fun bump(&mut self) { self.count = self.count + 1; }
     public fun add(&mut self, n: i32) { self.count = self.count + n; }
 }

@@ -197,10 +197,6 @@ impl Item {
 
 #[derive(Clone, Debug)]
 pub enum ItemKind {
-    // TODO: no `Const`, `Static`, `TypeAlias`, or inline `Module` items exist -- only
-    // `Function`/`Struct`/`Enum`/`Trait`/`Extend`. Real programs need global constants
-    // (`const MAX: i32 = 8;`), `type` aliases, and inline `mod foo { ... }` blocks instead
-    // of one-file-per-module.
     Function(Function),
     Struct(Struct),
     Enum(Enum),
@@ -280,7 +276,7 @@ pub struct AssociatedTypeDecl {
     pub span: SrcSpan,
 }
 
-/// An associated type an `extend` block defines, such as `type Output = String;`.
+/// An associated type an `impl` block defines, such as `type Output = String;`.
 #[derive(Clone, Debug)]
 pub struct AssociatedTypeDef {
     pub id: NodeId,
@@ -289,10 +285,10 @@ pub struct AssociatedTypeDef {
     pub span: SrcSpan,
 }
 
-/// An `extend` block, such as `extend<T> Foo<T> with Bar<T> { ... }`.
+/// An `impl` block, such as `impl<T> Foo<T> with Bar<T> { ... }`.
 #[derive(Clone, Debug)]
 pub struct Extend {
-    /// The type parameters the `extend` block itself introduces, from `extend<T>`.
+    /// The type parameters the `impl` block itself introduces, from `impl<T>`.
     pub extend_generics: Vec<Generic>,
     /// The extended type itself, from `Foo<T>` (or `(T, U)`, `&T`, `i32`, ...).
     pub self_ty: Ty,
@@ -433,9 +429,10 @@ pub enum TyKind {
         path: Path,
         args: Vec<Ty>,
     },
-    /// An associated type reached through `Self`, such as `Self::Output`.
+    ImplTrait(Vec<Bound>),
     Projection {
         base: Box<Ty>,
+        trait_path: Option<Path>,
         name: Ident,
     },
     Error,
@@ -784,9 +781,9 @@ impl Pat {
 
 #[derive(Clone, Debug)]
 pub enum PatKind {
-    // TODO: no struct patterns (`Point { x, y }`), `..` rest, `@` bindings, or `|`
-    // or-patterns exist -- only wildcard/binding/literal/variant/tuple. Real programs
-    // need at least struct destructuring in `let`/`match`.
+    // TODO: no struct patterns (`Point { x, y }`), `..` rest, or `@` bindings exist -- only
+    // wildcard/binding/literal/variant/tuple/or patterns. Real programs need at least struct
+    // destructuring in `let`/`match`.
     Wildcard,
     Binding(Ident),
     Literal(Literal),

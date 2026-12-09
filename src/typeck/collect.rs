@@ -313,7 +313,7 @@ mod tests {
     fn extending_a_generic_struct_with_a_reference_argument_is_rejected() {
         rejects(
             "struct Boxed<T> { value: T }
-             extend Boxed<&i32> { fun get(&self) {} }",
+             impl Boxed<&i32> { fun get(&self) {} }",
             "a struct or enum cannot be instantiated with a reference",
         );
     }

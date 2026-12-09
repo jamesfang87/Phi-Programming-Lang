@@ -116,7 +116,7 @@ impl<'hir> Typeck<'hir> {
             return solution;
         }
 
-        // Only a nominal type -- a struct, an enum, a primitive, or a tuple -- has an `extend`
+        // Only a nominal type -- a struct, an enum, a primitive, or a tuple -- has an `impl`
         // block to look in. Anything else answers no.
         let Some(head) = self.type_head(goal.self_ty) else {
             return Solution::DoesNotHold;
@@ -146,7 +146,7 @@ impl<'hir> Typeck<'hir> {
         matches!(self.tcx.kind(goal.self_ty), TyKind::Var(_))
     }
 
-    /// Proves the bounds that `block`'s own declaration requires -- `extend<T: Show> Wrap<T>
+    /// Proves the bounds that `block`'s own declaration requires -- `impl<T: Show> Wrap<T>
     /// with Show` only proves the goal if `T` actually implements `Show` -- under the
     /// substitution that made the block apply.
     fn prove_block_bounds(
@@ -258,34 +258,41 @@ impl<'hir> Typeck<'hir> {
         hir.generic(generic)
             .bounds
             .iter()
-            .filter_map(|bound| match bound.path.res {
-                Res::Type(Type::Def(TyDef::Trait(def))) => {
-                    let mut args = self.lower_tys(&bound.args);
-                    let associated = self
-                        .hir
-                        .trait_(def)
-                        .associated_types
-                        .iter()
-                        .map(|associated| associated.default)
-                        .collect::<Vec<_>>();
-                    for default in associated {
-                        let arg = match default {
-                            Some(default) => {
-                                let default = self.lower_ty(default);
-                                self.subst_sig_ty(default, &HashMap::new(), self_ty)
-                            }
-                            None => self.tcx.next_infer_var(),
-                        };
-                        args.push(arg);
-                    }
-                    Some(Goal {
-                        self_ty,
-                        trait_: TraitRef { def, args },
-                    })
-                }
-                _ => None,
-            })
+            .filter_map(|bound| self.goal_for_bound(self_ty, bound))
             .collect()
+    }
+
+    pub(crate) fn goal_for_bound(
+        &mut self,
+        self_ty: Ty,
+        bound: &crate::hir::Bound,
+    ) -> Option<Goal> {
+        let Res::Type(Type::Def(TyDef::Trait(def))) = bound.path.res else {
+            return None;
+        };
+
+        let mut args = self.lower_tys(&bound.args);
+        let associated = self
+            .hir
+            .trait_(def)
+            .associated_types
+            .iter()
+            .map(|associated| associated.default)
+            .collect::<Vec<_>>();
+        for default in associated {
+            let arg = match default {
+                Some(default) => {
+                    let default = self.lower_ty(default);
+                    self.subst_sig_ty(default, &HashMap::new(), self_ty)
+                }
+                None => self.tcx.next_infer_var(),
+            };
+            args.push(arg);
+        }
+        Some(Goal {
+            self_ty,
+            trait_: TraitRef { def, args },
+        })
     }
 
     /// Rebuilds `goal` with every parameter in `subst` replaced by what it is bound to.
@@ -472,7 +479,7 @@ mod tests {
     const SRC: &str = "trait Show { fun show(&self); }
                        struct Foo {}
                        struct Bare {}
-                       extend Foo with Show { fun show(&self) {} }";
+                       impl Foo with Show { fun show(&self) {} }";
 
     #[test]
     fn a_matching_impl_proves_the_goal() {
@@ -559,7 +566,7 @@ mod tests {
     fn a_primitive_satisfies_a_trait_it_extends() {
         let hir = lower_to_hir(
             "trait Show { fun show(&self); }
-             extend i32 with Show { fun show(&self) {} }",
+             impl i32 with Show { fun show(&self) {} }",
         );
         let mut checker = solver(&hir);
         let show = named(&checker, "Show");
@@ -576,7 +583,7 @@ mod tests {
     fn a_tuple_satisfies_a_trait_it_extends() {
         let hir = lower_to_hir(
             "trait Show { fun show(&self); }
-             extend (i32, i32) with Show { fun show(&self) {} }",
+             impl (i32, i32) with Show { fun show(&self) {} }",
         );
         let mut checker = solver(&hir);
         let show = named(&checker, "Show");
@@ -665,7 +672,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Show { fun show(&self); }
              struct Wrap<T> { inner: T }
-             extend<T: Show> Wrap<T> { fun get(&self) {} }",
+             impl<T: Show> Wrap<T> { fun get(&self) {} }",
         );
         let mut checker = solver(&hir);
         let extend = crate::testing::first_extend(&hir);
@@ -686,8 +693,8 @@ mod tests {
              struct Wrap<T> { inner: T }
              struct Foo {}
              struct Bare {}
-             extend Foo with Show { fun show(&self) {} }
-             extend<T: Show> Wrap<T> with Show { fun show(&self) {} }",
+             impl Foo with Show { fun show(&self) {} }
+             impl<T: Show> Wrap<T> with Show { fun show(&self) {} }",
         );
         let mut checker = solver(&hir);
         let (show, wrap) = (named(&checker, "Show"), named(&checker, "Wrap"));

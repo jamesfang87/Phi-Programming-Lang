@@ -42,7 +42,7 @@ pub fn vtable_for<'ctx>(
         match crate::mir::vtables::find_vtable(&mir.vtables, tcx, concrete, trait_, trait_args) {
             Some(found) => found,
             None => panic!(
-                "vtable_for: no `extend .. with Trait` block implementing {trait_:?} was found for \
+                "vtable_for: no `impl .. with Trait` block implementing {trait_:?} was found for \
                  {concrete:?}"
             ),
         };
@@ -283,7 +283,7 @@ mod tests {
 
     const TRAIT_AND_IMPL_SRC: &str = "trait Greet { fun greet(&self) -> i32; }
 struct Point { x: i32, y: i32 }
-extend Point with Greet { fun greet(&self) -> i32 { return self.x; } }
+impl Point with Greet { fun greet(&self) -> i32 { return self.x; } }
 fun f() {}";
 
     #[test]
@@ -332,7 +332,7 @@ fun f() {}";
         let (hir, mut tcx, _types, mir, instances) = crate::testing::lower_to_mir(
             "trait Greet { fun greet(&self) -> i32; }
              struct Owner { h: iso i32 }
-             extend Owner with Greet { fun greet(&self) -> i32 { return 1; } }
+             impl Owner with Greet { fun greet(&self) -> i32 { return 1; } }
              fun f() {}",
         );
         let llvm = inkwell::context::Context::create();
@@ -426,8 +426,8 @@ fun f() {}";
         let (hir, mut tcx, _types, mir, instances) = crate::testing::lower_to_mir(
             "trait Show { fun show(&self) -> i32; }
 struct Wrap<T> { value: T }
-extend Wrap<i32> with Show { fun show(&self) -> i32 { return 1; } }
-extend Wrap<bool> with Show { fun show(&self) -> i32 { return 2; } }
+impl Wrap<i32> with Show { fun show(&self) -> i32 { return 1; } }
+impl Wrap<bool> with Show { fun show(&self) -> i32 { return 2; } }
 fun f() {}",
         );
         let llvm = inkwell::context::Context::create();

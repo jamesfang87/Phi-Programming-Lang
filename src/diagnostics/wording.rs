@@ -280,7 +280,7 @@ mod tests {
             TokenKind::StructKw,
             TokenKind::EnumKw,
             TokenKind::TraitKw,
-            TokenKind::ExtendKw,
+            TokenKind::ImplKw,
             TokenKind::ModuleKw,
             TokenKind::ImportKw,
         ]);

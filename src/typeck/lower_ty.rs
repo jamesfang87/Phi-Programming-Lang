@@ -5,8 +5,9 @@ use crate::diagnostics::nameres::{report_dyn_not_trait, report_self_unavailable}
 use crate::diagnostics::typeck::lower_ty::{
     report_arg_count, report_array_len_division_by_zero, report_array_len_negative,
     report_array_len_not_constant, report_array_len_not_usize, report_array_len_overflow,
-    report_associated_type_base_not_self, report_self_cycle, report_trait_as_ty,
-    report_unknown_associated_type,
+    report_associated_type_base_not_self, report_associated_type_base_not_trait,
+    report_associated_type_not_implemented, report_impl_trait_not_return_position,
+    report_self_cycle, report_trait_as_ty, report_unknown_associated_type,
 };
 use crate::driver::source::SrcSpan;
 use crate::hir::{
@@ -15,7 +16,7 @@ use crate::hir::{
 };
 use crate::nameres::PrimTy;
 use crate::typeck::Typeck;
-use crate::typeck::ty::Ty;
+use crate::typeck::ty::{Ty, TyKind};
 
 mod checks;
 
@@ -49,9 +50,17 @@ impl<'hir> Typeck<'hir> {
                 let (res, args) = (path.res, args.clone());
                 self.lower_dyn(id, res, &args, span)
             }
-            HirTyKind::Projection { base, name } => {
-                let (base, name) = (*base, *name);
-                self.lower_projection(id, base, name, span)
+            HirTyKind::ImplTrait(bounds) => {
+                let bounds = bounds.clone();
+                self.lower_impl_trait(id, &bounds, span)
+            }
+            HirTyKind::Projection {
+                base,
+                trait_path,
+                name,
+            } => {
+                let (base, trait_path, name) = (*base, trait_path.clone(), *name);
+                self.lower_projection(id, base, trait_path, name, span)
             }
             HirTyKind::Error => self.tcx.error(),
         };
@@ -69,7 +78,60 @@ impl<'hir> Typeck<'hir> {
         self.self_ty(id.owner(), span)
     }
 
-    fn lower_projection(&mut self, id: TyId, base: TyId, name: Ident, span: SrcSpan) -> Ty {
+    fn lower_projection(
+        &mut self,
+        id: TyId,
+        base: TyId,
+        trait_path: Option<crate::hir::Path>,
+        name: Ident,
+        span: SrcSpan,
+    ) -> Ty {
+        let Some(trait_path) = trait_path else {
+            return self.lower_self_projection(id, base, name, span);
+        };
+
+        let trait_def = match trait_path.res {
+            Res::Type(Type::Def(TyDef::Trait(trait_def))) => trait_def,
+            Res::Err => return self.tcx.error(),
+            _ => {
+                report_associated_type_base_not_trait(self.session, span);
+                return self.tcx.error();
+            }
+        };
+
+        if !self
+            .hir
+            .trait_(trait_def)
+            .associated_types
+            .iter()
+            .any(|associated| associated.name.text == name.text)
+        {
+            let name = self.session.resolve(name.text).to_string();
+            report_unknown_associated_type(self.session, &name, span);
+            return self.tcx.error();
+        }
+
+        if matches!(self.hir.ty(base).kind, HirTyKind::SelfTy(_)) {
+            return self.lower_projection_on_self(id, trait_def, name, span);
+        }
+
+        let base_ty = self.lower_ty(base);
+        if let Some(ty) = self.associated_type_from_impl(base_ty, trait_def, name) {
+            return ty;
+        }
+
+        let base_is_open = crate::typeck::ty::visitor::any_ty(&self.tcx, base_ty, |tcx, ty| {
+            matches!(tcx.kind(ty), TyKind::Generic(_))
+        });
+        if base_is_open {
+            return self.trait_associated_parameter(trait_def, name, span);
+        }
+
+        report_associated_type_not_implemented(self.session, span);
+        self.tcx.error()
+    }
+
+    fn lower_self_projection(&mut self, id: TyId, base: TyId, name: Ident, span: SrcSpan) -> Ty {
         if !matches!(self.hir.ty(base).kind, HirTyKind::SelfTy(_)) {
             report_associated_type_base_not_self(self.session, span);
             return self.tcx.error();
@@ -79,6 +141,36 @@ impl<'hir> Typeck<'hir> {
             return self.tcx.error();
         };
 
+        self.projection_from_introducer(introducer, name, span)
+    }
+
+    fn lower_projection_on_self(
+        &mut self,
+        id: TyId,
+        trait_def: DefId,
+        name: Ident,
+        span: SrcSpan,
+    ) -> Ty {
+        let Some(introducer) = self.self_introducer(id.owner(), span) else {
+            return self.tcx.error();
+        };
+
+        let introduces_the_trait = match self.hir.def(introducer) {
+            OwnerNode::Trait(_) => introducer == trait_def,
+            OwnerNode::Extend(extend) => extend
+                .trait_path
+                .as_ref()
+                .is_some_and(|path| path.res == Res::Type(Type::Def(TyDef::Trait(trait_def)))),
+            _ => false,
+        };
+        if introduces_the_trait {
+            self.projection_from_introducer(introducer, name, span)
+        } else {
+            self.trait_associated_parameter(trait_def, name, span)
+        }
+    }
+
+    fn projection_from_introducer(&mut self, introducer: DefId, name: Ident, span: SrcSpan) -> Ty {
         match self.hir.def(introducer) {
             OwnerNode::Trait(trait_) => {
                 match trait_
@@ -113,8 +205,91 @@ impl<'hir> Typeck<'hir> {
                 report_unknown_associated_type(self.session, &name, span);
                 self.tcx.error()
             }
-            _ => unreachable!("only a trait or an extend block can declare an associated type"),
+            _ => unreachable!("only a trait or an impl block can declare an associated type"),
         }
+    }
+
+    fn trait_associated_parameter(&mut self, trait_def: DefId, name: Ident, span: SrcSpan) -> Ty {
+        match self
+            .hir
+            .trait_(trait_def)
+            .associated_types
+            .iter()
+            .find(|associated| associated.name.text == name.text)
+        {
+            Some(associated) => self.tcx.mk_generic(associated.parameter),
+            None => {
+                let name = self.session.resolve(name.text).to_string();
+                report_unknown_associated_type(self.session, &name, span);
+                self.tcx.error()
+            }
+        }
+    }
+
+    fn associated_type_from_impl(
+        &mut self,
+        base_ty: Ty,
+        trait_def: DefId,
+        name: Ident,
+    ) -> Option<Ty> {
+        let blocks: Vec<DefId> = self
+            .hir
+            .def_ids()
+            .filter(|&def| matches!(self.hir.def(def), OwnerNode::Extend(_)))
+            .collect();
+
+        for block in blocks {
+            let (implements_trait, self_ty_id, generics, definition, default) = {
+                let extend = self.hir.extend(block);
+                let implements_trait = extend
+                    .trait_path
+                    .as_ref()
+                    .is_some_and(|path| path.res == Res::Type(Type::Def(TyDef::Trait(trait_def))));
+                let definition = extend
+                    .associated_types
+                    .iter()
+                    .find(|definition| definition.name.text == name.text)
+                    .map(|definition| definition.ty);
+                let default = self
+                    .hir
+                    .trait_(trait_def)
+                    .associated_types
+                    .iter()
+                    .find(|associated| associated.name.text == name.text)
+                    .and_then(|associated| associated.default);
+                (
+                    implements_trait,
+                    extend.self_ty,
+                    extend.extend_generics.clone(),
+                    definition,
+                    default,
+                )
+            };
+
+            if !implements_trait {
+                continue;
+            }
+
+            let open = self.lower_ty(self_ty_id);
+            let mut subst = HashMap::new();
+            if !crate::typeck::traits::solve::match_ty(
+                &self.tcx, &generics, open, base_ty, &mut subst,
+            ) {
+                continue;
+            }
+
+            if let Some(definition) = definition {
+                let ty = self.lower_ty(definition);
+                return Some(self.subst_ty(ty, &subst));
+            }
+
+            if let Some(default) = default {
+                let ty = self.lower_ty(default);
+                return Some(self.subst_sig_ty(ty, &subst, base_ty));
+            }
+        }
+
+        None
     }
 
     fn trait_default_for(&mut self, block: DefId, name: Ident) -> Option<Ty> {
@@ -351,6 +526,23 @@ impl<'hir> Typeck<'hir> {
         }
     }
 
+    fn lower_impl_trait(&mut self, id: TyId, bounds: &[crate::hir::Bound], span: SrcSpan) -> Ty {
+        let is_return_position = matches!(
+            self.hir.def(id.owner()),
+            OwnerNode::Function(function) if function.ret == Some(id)
+        );
+        if !is_return_position {
+            report_impl_trait_not_return_position(self.session, span);
+            return self.tcx.error();
+        }
+
+        let hidden = self.tcx.next_infer_var();
+        for bound in bounds {
+            self.register_impl_trait_bound(hidden, bound, span, id.owner());
+        }
+        hidden
+    }
+
     pub fn self_ty(&mut self, owner: DefId, span: SrcSpan) -> Ty {
         let Some(introducer) = self.self_introducer(owner, span) else {
             return self.tcx.error();
@@ -403,7 +595,7 @@ impl<'hir> Typeck<'hir> {
                 }
                 self.extend_self_ty(extend.self_ty, span)
             }
-            _ => unreachable!("only a struct, enum, trait, or extend block introduces a `Self`"),
+            _ => unreachable!("only a struct, enum, trait, or impl block introduces a `Self`"),
         }
     }
 
@@ -462,6 +654,9 @@ fn mentions_self(hir: &Hir, id: TyId) -> bool {
         | HirTyKind::Projection { base, .. } => mentions_self(hir, *base),
         HirTyKind::Tuple(elems) => elems.iter().any(|&elem| mentions_self(hir, elem)),
         HirTyKind::Array { elem, .. } => mentions_self(hir, *elem),
+        HirTyKind::ImplTrait(bounds) => bounds
+            .iter()
+            .any(|bound| bound.args.iter().any(|&arg| mentions_self(hir, arg))),
         HirTyKind::Function { params, ret } => {
             params.iter().any(|&param| mentions_self(hir, param))
                 || ret.is_some_and(|ret| mentions_self(hir, ret))
@@ -591,7 +786,7 @@ mod tests {
     fn an_extend_header_that_mentions_its_own_self_is_a_cycle() {
         let messages = crate::testing::typeck_src(
             "struct Wrap<T> { inner: T }
-             extend Wrap<Self> {}",
+             impl Wrap<Self> {}",
         );
         assert_eq!(messages, ["`Self` is defined in terms of itself"]);
     }
@@ -969,7 +1164,7 @@ mod tests {
     fn self_inside_an_extend_is_the_type_being_extended() {
         let checked = check(
             "struct Wrap<T> { inner: T }
-             extend<T> Wrap<T> { fun get(&self) -> Self {} }",
+             impl<T> Wrap<T> { fun get(&self) -> Self {} }",
         );
         let wrap = checked.def("Wrap");
         let extend = checked.extend();
@@ -985,7 +1180,7 @@ mod tests {
 
     #[test]
     fn a_primitive_extend_blocks_self_ty_is_the_primitive() {
-        let checked = check("extend i32 { fun get(&self) -> Self {} }");
+        let checked = check("impl i32 { fun get(&self) -> Self {} }");
         let extend = checked.extend();
 
         assert_eq!(
@@ -998,7 +1193,7 @@ mod tests {
     fn an_extends_parameters_are_distinct_from_the_structs_own() {
         let checked = check(
             "struct Wrap<T> { inner: T }
-             extend<T> Wrap<T> { fun get(&self) -> Self {} }",
+             impl<T> Wrap<T> { fun get(&self) -> Self {} }",
         );
         assert_ne!(
             checked.generic(checked.def("Wrap"), 0),
@@ -1010,7 +1205,7 @@ mod tests {
     fn a_method_takes_self_as_its_first_parameter() {
         let checked = check(
             "struct Wrap<T> { inner: T }
-             extend<T> Wrap<T> { fun get(&self, other: i32) -> Self {} }",
+             impl<T> Wrap<T> { fun get(&self, other: i32) -> Self {} }",
         );
         let extend = checked.extend();
         let block = checked.hir.extend(extend);
@@ -1144,6 +1339,65 @@ mod tests {
         assert_eq!(replace_ret, Some(checked.def_ty(container)));
     }
     #[test]
+    fn a_qualified_projection_on_a_concrete_type_resolves_to_its_definition() {
+        let checked = check(
+            "trait Container { type Item; fun get(&self) -> Self::Item; }
+             struct Number { value: i32 }
+             impl Number with Container {
+                 type Item = i32;
+                 fun get(&self) -> i32 { return self.value; }
+             }
+             fun f(x: <Number as Container>::Item) {}",
+        );
+        let (params, _) = checked.sig(checked.def("f"));
+
+        assert_eq!(checked.kind(params[0]), &TyKind::Primitive(PrimTy::I32));
+        assert!(diagnostics().is_empty());
+    }
+
+    #[test]
+    fn a_qualified_projection_on_a_parameter_uses_the_traits_associated_parameter() {
+        let checked = check(
+            "trait Container { type Item; fun get(&self) -> Self::Item; }
+             fun f<T: Container>(x: T) -> <T as Container>::Item { return x.get(); }",
+        );
+        let _ = checked.sig(checked.def("f"));
+
+        assert!(diagnostics().is_empty());
+    }
+
+    #[test]
+    fn impl_trait_is_only_allowed_in_return_position() {
+        let messages =
+            crate::testing::typeck_src("trait Show { fun show(&self); } fun f(x: impl Show) {}");
+        assert_eq!(
+            messages,
+            ["`impl Trait` is only allowed in return position"]
+        );
+    }
+
+    #[test]
+    fn a_return_position_impl_trait_checks_the_returned_type() {
+        crate::testing::typeck_accepts(
+            "trait Show { fun show(&self); }
+             struct Foo {}
+             impl Foo with Show { fun show(&self) {} }
+             fun make() -> impl Show { return Foo {}; }
+             fun f() { let x = make(); x.show(); }",
+        );
+    }
+
+    #[test]
+    fn a_return_position_impl_trait_requires_the_bound() {
+        crate::testing::typeck_rejects(
+            "trait Show { fun show(&self); }
+             struct Bare {}
+             fun make() -> impl Show { return Bare {}; }",
+            "the trait bound",
+        );
+    }
+
+    #[test]
     fn an_unknown_associated_type_on_a_trait_is_reported() {
         let messages = crate::testing::typeck_src("trait T { fun f(&self) -> Self::Missing; }");
         assert!(
@@ -1159,7 +1413,7 @@ mod tests {
         let messages = crate::testing::typeck_src(
             "trait T { type Item; fun get(&self) -> Self::Item; }
              struct S { value: i32 }
-             extend S with T {
+             impl S with T {
                  type Item = i32;
                  fun get(&self) -> Self::Item { return self.value; }
              }",
@@ -1172,7 +1426,7 @@ mod tests {
         let messages = crate::testing::typeck_src(
             "trait T { type Item = i32; fun get(&self) -> Self::Item; }
              struct S { value: i32 }
-             extend S with T {
+             impl S with T {
                  fun get(&self) -> Self::Item { return self.value; }
              }",
         );
@@ -1184,7 +1438,7 @@ mod tests {
         let messages = crate::testing::typeck_src(
             "trait T { type Item = i32; }
              struct S { }
-             extend S with T {
+             impl S with T {
                  fun get(&self) -> Self::Missing { return 0; }
              }",
         );

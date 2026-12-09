@@ -354,7 +354,7 @@ struct Temperature {
     public celsius: f64,
 }
 
-extend Temperature with Display {
+impl Temperature with Display {
     fun fmt(&self, out: &mut String) {
         out.push_f64(self.celsius);
         out.push_str("C");
@@ -384,7 +384,7 @@ struct Account {
     public balance: i32,
 }
 
-extend Account {
+impl Account {
     public fun deposit(&mut self, amount: i32) {
         self.balance += amount;
     }
@@ -398,7 +398,7 @@ extend Account {
     }
 }
 
-extend Account with Display {
+impl Account with Display {
     fun fmt(&self, out: &mut String) {
         out.push_i64(self.balance as i64);
     }
@@ -443,13 +443,13 @@ struct Rect {
     public height: f64,
 }
 
-extend Circle with Shape {
+impl Circle with Shape {
     fun area(&self) -> f64 {
         return 3.14159 * self.radius * self.radius;
     }
 }
 
-extend Rect with Shape {
+impl Rect with Shape {
     fun area(&self) -> f64 {
         return self.width * self.height;
     }
@@ -886,13 +886,13 @@ public struct Rect {
     public height: f64,
 }
 
-extend Circle with Shape {
+impl Circle with Shape {
     fun area(&self) -> f64 {
         return 3.14159 * self.radius * self.radius;
     }
 }
 
-extend Rect with Shape {
+impl Rect with Shape {
     fun area(&self) -> f64 {
         return self.width * self.height;
     }
@@ -923,7 +923,7 @@ enum Shape {
     nothing,
 }
 
-extend Shape {
+impl Shape {
     fun perimeter(&self) -> f64 {
         return match self {
             .rectangle(rect) => 2.0 * (rect.l + rect.w),
@@ -1032,7 +1032,7 @@ struct Point {
     public y: i32,
 }
 
-extend Point with Copy {
+impl Point with Copy {
     fun copy(&self) -> Self {
         return Point { x: self.x, y: self.y };
     }
@@ -1088,7 +1088,7 @@ struct Foo {
     public x: i32,
 }
 
-extend Foo {
+impl Foo {
     fun show(&self) -> i32 {
         return self.x;
     }
@@ -1270,7 +1270,7 @@ struct Counter {
     public value: i32,
 }
 
-extend Counter {
+impl Counter {
     public fun empty() -> Counter {
         return Counter { value: 0 };
     }
@@ -1365,7 +1365,7 @@ struct Pair {
     public second: String,
 }
 
-extend Pair {
+impl Pair {
     public fun longer(&self) -> &String {
         return if self.first.len() > self.second.len() {
             &self.first
@@ -1520,7 +1520,7 @@ struct Loud {
     public id: i32,
 }
 
-extend Loud with Drop {
+impl Loud with Drop {
     fun drop(self) {
         println(self.id);
     }
@@ -1578,19 +1578,19 @@ struct Vec2 {
     public y: i32,
 }
 
-extend Vec2 with Add<Vec2> {
+impl Vec2 with Add<Vec2> {
     fun add(&self, other: &Self) -> Self {
         return Vec2 { x: self.x + other.x, y: self.y + other.y };
     }
 }
 
-extend Vec2 with Eq {
+impl Vec2 with Eq {
     fun eq(&self, other: &Self) -> bool {
         return self.x == other.x && self.y == other.y;
     }
 }
 
-extend Vec2 with Comparable {
+impl Vec2 with Comparable {
     fun less_than(&self, other: &Self) -> bool {
         return self.x * self.x + self.y * self.y < other.x * other.x + other.y * other.y;
     }
@@ -1623,7 +1623,7 @@ struct Pair {
     public second: i32,
 }
 
-extend Pair with Index<usize, i32> {
+impl Pair with Index<usize, i32> {
     fun index(&self, key: usize) -> &i32 {
         if key == 0 {
             return &self.first;
@@ -1632,7 +1632,7 @@ extend Pair with Index<usize, i32> {
     }
 }
 
-extend Pair with IndexSet<usize, i32> {
+impl Pair with IndexSet<usize, i32> {
     fun index_set(&mut self, key: usize, value: i32) {
         if key == 0 {
             self.first = value;
@@ -1745,13 +1745,13 @@ struct Flag {
     public value: bool,
 }
 
-extend Vec2 with Neg {
+impl Vec2 with Neg {
     fun neg(&self) -> Self {
         return Vec2 { x: 0 - self.x, y: 0 - self.y };
     }
 }
 
-extend Flag with Not {
+impl Flag with Not {
     fun not(&self) -> Self {
         return Flag { value: !self.value };
     }
@@ -1791,12 +1791,12 @@ struct Rect {
     public height: f64,
 }
 
-extend Circle with Shape {
+impl Circle with Shape {
     fun area(&self) -> f64 { return 3.14159 * self.radius * self.radius; }
     fun sides(&self) -> i32 { return 0; }
 }
 
-extend Rect with Shape {
+impl Rect with Shape {
     fun area(&self) -> f64 { return self.width * self.height; }
     fun sides(&self) -> i32 { return 4; }
 }
@@ -2025,7 +2025,7 @@ public trait Container {
 
 struct Number { value: i32 }
 
-extend Number with Container {
+impl Number with Container {
     type Item = i32;
     fun get(&self) -> i32 { return self.value; }
 }
@@ -2035,7 +2035,7 @@ public trait Doubler {
     fun double(&self) -> Self::Output;
 }
 
-extend i32 with Doubler {
+impl i32 with Doubler {
     fun double(&self) -> i32 { return *self * 2; }
 }
 

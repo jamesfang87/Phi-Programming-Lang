@@ -59,7 +59,7 @@ fn method_call_through_a_reference() {
         "method_through_reference",
         r#"module app;
 struct Wrap<T> { public value: T }
-extend<T> Wrap<T> {
+impl<T> Wrap<T> {
     public fun ping(&self) -> i32 { return 3; }
     public fun bump(&mut self) -> i32 { return 5; }
 }
@@ -80,7 +80,7 @@ fn any_parameter_receiver_calls_a_shared_method() {
         "any_receiver_shared",
         r#"module app;
 struct Foo { x: i32 }
-extend Foo { fun show(&self) -> i32 { return self.x; } }
+impl Foo { fun show(&self) -> i32 { return self.x; } }
 fun relay(d: any Foo) -> i32 { return d.show(); }
 fun main() {
     let f = Foo { x: 5 };
@@ -206,7 +206,7 @@ fn compound_assignment_to_a_struct_field_runs() {
         "compound_field_assignment",
         r#"module app;
 struct Counter { public count: i32 }
-extend Counter {
+impl Counter {
     public fun bump(&mut self) { self.count += 1; }
 }
 fun main() {

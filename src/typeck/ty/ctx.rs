@@ -4,6 +4,7 @@ use std::ops::ControlFlow;
 use crate::ast::Mutability;
 use crate::hir::{DefId, HirId};
 use crate::nameres::PrimTy;
+use crate::session::PointerWidth;
 use crate::typeck::ty::adt::AdtDef;
 use crate::typeck::ty::visitor::{self, TypeVisitor};
 use crate::typeck::ty::{InferVar, Ty, TyKind};
@@ -13,7 +14,7 @@ pub struct TyCtx {
     tykinds: Vec<TyKind>,
     handles: HashMap<TyKind, Ty>,
     vars: InferVarSupply,
-
+    pointer_width: PointerWidth,
     adts: HashMap<DefId, AdtDef>,
     copy: HashSet<Ty>,
     maybe_uninit: Option<DefId>,
@@ -36,6 +37,14 @@ impl InferVarSupply {
 impl TyCtx {
     pub fn new() -> Self {
         TyCtx::default()
+    }
+
+    pub fn pointer_width(&self) -> PointerWidth {
+        self.pointer_width
+    }
+
+    pub(crate) fn set_pointer_width(&mut self, pointer_width: PointerWidth) {
+        self.pointer_width = pointer_width;
     }
 
     pub fn intern(&mut self, kind: TyKind) -> Ty {

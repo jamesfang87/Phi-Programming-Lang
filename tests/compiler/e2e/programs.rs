@@ -152,7 +152,7 @@ fn integration_stack_machine() {
         "integration_stack",
         r#"module app;
 struct Stack { public top: i32, public depth: i32 }
-extend Stack {
+impl Stack {
     public fun push(&mut self, v: i32) {
         self.top = v;
         self.depth = self.depth + 1;
@@ -181,7 +181,7 @@ fn integration_generic_max() {
         r#"module app;
 trait Comparable2 { fun less_than(&self, other: &Self) -> bool; }
 struct Thing { public rank: i32 }
-extend Thing with Comparable2 { fun less_than(&self, other: &Self) -> bool { return self.rank < other.rank; } }
+impl Thing with Comparable2 { fun less_than(&self, other: &Self) -> bool { return self.rank < other.rank; } }
 fun pick_greater<T: Comparable2>(a: T, b: T) -> T {
     if a.less_than(&b) { return b; }
     return a;

@@ -337,13 +337,30 @@ impl<'ast> Visitor<'ast> for Resolver<'ast> {
                 let res = self.table.lookup_dyn_path(self.current_module, path);
                 self.results.record(ty.id, path.clone(), res);
             }
+            TyKind::ImplTrait(bounds) => {
+                for bound in bounds {
+                    let res = self
+                        .table
+                        .lookup_type_path(self.current_module, &bound.path);
+                    self.results.record(ty.id, bound.path.clone(), res);
+                }
+            }
+            TyKind::Projection {
+                trait_path: Some(path),
+                ..
+            } => {
+                let res = self.table.lookup_type_path(self.current_module, path);
+                self.results.record(ty.id, path.clone(), res);
+            }
             TyKind::Ref { .. }
             | TyKind::Any(_)
             | TyKind::Iso(_)
             | TyKind::Tuple(_)
             | TyKind::Array { .. }
             | TyKind::Function { .. }
-            | TyKind::Projection { .. }
+            | TyKind::Projection {
+                trait_path: None, ..
+            }
             | TyKind::Error => {}
         }
         visit::walk_ty(self, ty);

@@ -35,7 +35,7 @@ fn a_non_generic_body_monomorphizes_to_exactly_itself() {
 fn main_is_always_collected_as_a_root() {
     let (hir, _tcx, _types, _mir, instances) = lower_to_mir(
         "struct Wrap<T> { value: T }\n\
-         extend<T> Wrap<T> { fun ping(&self) -> i32 { return 3; } }\n\
+         impl<T> Wrap<T> { fun ping(&self) -> i32 { return 3; } }\n\
          fun main() { let w: Wrap<i32> = Wrap { value: 1 }; let n = w.ping(); }",
     );
     let main_def = crate::checks::check_entry_point(crate::testing::session(), &hir)
@@ -134,7 +134,7 @@ fn calling_through_a_reified_function_pointer_still_monomorphizes_the_callee() {
 fn a_generic_extend_method_is_monomorphized_concretely() {
     let (_hir, tcx, _types, _mir, instances) = lower_to_mir(
         "struct Wrap<T> { public value: T }\n\
-         extend<T> Wrap<T> { fun get(self) -> T { return self.value; } }\n\
+         impl<T> Wrap<T> { fun get(self) -> T { return self.value; } }\n\
          fun main() { let w: Wrap<i32> = Wrap { value: 1 }; let n = w.get(); }",
     );
     for (instance, body) in &instances {
@@ -151,7 +151,7 @@ fn a_generic_extend_method_is_monomorphized_concretely() {
 fn a_method_returning_self_is_monomorphized_concretely() {
     let (_hir, tcx, _types, _mir, instances) = lower_to_mir(
         "struct Wrap<T> { public value: T }\n\
-         extend<T> Wrap<T> { fun same(self) -> Self { return self; } }\n\
+         impl<T> Wrap<T> { fun same(self) -> Self { return self; } }\n\
          fun main() { let w: Wrap<i32> = Wrap { value: 1 }; let s = w.same(); }",
     );
     for (instance, body) in &instances {
@@ -186,8 +186,8 @@ const TRAIT_DEFAULTS_SRC: &str = "trait Cloner {\n\
  }\n\
  struct N { public value: i32 }\n\
  struct M { public value: i32 }\n\
- extend N with Cloner { fun clone_it(&self) -> Self { return N { value: self.value + 1 }; } }\n\
- extend M with Cloner { fun clone_it(&self) -> Self { return M { value: self.value + 2 }; } }\n\
+ impl N with Cloner { fun clone_it(&self) -> Self { return N { value: self.value + 1 }; } }\n\
+ impl M with Cloner { fun clone_it(&self) -> Self { return M { value: self.value + 2 }; } }\n\
  fun main() {\n\
      let n: N = N { value: 1 };\n\
      let m: M = M { value: 1 };\n\
@@ -236,7 +236,7 @@ fn a_generic_trait_default_body_substitutes_the_trait_arguments() {
          fun go(&self) -> T { return self.sh(); }\n\
          }\n\
          struct W { public value: i32 }\n\
-         extend W with Sh<i32> { fun sh(&self) -> i32 { return self.value; } }\n\
+         impl W with Sh<i32> { fun sh(&self) -> i32 { return self.value; } }\n\
          fun main() { let w: W = W { value: 5 }; let n: i32 = w.go(); }",
     );
     for (instance, body) in &instances {

@@ -865,7 +865,7 @@ mod binding_mode_tests {
     fn a_match_on_a_shared_reference_sees_the_variants() {
         typeck_accepts(
             "enum Opt<T> { some: T, none }\n\
-             extend<T> Opt<T> {\n\
+             impl<T> Opt<T> {\n\
                  fun is_some(&self) -> bool {\n\
                      return match self { .some(_) => true, .none => false, };\n\
                  }\n\

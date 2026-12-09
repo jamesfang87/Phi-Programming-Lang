@@ -11,7 +11,7 @@ use crate::typeck::traits::TraitRef;
 use crate::typeck::ty::Ty;
 
 impl<'hir> Typeck<'hir> {
-    /// Checks that every extend-with block (1) implements every method defined in the trait
+    /// Checks that every impl block with a trait (1) implements every method defined in the trait
     /// (2) we do not implement extra methods (or methods with the wrong signature)
     pub fn check_trait_members(&mut self) {
         for block in self.extends.all() {
@@ -19,7 +19,7 @@ impl<'hir> Typeck<'hir> {
         }
     }
 
-    /// Checks one `extend .. with Trait` block against its trait.
+    /// Checks one `impl .. with Trait` block against its trait.
     fn check_extend_against_trait(&mut self, block: DefId) {
         let Some(trait_ref) = self.extends.trait_of(block).cloned() else {
             return;
@@ -65,7 +65,7 @@ impl<'hir> Typeck<'hir> {
         }
     }
 
-    /// Checks that the extend block does not declare an extra method or one with an incorrect
+    /// Checks that the impl block does not declare an extra method or one with an incorrect
     /// signature
     fn check_provided_methods(&mut self, block: DefId, trait_ref: &TraitRef, self_ty: Ty) {
         let hir = self.hir;
@@ -96,7 +96,7 @@ impl<'hir> Typeck<'hir> {
         }
     }
 
-    /// Returns a substitution mapping a trait's type parameters to the extend block's arguments
+    /// Returns a substitution mapping a trait's type parameters to the impl block's arguments
     /// In the case of an arity mismatch, returns `None`
     fn subst_trait_type_parameters(&self, trait_ref: &TraitRef) -> Option<HashMap<HirId, Ty>> {
         let arity_matches = self.declared_generics(trait_ref.def).len() == trait_ref.args.len();
@@ -288,7 +288,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Show { fun show(&self); }
              struct Foo {}
-             extend Foo with Show { fun show(&self) {} }",
+             impl Foo with Show { fun show(&self) {} }",
         );
 
         assert!(members(&hir).is_empty());
@@ -299,7 +299,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Show { fun show(&self); }
              struct Foo {}
-             extend Foo with Show {}",
+             impl Foo with Show {}",
         );
 
         assert_eq!(
@@ -313,7 +313,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Show { fun show(&self); fun size(&self); }
              struct Foo {}
-             extend Foo with Show {}",
+             impl Foo with Show {}",
         );
 
         assert_eq!(
@@ -327,7 +327,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Show { fun show(&self); fun size(&self); fun free(&self) {} }
              struct Foo {}
-             extend Foo with Show {}",
+             impl Foo with Show {}",
         );
 
         let mut checker = Typeck::new(crate::testing::session(), &hir);
@@ -359,7 +359,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Show { fun show(&self) {} }
              struct Foo {}
-             extend Foo with Show {}",
+             impl Foo with Show {}",
         );
 
         assert!(members(&hir).is_empty());
@@ -370,7 +370,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Show { fun show(&self) {} }
              struct Foo {}
-             extend Foo with Show { fun show(&self) {} }",
+             impl Foo with Show { fun show(&self) {} }",
         );
 
         assert!(members(&hir).is_empty());
@@ -381,7 +381,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Show { fun show(&self); }
              struct Foo {}
-             extend Foo with Show { fun show(&self) {} fun extra(&self) {} }",
+             impl Foo with Show { fun show(&self) {} fun extra(&self) {} }",
         );
 
         assert_eq!(
@@ -394,7 +394,7 @@ mod tests {
     fn an_inherent_block_may_define_whatever_it_likes() {
         let hir = lower_to_hir(
             "struct Foo {}
-             extend Foo { fun anything(&self) -> i32 {} }",
+             impl Foo { fun anything(&self) -> i32 {} }",
         );
 
         assert!(members(&hir).is_empty());
@@ -405,7 +405,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Show { fun show(&self, width: i32); }
              struct Foo {}
-             extend Foo with Show { fun show(&self) {} }",
+             impl Foo with Show { fun show(&self) {} }",
         );
 
         assert_eq!(
@@ -419,7 +419,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Show { fun show(&self, width: i32); }
              struct Foo {}
-             extend Foo with Show { fun show(&self, width: bool) {} }",
+             impl Foo with Show { fun show(&self, width: bool) {} }",
         );
 
         assert_eq!(
@@ -433,7 +433,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Show { fun show(&self) -> i32; }
              struct Foo {}
-             extend Foo with Show { fun show(&self) -> bool {} }",
+             impl Foo with Show { fun show(&self) -> bool {} }",
         );
 
         assert_eq!(
@@ -447,7 +447,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Show { fun show(&self) -> i32; }
              struct Foo {}
-             extend Foo with Show { fun show(&self) {} }",
+             impl Foo with Show { fun show(&self) {} }",
         );
 
         assert_eq!(
@@ -461,7 +461,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Show { fun show(&mut self); }
              struct Foo {}
-             extend Foo with Show { fun show(&self) {} }",
+             impl Foo with Show { fun show(&self) {} }",
         );
 
         assert_eq!(
@@ -475,7 +475,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Show { fun make(); }
              struct Foo {}
-             extend Foo with Show { fun make(&self) {} }",
+             impl Foo with Show { fun make(&self) {} }",
         );
 
         assert_eq!(
@@ -489,7 +489,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Show { fun show<U>(&self); }
              struct Foo {}
-             extend Foo with Show { fun show(&self) {} }",
+             impl Foo with Show { fun show(&self) {} }",
         );
 
         assert_eq!(
@@ -503,7 +503,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Show { fun show<U>(&self, value: U); }
              struct Foo {}
-             extend Foo with Show { fun show<U>(&self, value: U) {} }",
+             impl Foo with Show { fun show<U>(&self, value: U) {} }",
         );
 
         assert!(members(&hir).is_empty());
@@ -514,7 +514,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Show { fun show(&self, width: i32); }
              struct Foo {}
-             extend<T> Foo with Show { fun show(&self, width: T) {} }",
+             impl<T> Foo with Show { fun show(&self, width: T) {} }",
         );
 
         assert_eq!(
@@ -528,7 +528,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Clone { fun clone(&self) -> Self; fun copy(&self) -> Self; }
              struct Foo {}
-             extend Foo with Clone { fun clone(&self) -> Foo {} fun copy(&self) -> Self {} }",
+             impl Foo with Clone { fun clone(&self) -> Foo {} fun copy(&self) -> Self {} }",
         );
 
         assert!(members(&hir).is_empty());
@@ -540,7 +540,7 @@ mod tests {
             "trait Clone { fun clone(&self) -> Self; }
              struct Foo {}
              struct Bar {}
-             extend Foo with Clone { fun clone(&self) -> Bar {} }",
+             impl Foo with Clone { fun clone(&self) -> Bar {} }",
         );
 
         assert_eq!(
@@ -554,7 +554,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Index<K, V> { fun get(&self, key: K) -> V; }
              struct Map {}
-             extend Map with Index<i32, bool> { fun get(&self, key: i32) -> bool {} }",
+             impl Map with Index<i32, bool> { fun get(&self, key: i32) -> bool {} }",
         );
 
         assert!(members(&hir).is_empty());
@@ -565,7 +565,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Index<K, V> { fun get(&self, key: K) -> V; }
              struct Map {}
-             extend Map with Index<i32, bool> { fun get(&self, key: bool) -> bool {} }",
+             impl Map with Index<i32, bool> { fun get(&self, key: bool) -> bool {} }",
         );
 
         assert_eq!(
@@ -579,7 +579,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Index<K, V> { fun get(&self, key: K) -> V; }
              struct Map<T> { inner: T }
-             extend<T> Map<T> with Index<i32, T> { fun get(&self, key: i32) -> T {} }",
+             impl<T> Map<T> with Index<i32, T> { fun get(&self, key: i32) -> T {} }",
         );
 
         assert!(members(&hir).is_empty());
@@ -590,7 +590,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Index<K, V> { fun get(&self, key: (K, &Self)) -> V; }
              struct Map {}
-             extend Map with Index<i32, bool> { fun get(&self, key: (i32, &Map)) -> bool {} }",
+             impl Map with Index<i32, bool> { fun get(&self, key: (i32, &Map)) -> bool {} }",
         );
 
         assert!(members(&hir).is_empty());

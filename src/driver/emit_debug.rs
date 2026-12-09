@@ -33,7 +33,7 @@ fn def_name(session: &Session, hir: &Hir, def_id: DefId) -> &'static str {
         OwnerNode::Struct(s) => session.resolve(s.name.text),
         OwnerNode::Enum(e) => session.resolve(e.name.text),
         OwnerNode::Trait(t) => session.resolve(t.name.text),
-        OwnerNode::Extend(_) => "<extend>",
+        OwnerNode::Extend(_) => "<impl>",
         OwnerNode::Closure(_) => "<closure>",
     }
 }
@@ -552,7 +552,7 @@ mod tests {
         trait Show<A> { }
         struct Point<A> { x: A, y: i32 }
         enum Choice { some: i32, none }
-        extend<A> Point<A> with Show<A> { }
+        impl<A> Point<A> with Show<A> { }
         fun f() { let c = |x: i32| { x }; }
     ";
 
@@ -564,7 +564,7 @@ mod tests {
             seen.push(def_name(session(), &hir, def));
         }
 
-        for expected in ["Show", "Point", "Choice", "<extend>", "<closure>"] {
+        for expected in ["Show", "Point", "Choice", "<impl>", "<closure>"] {
             assert!(seen.contains(&expected), "missing {expected:?} in {seen:?}");
         }
     }

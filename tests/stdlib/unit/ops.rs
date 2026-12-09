@@ -24,12 +24,12 @@ fn add_and_eq_can_be_implemented_for_a_struct() {
 import core::ops::Add;
 import core::ops::Eq;
 struct Meters { value: i32 }
-extend Meters with Add<Meters> {
+impl Meters with Add<Meters> {
     fun add(&self, other: &Meters) -> Meters {
         return Meters { value: self.value + other.value };
     }
 }
-extend Meters with Eq {
+impl Meters with Eq {
     fun eq(&self, other: &Meters) -> bool {
         return self.value == other.value;
     }
@@ -54,7 +54,7 @@ fn index_and_index_set_operators_project_a_custom_type() {
 import core::ops::Index;
 import core::ops::IndexSet;
 struct Pair { left: i32, right: i32 }
-extend Pair with Index<bool, i32> {
+impl Pair with Index<bool, i32> {
     fun index(&self, key: bool) -> &i32 {
         if key {
             return &self.right;
@@ -62,7 +62,7 @@ extend Pair with Index<bool, i32> {
         return &self.left;
     }
 }
-extend Pair with IndexSet<bool, i32> {
+impl Pair with IndexSet<bool, i32> {
     fun index_set(&mut self, key: bool, value: i32) {
         if key {
             self.right = value;
@@ -91,7 +91,7 @@ fn a_drop_impl_runs_when_the_value_leaves_scope() {
 import core::ops::Drop;
 import std::string::String;
 struct Noisy { label: char }
-extend Noisy with Drop {
+impl Noisy with Drop {
     fun drop(self) {
         let mut text = String::empty();
         text.push_char(self.label);

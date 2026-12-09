@@ -60,12 +60,22 @@ pub fn llvm_type<'ctx>(
     computed
 }
 
+pub(super) fn pointer_width_bits(cx: &CodegenCtx<'_>) -> std::num::NonZeroU32 {
+    std::num::NonZeroU32::new(cx.session.pointer_width().bits())
+        .expect("a pointer is at least one bit wide")
+}
+
 fn primitive_llvm_type<'ctx>(cx: &CodegenCtx<'ctx>, prim: PrimTy) -> BasicTypeEnum<'ctx> {
     match prim {
         PrimTy::I8 | PrimTy::U8 => cx.llvm.i8_type().into(),
         PrimTy::I16 | PrimTy::U16 => cx.llvm.i16_type().into(),
         PrimTy::I32 | PrimTy::U32 | PrimTy::Char => cx.llvm.i32_type().into(),
-        PrimTy::I64 | PrimTy::U64 | PrimTy::Usize => cx.llvm.i64_type().into(),
+        PrimTy::I64 | PrimTy::U64 => cx.llvm.i64_type().into(),
+        PrimTy::Usize => cx
+            .llvm
+            .custom_width_int_type(pointer_width_bits(cx))
+            .expect("the target's pointer width is a supported integer width")
+            .into(),
         PrimTy::F32 => cx.llvm.f32_type().into(),
         PrimTy::F64 => cx.llvm.f64_type().into(),
         PrimTy::Bool => cx.llvm.bool_type().into(),

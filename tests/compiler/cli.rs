@@ -419,7 +419,7 @@ fn a_method_from_a_generic_extend_block_is_reachable_by_reference() {
          struct Wrap<T> {\n    \
              value: T,\n\
          }\n\n\
-         extend<T> Wrap<T> {\n    \
+         impl<T> Wrap<T> {\n    \
              fun ping(&self) -> i32 { return 3; }\n    \
              fun bump(&mut self) -> i32 { return 5; }\n\
          }\n\n\
@@ -456,7 +456,7 @@ fn a_method_on_a_concrete_extend_is_found_through_literal_defaulting() {
              first: A,\n    \
              second: B,\n\
          }\n\n\
-         extend Pair<i32, i32> {\n    \
+         impl Pair<i32, i32> {\n    \
              fun sum(&self) -> i32 { return self.first + self.second; }\n\
          }\n\n\
          fun main() {\n    \
@@ -582,7 +582,7 @@ fn a_generic_extend_method_builds_and_runs() {
          \n\
          struct Wrap<T> { public value: T }\n\
          \n\
-         extend<T> Wrap<T> {\n\
+         impl<T> Wrap<T> {\n\
              public fun get(self) -> T { return self.value; }\n\
          }\n\
          \n\
@@ -613,7 +613,7 @@ fn a_method_returning_self_builds_and_runs() {
          \n\
          struct Wrap<T> { public value: T }\n\
          \n\
-         extend<T> Wrap<T> {\n\
+         impl<T> Wrap<T> {\n\
              public fun same(self) -> Self { return self; }\n\
              public fun get(self) -> T { return self.value; }\n\
          }\n\
@@ -834,11 +834,11 @@ fn a_trait_default_method_dispatches_to_the_implementing_type() {
          struct N { public value: i32 }\n\
          struct M { public value: i32 }\n\
          \n\
-         extend N with Cloner {\n\
+         impl N with Cloner {\n\
              fun clone_it(&self) -> Self { return N { value: self.value + 1 }; }\n\
          }\n\
          \n\
-         extend M with Cloner {\n\
+         impl M with Cloner {\n\
              fun clone_it(&self) -> Self { return M { value: self.value + 2 }; }\n\
          }\n\
          \n\
@@ -877,7 +877,7 @@ fn a_generic_trait_default_method_substitutes_the_traits_arguments() {
          \n\
          struct W { public value: i32 }\n\
          \n\
-         extend W with Sh<i32> {\n\
+         impl W with Sh<i32> {\n\
              fun sh(&self) -> i32 { return self.value; }\n\
          }\n\
          \n\
@@ -913,7 +913,7 @@ fn a_bound_with_trait_arguments_dispatches_end_to_end() {
          \n\
          struct W { public v: i32 }\n\
          \n\
-         extend W with Conv<i32> {\n\
+         impl W with Conv<i32> {\n\
              fun conv(&self) -> i32 { return self.v; }\n\
          }\n\
          \n\
@@ -953,11 +953,11 @@ fn dyn_dispatch_runs_each_implementing_type() {
          struct W { public v: i32 }\n\
          struct V { public v: i32 }\n\
          \n\
-         extend W with Sh {\n\
+         impl W with Sh {\n\
              fun sh(&self) -> i32 { return self.v; }\n\
          }\n\
          \n\
-         extend V with Sh {\n\
+         impl V with Sh {\n\
              fun sh(&self) -> i32 { return self.v * 10; }\n\
          }\n\
          \n\
@@ -1002,7 +1002,7 @@ fn a_dyn_return_and_a_mutable_dyn_dispatch() {
          \n\
          struct N { public n: i32 }\n\
          \n\
-         extend N with Counter {\n\
+         impl N with Counter {\n\
              fun count(&self) -> i32 { return self.n; }\n\
          }\n\
          \n\

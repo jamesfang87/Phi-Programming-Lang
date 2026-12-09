@@ -16,17 +16,17 @@ public trait Step {
     fun succ(&self) -> Self;
 }
 
-extend i8 with Step { fun succ(&self) -> Self { return *self + 1; } }
-extend i16 with Step { fun succ(&self) -> Self { return *self + 1; } }
-extend i32 with Step { fun succ(&self) -> Self { return *self + 1; } }
-extend i64 with Step { fun succ(&self) -> Self { return *self + 1; } }
-extend u8 with Step { fun succ(&self) -> Self { return *self + 1; } }
-extend u16 with Step { fun succ(&self) -> Self { return *self + 1; } }
-extend u32 with Step { fun succ(&self) -> Self { return *self + 1; } }
-extend u64 with Step { fun succ(&self) -> Self { return *self + 1; } }
-extend usize with Step { fun succ(&self) -> Self { return *self + 1; } }
+impl i8 with Step { fun succ(&self) -> Self { return *self + 1; } }
+impl i16 with Step { fun succ(&self) -> Self { return *self + 1; } }
+impl i32 with Step { fun succ(&self) -> Self { return *self + 1; } }
+impl i64 with Step { fun succ(&self) -> Self { return *self + 1; } }
+impl u8 with Step { fun succ(&self) -> Self { return *self + 1; } }
+impl u16 with Step { fun succ(&self) -> Self { return *self + 1; } }
+impl u32 with Step { fun succ(&self) -> Self { return *self + 1; } }
+impl u64 with Step { fun succ(&self) -> Self { return *self + 1; } }
+impl usize with Step { fun succ(&self) -> Self { return *self + 1; } }
 
-extend<T: Comparable> Range<T> {
+impl<T: Comparable> Range<T> {
     public fun contains(&self, value: &T) -> bool {
         let at_or_above_left = match &self.left {
             .some(left) => !value.less_than(left),
@@ -68,7 +68,7 @@ extend<T: Comparable> Range<T> {
     }
 }
 
-extend<T: Step + Comparable + Copy> Range<T> with Iterator<T> {
+impl<T: Step + Comparable + Copy> Range<T> with Iterator<T> {
     fun next(&mut self) -> Option<T> {
         let current = match &self.left {
             .some(value) => *value,
@@ -97,7 +97,7 @@ extend<T: Step + Comparable + Copy> Range<T> with Iterator<T> {
     }
 }
 
-extend<T: Step + Comparable + Copy> Range<T> with IntoIterator {
+impl<T: Step + Comparable + Copy> Range<T> with IntoIterator {
     type Iter = Range<T>;
     fun into_iter(&self) -> Range<T> {
         let left: Option<T> = match &self.left {

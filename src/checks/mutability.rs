@@ -337,8 +337,8 @@ mod tests {
             "module core::option;
              public enum Option<T> { some: T, none }
              struct Counter { n: i32 }
-             extend Counter { fun next(&mut self) -> Option<i32> { return .none; } }
-             extend Counter { fun into_iter(&self) -> Counter { return Counter { n: self.n }; } }
+             impl Counter { fun next(&mut self) -> Option<i32> { return .none; } }
+             impl Counter { fun into_iter(&self) -> Counter { return Counter { n: self.n }; } }
              fun f() {
                  let c = Counter { n: 0 };
                  for x in c { x = 1; }
@@ -370,7 +370,7 @@ mod tests {
         accepts("fun f(x: i32) -> &mut i32 { return &mut x; }");
         accepts(
             "struct Counter { n: i32 }
-             extend Counter { fun bump(&mut self) { self.n = self.n + 1; } }",
+             impl Counter { fun bump(&mut self) { self.n = self.n + 1; } }",
         );
     }
 
@@ -396,12 +396,12 @@ mod tests {
     fn a_mut_self_call_is_checked_the_same_as_an_explicit_mutable_borrow() {
         accepts(
             "struct Counter { n: i32 }
-             extend Counter { fun bump(&mut self) {} }
+             impl Counter { fun bump(&mut self) {} }
              fun f() { let mut c = Counter { n: 0 }; c.bump(); }",
         );
         rejects(
             "struct Counter { n: i32 }
-             extend Counter { fun bump(&mut self) {} }
+             impl Counter { fun bump(&mut self) {} }
              fun f() { let c = Counter { n: 0 }; c.bump(); }",
             "cannot assign to `c`, which is not declared `mut`",
         );
@@ -411,7 +411,7 @@ mod tests {
     fn a_mut_self_call_reached_through_a_field_chain_is_rooted_at_the_lets_own_binding() {
         rejects(
             "struct Counter { n: i32 }
-             extend Counter { fun bump(&mut self) {} }
+             impl Counter { fun bump(&mut self) {} }
              struct Outer { inner: Counter }
              fun f() {
                  let o = Outer { inner: Counter { n: 0 } };
@@ -425,7 +425,7 @@ mod tests {
     fn a_mut_self_call_through_an_existing_reference_is_unrestricted() {
         accepts(
             "struct Counter { n: i32 }
-             extend Counter { fun bump(&mut self) {} }
+             impl Counter { fun bump(&mut self) {} }
              fun f(c: &mut Counter) { let r = c; r.bump(); }",
         );
     }
@@ -442,7 +442,7 @@ mod tests {
     #[test]
     fn a_mut_self_call_through_a_shared_reference_is_rejected() {
         let counter = "struct Counter { n: i32 }
-             extend Counter { fun bump(&mut self) { self.n = self.n + 1; } }";
+             impl Counter { fun bump(&mut self) { self.n = self.n + 1; } }";
 
         rejects(
             &format!(
@@ -465,7 +465,7 @@ mod tests {
     fn a_ref_self_call_is_never_restricted() {
         accepts(
             "struct Counter { n: i32 }
-             extend Counter { fun peek(&self) -> i32 { return self.n; } }
+             impl Counter { fun peek(&self) -> i32 { return self.n; } }
              fun f() { let c = Counter { n: 0 }; let _ = c.peek(); }",
         );
     }
@@ -537,15 +537,15 @@ mod tests {
     #[test]
     fn a_write_through_a_shared_receiver_or_self_field_is_rejected() {
         let shared = "struct S { x: i32 }
-             extend S { fun set(&self, v: i32) { self.x = v; } }";
+             impl S { fun set(&self, v: i32) { self.x = v; } }";
         rejects(shared, "cannot write through an immutable borrow");
 
         let mut_derivation = "struct S { x: i32 }
-             extend S { fun bad(&self) -> &mut i32 { return &mut self.x; } }";
+             impl S { fun bad(&self) -> &mut i32 { return &mut self.x; } }";
         rejects(mut_derivation, "cannot write through an immutable borrow");
 
         let mutable = "struct S { x: i32 }
-             extend S { fun set(&mut self, v: i32) { self.x = v; } }";
+             impl S { fun set(&mut self, v: i32) { self.x = v; } }";
         accepts(mutable);
     }
 

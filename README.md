@@ -60,20 +60,33 @@ phi check // just checks source code w/o generating an executable
 
 ### Identifiers
 
-Identifiers begin with a letter or underscore and continue with letters, digits, or underscores. Types and traits use `PascalCase`; functions, methods, and variables use `snake_case`.
+Identifiers begin with a Unicode letter or underscore and continue with Unicode letters, digits, or underscores. Types and traits use `PascalCase`; functions, methods, and variables use `snake_case`.
 
 ### Literals
 
 ```phi
 42          // i32 by default
 42_i64      // explicit suffix
+0xff        // hexadecimal integer
+0b1010      // binary integer
+0o755       // octal integer
 3.14        // f64 by default
 3.14_f32    // explicit suffix
+1e6         // float with an exponent
+1.5e-3      // fractional float with a signed exponent
 1_000_000   // underscores may separate digits for readability
 true, false // bool
 'a'         // char
+'\x41'      // char from a hex escape
+'\u{1F600}' // char from a Unicode escape
 "hello"     // str
+"a\x41\u{1F600}"
+r"no \n escapes"          // raw string
+r#"may contain "quotes""# // raw string with a delimiter
 ```
+
+String and char literals support `\n`, `\t`, `\r`, `\\`, `\"`, `\'`, `\0`, `\xNN`, and `\u{...}`. Raw strings do not process escapes.
+
 ---
 
 ## 3. Variables and Bindings
@@ -120,7 +133,7 @@ println(b);     // fine
 A type that owns a resource, such as memory or a file handle, implements the `Drop` trait to define what happens when its last use has passed:
 
 ```phi
-extend TempFile with Drop {
+impl TempFile with Drop {
     fun drop(self) {
         fs::remove(self.path);
     }
@@ -371,7 +384,7 @@ struct Vector2D {
 }
 ```
 
-You can construct a struct with a struct literal. However, this cannot be done if a struct has at least 1 private field. In that case, you must write a function inside an `extend` block (see the next section) which returns an instance of that struct.
+You can construct a struct with a struct literal. However, this cannot be done if a struct has at least 1 private field. In that case, you must write a function inside an `impl` block (see the next section) which returns an instance of that struct.
 
 ```phi
 let force = Vector2D { x: 1.0, y: 1.0 };
@@ -384,12 +397,12 @@ force.x;                   // field access
 force.dot(other_force);    // method call
 ```
 
-### `extend`: adding methods
+### `impl`: adding methods
 
-Unlike in C++ or Java, a struct's methods cannot live in its body. The `extend` construct extends structs with methods. For non-static methods, the first parameter is always `self`, which may be an immutable borrow (`&self`), a mutable borrow (`&mut self`), or an owned value (`self`). Static methods omit `self` entirely.
+Unlike in C++ or Java, a struct's methods cannot live in its body. The `impl` construct extends structs with methods. For non-static methods, the first parameter is always `self`, which may be an immutable borrow (`&self`), a mutable borrow (`&mut self`), or an owned value (`self`). Static methods omit `self` entirely.
 
 ```phi
-extend Vector2D {
+impl Vector2D {
     public fun new(x: f64, y: f64) -> Vector2D {
         // Vector2D::new(x, y) must be used instead of a struct literal to initialize
         // a Vector2D outside of the struct if either x or y were private.
@@ -406,14 +419,14 @@ extend Vector2D {
 **Declaring conformance to a trait**, using `with`:
 
 ```phi
-extend Vector2D with Comparable {
+impl Vector2D with Comparable {
     fun less_than(&self, other: &Self) -> bool {
         return self.length() < other.length();
     }
 }
 ```
 
-A given type may have as many plain `extend Type { }` blocks as convenient. For `extend Type with Trait { }`, there may be as many as long as they don't conflict. For example, `extend<T> Foo<T> with Bar` conflicts with `extend<i32> Foo<i32> with Bar` but `extend<String> Foo<String> with Bar` does not.
+A given type may have as many plain `impl Type { }` blocks as convenient. For `impl Type with Trait { }`, there may be as many as long as they don't conflict. For example, `impl<T> Foo<T> with Bar` conflicts with `impl<i32> Foo<i32> with Bar` but `impl<String> Foo<String> with Bar` does not.
 
 ### Methods that return a projection
 
@@ -423,7 +436,7 @@ struct Pair {
     public second: String,
 }
 
-extend Pair {
+impl Pair {
     public fun longer(&self) -> &String {
         return if self.first.len() > self.second.len() { &self.first } else { &self.second };
     }
@@ -451,7 +464,7 @@ enum Shape {
     parallelogram: (f64, f64),
 }
 
-extend Shape {
+impl Shape {
     fun perimeter(&self) -> f64 {
         return match self {
             .rectangle(rect)       => 2.0 * (rect.l + rect.w),
@@ -541,10 +554,10 @@ trait Comparable {
 }
 ```
 
-A type conforms to a trait with `extend Type with Trait { }`:
+A type conforms to a trait with `impl Type with Trait { }`:
 
 ```phi
-extend Vector2D with Comparable {
+impl Vector2D with Comparable {
     fun less_than(&self, other: &Self) -> bool {
         return self.length() < other.length();
     }
@@ -569,7 +582,7 @@ The use of generics also does not effect program performance as the compiler mon
 
 ### Associated types
 
-A trait can declare an associated type that each implementation chooses. Use `Self::Name` to name it in a signature, and `type Name = Type;` to define it in an `extend` block:
+A trait can declare an associated type that each implementation chooses. Use `Self::Name` to name it in a signature, and `type Name = Type;` to define it in an `impl` block:
 
 ```phi
 trait Container {
@@ -577,7 +590,7 @@ trait Container {
     fun get(&self) -> Self::Item;
 }
 
-extend Vector2D with Container {
+impl Vector2D with Container {
     type Item = f64;
     fun get(&self) -> f64 { return self.length(); }
 }
@@ -616,7 +629,7 @@ trait Add<Rhs> {
     fun add(&self, other: &Rhs) -> Self::Output;
 }
 
-extend Vector2D with Add<Vector2D> {
+impl Vector2D with Add<Vector2D> {
     fun add(&self, other: &Self) -> Self {
         return Vector2D { x: self.x + other.x, y: self.y + other.y }
     }

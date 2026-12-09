@@ -610,7 +610,15 @@ fn integer_bounds(tcx: &TyCtx, ty: Ty) -> Option<(i128, i128)> {
         PrimTy::U8 => Some((0, u8::MAX as i128)),
         PrimTy::U16 => Some((0, u16::MAX as i128)),
         PrimTy::U32 => Some((0, u32::MAX as i128)),
-        PrimTy::U64 | PrimTy::Usize => Some((0, u64::MAX as i128)),
+        PrimTy::U64 => Some((0, u64::MAX as i128)),
+        PrimTy::Usize => {
+            let max = if tcx.pointer_width().bits() == 64 {
+                u64::MAX as u128
+            } else {
+                u32::MAX as u128
+            };
+            Some((0, max as i128))
+        }
         _ => None,
     }
 }
@@ -741,7 +749,7 @@ mod tests {
     fn an_associated_function_infers_its_extend_generics_from_the_expected_type() {
         accepts(
             "struct Wrap<T> { public value: i32 }
-             extend<T> Wrap<T> {
+             impl<T> Wrap<T> {
                  public fun empty() -> Wrap<T> { return Wrap { value: 0 }; }
              }
              fun f() { let w: Wrap<i32> = Wrap::empty(); }",
@@ -806,7 +814,7 @@ mod tests {
                  x: i32,
              }
 
-             extend Foo with Add {
+             impl Foo with Add {
                  fun add(&self, other: &Self) -> Self {
                      return .{ x: self.x };
                  }
@@ -1175,7 +1183,7 @@ mod tests {
     fn path_to_self_checks_to_the_self_parameters_type() {
         let hir = lower_to_hir(
             "struct S {}
-             extend S { fun m(&self) -> i32 { return self; } }",
+             impl S { fun m(&self) -> i32 { return self; } }",
         );
         let method_def = first_extend_method(&hir);
         let (_stmt_id, expr_id) = find_return(&hir, method_def);
@@ -1530,15 +1538,15 @@ mod tests {
 
              struct N { v: i32 }
 
-             extend N with Add { fun add(&self, other: &Self) -> Self { return .{ v: self.v }; } }
-             extend N with Sub { fun sub(&self, other: &Self) -> Self { return .{ v: self.v }; } }
-             extend N with Mul { fun mul(&self, other: &Self) -> Self { return .{ v: self.v }; } }
-             extend N with Div { fun div(&self, other: &Self) -> Self { return .{ v: self.v }; } }
-             extend N with Rem { fun rem(&self, other: &Self) -> Self { return .{ v: self.v }; } }
-             extend N with Neg { fun neg(&self) -> Self { return .{ v: self.v }; } }
-             extend N with Not { fun not(&self) -> Self { return .{ v: self.v }; } }
-             extend N with Eq { fun eq(&self, other: &Self) -> bool { return true; } }
-             extend N with Comparable { fun compare(&self, other: &Self) -> i32 { return 0; } }
+             impl N with Add { fun add(&self, other: &Self) -> Self { return .{ v: self.v }; } }
+             impl N with Sub { fun sub(&self, other: &Self) -> Self { return .{ v: self.v }; } }
+             impl N with Mul { fun mul(&self, other: &Self) -> Self { return .{ v: self.v }; } }
+             impl N with Div { fun div(&self, other: &Self) -> Self { return .{ v: self.v }; } }
+             impl N with Rem { fun rem(&self, other: &Self) -> Self { return .{ v: self.v }; } }
+             impl N with Neg { fun neg(&self) -> Self { return .{ v: self.v }; } }
+             impl N with Not { fun not(&self) -> Self { return .{ v: self.v }; } }
+             impl N with Eq { fun eq(&self, other: &Self) -> bool { return true; } }
+             impl N with Comparable { fun compare(&self, other: &Self) -> i32 { return 0; } }
 
              fun f(a: N, b: N) -> N {
                  let sum = a + b;
@@ -1605,8 +1613,8 @@ mod tests {
             "module core::ops;
              public trait Add { fun add(&self, other: &Self) -> Self; }
              public trait Copy { fun copy(&self) -> Self; }
-             extend i32 with Add { fun add(&self, other: &Self) -> Self { return *self + *other; } }
-             extend i32 with Copy { fun copy(&self) -> Self { return *self; } }
+             impl i32 with Add { fun add(&self, other: &Self) -> Self { return *self + *other; } }
+             impl i32 with Copy { fun copy(&self) -> Self { return *self; } }
              fun f(x: i32) -> i32 { return x + 1; }",
         );
     }
@@ -1812,7 +1820,7 @@ mod tests {
     fn a_mutable_method_cannot_be_called_through_a_shared_reference() {
         let reported = crate::testing::typeck_src(
             "struct S { x: i32 }\n\
-             extend S { fun set(&mut self, v: i32) { self.x = v; } }\n\
+             impl S { fun set(&mut self, v: i32) { self.x = v; } }\n\
              fun f(r: &S) { let m: &mut &S = &mut r; m.set(1); }",
         );
         assert!(

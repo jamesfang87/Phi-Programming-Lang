@@ -23,7 +23,7 @@ use crate::typeck::ty::ctx::TyCtx;
 use crate::typeck::ty::visitor::{self, TypeVisitor};
 use crate::typeck::ty::{InferVar, Ty, TyKind};
 
-/// The callee, its enclosing `extend`/`trait` type arguments, and its own type arguments.
+/// The callee, its enclosing `impl`/`trait` type arguments, and its own type arguments.
 type CallInstantiation = (DefId, Vec<Ty>, Vec<Ty>);
 
 /// A function that a method call could resolve to with the substitution mapping its
@@ -38,7 +38,7 @@ pub(crate) struct Candidate {
     self_ty: Ty,
 
     /// Maps each generic parameter's `HirId` to the concrete type it stands for here: for
-    /// `extend<T> Wrap<T> { fun get(&self) -> T }` called on `Wrap<i32>`, `subst` maps `T`'s
+    /// `impl<T> Wrap<T> { fun get(&self) -> T }` called on `Wrap<i32>`, `subst` maps `T`'s
     /// `HirId` to `i32`. The method's own parameters go through [`Typeck::instantiate_method`].
     subst: HashMap<HirId, Ty>,
 
@@ -46,7 +46,7 @@ pub(crate) struct Candidate {
     /// inherent method.
     trait_args: Vec<Ty>,
 
-    /// The `extend` block this candidate came from and the arguments its own generic parameters
+    /// The `impl` block this candidate came from and the arguments its own generic parameters
     /// were matched to, in declared order. `None` when the candidate comes from a bound in scope
     /// or from a `dyn` receiver, neither of which is backed by a block.
     extend_block_origin: Option<(DefId, Vec<Ty>)>,
@@ -69,7 +69,7 @@ struct PendingMethodCall {
 /// Where a candidate's method was declared.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum CandidateSource {
-    /// An `extend Foo { .. }` block with no trait.
+    /// An `impl Foo { .. }` block with no trait.
     Inherent,
     Trait(DefId),
 }
@@ -87,7 +87,7 @@ pub(crate) enum Layer {
 }
 
 /// What checking a chosen method call resolved to: the method, the types its generic parameters
-/// stand for, the `extend` block it came from with the types that block's parameters stand for,
+/// stand for, the `impl` block it came from with the types that block's parameters stand for,
 /// and the receiver type. Recorded once checking is done.
 struct ResolvedMethodCall {
     method: DefId,
@@ -533,7 +533,7 @@ impl<'hir> Typeck<'hir> {
         let mode = self.receiver_mode(chosen.method);
 
         // A block's parameters need not all appear in its self type, such as `V` in
-        // `extend<V, T: Index<usize, V>> iso T with Index<usize, V>`. Those are inferred from
+        // `impl<V, T: Index<usize, V>> iso T with Index<usize, V>`. Those are inferred from
         // the call's arguments and result, so the chosen call starts them as fresh variables.
         // A parameter the self type mentions is fixed by the header instead, even when the
         // header match recorded no binding for it.
@@ -604,7 +604,7 @@ impl<'hir> Typeck<'hir> {
         (ret.unwrap_or_else(|| self.tcx.unit()), resolved)
     }
 
-    /// Returns whether an `extend` block or bound supplies the operator method `member` for
+    /// Returns whether an `impl` block or bound supplies the operator method `member` for
     /// `operand`, with the trait's first argument matching `other`.
     pub(crate) fn operator_trait_holds(
         &mut self,
@@ -665,8 +665,8 @@ impl<'hir> Typeck<'hir> {
         ret
     }
 
-    /// Records a resolved method call and the bounds it raises. An `extend` block's own bounds
-    /// condition the methods it offers: `extend<T: Show> Wrap<T>` only gives its methods to a
+    /// Records a resolved method call and the bounds it raises. An `impl` block's own bounds
+    /// condition the methods it offers: `impl<T: Show> Wrap<T>` only gives its methods to a
     /// `Wrap<T>` whose `T` implements `Show`.
     fn record_resolved_method(&mut self, id: HirId, receiver: HirId, resolved: ResolvedMethodCall) {
         let span = self.hir.expr(id).span;
@@ -733,7 +733,7 @@ impl<'hir> Typeck<'hir> {
         false
     }
 
-    /// Returns candidates from the inherent and trait `extend` blocks keyed on the head of the
+    /// Returns candidates from the inherent and trait `impl` blocks keyed on the head of the
     /// self type -- a struct, enum, primitive, tuple, array, reference, function type, or `iso`.
     fn candidates_from_extend_blocks(&mut self, base: Ty, member: Symbol) -> Vec<Candidate> {
         let Some(head) = self.type_head(base) else {
@@ -1202,7 +1202,7 @@ mod tests {
     fn an_inherent_block_offers_the_methods_it_defines() {
         let hir = lower_to_hir(
             "struct Foo {}
-             extend Foo { fun show(&self) {} }",
+             impl Foo { fun show(&self) {} }",
         );
         let mut checker = collected(&hir);
         let (foo, root) = (named(&checker, "Foo"), hir.root_id());
@@ -1225,7 +1225,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Show { fun show(&self); }
              struct Foo {}
-             extend Foo with Show { fun show(&self) {} }",
+             impl Foo with Show { fun show(&self) {} }",
         );
         let mut checker = collected(&hir);
         let (foo, show, root) = (
@@ -1245,7 +1245,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Show { fun show(&self) {} }
              struct Foo {}
-             extend Foo with Show {}",
+             impl Foo with Show {}",
         );
         let mut checker = collected(&hir);
         let (foo, show, root) = (
@@ -1323,7 +1323,7 @@ mod tests {
             "struct Wrap<T> { inner: T }
              struct Foo {}
              struct Bar {}
-             extend Wrap<Foo> { fun show(&self) {} }",
+             impl Wrap<Foo> { fun show(&self) {} }",
         );
         let mut checker = collected(&hir);
         let (wrap, foo, bar, root) = (
@@ -1408,7 +1408,7 @@ mod tests {
         let hir = lower_to_hir(
             "trait Show { fun show(&self); }
              struct Foo {}
-             extend Foo { fun show(&self) {} }",
+             impl Foo { fun show(&self) {} }",
         );
         let mut checker = collected(&hir);
         let (foo, show) = (named(&checker, "Foo"), named(&checker, "Show"));
@@ -1502,9 +1502,9 @@ mod tests {
          struct Foo {}
          struct Bare {}
          struct Wrap<T> { inner: T }
-         extend Foo with Show { fun show(&self) {} }
-         extend<T: Show> Wrap<T> with Show { fun show(&self) {} }
-         extend<T: Show> Wrap<T> { fun get(&self) {} }";
+         impl Foo with Show { fun show(&self) {} }
+         impl<T: Show> Wrap<T> with Show { fun show(&self) {} }
+         impl<T: Show> Wrap<T> { fun get(&self) {} }";
 
     #[test]
     fn a_conditional_impls_method_is_available_when_the_bound_holds() {
@@ -1559,7 +1559,7 @@ mod tests {
                 "trait Show { fun show(&self) {} }
                  struct Bare {}
                  struct Wrap<T> { inner: T }
-                 extend<T: Show> Wrap<T> with Show {}
+                 impl<T: Show> Wrap<T> with Show {}
                  fun f(x: Wrap<Bare>) { x.show(); }"
             ),
             ["the trait bound `Bare: Show` is not satisfied"]
@@ -1571,7 +1571,7 @@ mod tests {
         assert!(
             check(
                 "struct Foo {}
-                 extend Foo { fun show(&self) {} }
+                 impl Foo { fun show(&self) {} }
                  fun f(x: Foo) { x.show(); }"
             )
             .is_empty()
@@ -1584,7 +1584,7 @@ mod tests {
             check(
                 "trait Show { fun show(&self); }
                  struct Foo {}
-                 extend Foo with Show { fun show(&self) {} }
+                 impl Foo with Show { fun show(&self) {} }
                  fun f(x: Foo) { x.show(); }"
             )
             .is_empty()
@@ -1638,8 +1638,8 @@ mod tests {
             check(
                 "trait Show { fun show(&self) -> bool; }
                  struct Foo {}
-                 extend Foo with Show { fun show(&self) -> bool { return true; } }
-                 extend Foo { fun show(&self) -> i32 { return 0; } }
+                 impl Foo with Show { fun show(&self) -> bool { return true; } }
+                 impl Foo { fun show(&self) -> i32 { return 0; } }
                  fun f(x: Foo) -> i32 { return x.show(); }"
             ),
             ["the method `show` is defined more than once for type `Foo`"]
@@ -1663,7 +1663,7 @@ mod tests {
         assert_eq!(
             check(
                 "struct Foo {}
-                 extend Foo { fun show(&self) {} }
+                 impl Foo { fun show(&self) {} }
                  fun f(x: Foo) { x.nope(); }"
             ),
             ["no method `nope` on `Foo`"]
@@ -1741,7 +1741,7 @@ mod tests {
         assert_eq!(
             check(
                 "struct Foo {}
-                 extend Foo { fun show(&self) {} }
+                 impl Foo { fun show(&self) {} }
                  fun f(x: Foo) { x.show; }"
             ),
             ["no field `show` on `Foo`; there is a method `show`"]
@@ -1837,7 +1837,7 @@ mod tests {
         assert!(
             crate::testing::typeck_src_files(&["module math;
                  public struct Foo { count: i32 }
-                 extend Foo { fun get(&self) -> i32 { return self.count; } }",])
+                 impl Foo { fun get(&self) -> i32 { return self.count; } }",])
             .is_empty()
         );
 
@@ -1846,7 +1846,7 @@ mod tests {
                 "module math; public struct Foo { count: i32 }",
                 "module app;
                  import math::Foo;
-                 extend Foo { fun get(&self) -> i32 { return self.count; } }",
+                 impl Foo { fun get(&self) -> i32 { return self.count; } }",
             ]),
             ["field `count` is private"]
         );
@@ -1857,7 +1857,7 @@ mod tests {
         assert!(
             check(
                 "struct Foo {}
-                 extend Foo { fun show(&self) {} }
+                 impl Foo { fun show(&self) {} }
                  fun f(x: &Foo) { x.show(); }"
             )
             .is_empty()
@@ -1869,7 +1869,7 @@ mod tests {
         assert!(
             check(
                 "struct Foo {}
-                 extend Foo { fun show(&self) {} }
+                 impl Foo { fun show(&self) {} }
                  fun f(x: Foo) { x.show(); }"
             )
             .is_empty()
@@ -1881,7 +1881,7 @@ mod tests {
         assert!(
             check(
                 "struct Foo {}
-                 extend Foo { fun bump(&mut self) {} }
+                 impl Foo { fun bump(&mut self) {} }
                  fun f(x: &mut Foo) { x.bump(); }"
             )
             .is_empty()
@@ -1893,7 +1893,7 @@ mod tests {
         assert_eq!(
             check(
                 "struct Foo {}
-                 extend Foo { fun bump(&mut self) {} }
+                 impl Foo { fun bump(&mut self) {} }
                  fun f(x: &Foo) { x.bump(); }"
             ),
             ["`bump` takes `&mut self`, which this receiver cannot provide"]
@@ -1905,7 +1905,7 @@ mod tests {
         assert!(
             check(
                 "struct Foo {}
-                 extend Foo { fun consume(self) {} }
+                 impl Foo { fun consume(self) {} }
                  fun f(x: Foo) { x.consume(); }"
             )
             .is_empty()
@@ -1917,7 +1917,7 @@ mod tests {
         assert_eq!(
             check(
                 "struct Foo {}
-                 extend Foo { fun consume(self) {} }
+                 impl Foo { fun consume(self) {} }
                  fun f(x: &Foo) { x.consume(); }"
             ),
             ["`consume` takes `self`, which this receiver cannot provide"]
@@ -1929,7 +1929,7 @@ mod tests {
         assert!(
             check(
                 "struct Foo {}
-                 extend Foo { fun peek(any self) {} }
+                 impl Foo { fun peek(any self) {} }
                  fun f(a: Foo, b: &Foo, c: &mut Foo) { a.peek(); b.peek(); c.peek(); }"
             )
             .is_empty()
@@ -1941,7 +1941,7 @@ mod tests {
         assert_eq!(
             check(
                 "struct Foo {}
-                 extend Foo { fun show(&self) {} fun make() -> Foo { return Foo {}; } }
+                 impl Foo { fun show(&self) {} fun make() -> Foo { return Foo {}; } }
                  fun make() -> Foo { return Foo {}; }
                  fun f() { make().show(); }"
             ),
@@ -1954,7 +1954,7 @@ mod tests {
         assert_eq!(
             check(
                 "struct Foo {}
-                 extend Foo { fun take(&self, n: i32) {} }
+                 impl Foo { fun take(&self, n: i32) {} }
                  fun f(x: Foo) { x.take(1, 2); }"
             ),
             ["`take` takes 1 argument but 2 were supplied"]
@@ -1966,7 +1966,7 @@ mod tests {
         assert_eq!(
             check(
                 "struct Foo {}
-                 extend Foo { fun take(&self, n: i32) {} }
+                 impl Foo { fun take(&self, n: i32) {} }
                  fun f(x: Foo) { x.take(true); }"
             ),
             ["mismatched types: expected `i32`, found `bool`"]
@@ -1978,7 +1978,7 @@ mod tests {
         assert_eq!(
             check(
                 "struct Wrap<T> { inner: T }
-                 extend<T> Wrap<T> { fun get(&self) -> T { return self.inner; } }
+                 impl<T> Wrap<T> { fun get(&self) -> T { return self.inner; } }
                  fun f(x: Wrap<i32>) -> bool { return x.get(); }"
             ),
             ["mismatched types: expected `bool`, found `i32`"]
@@ -2026,7 +2026,7 @@ mod tests {
             check(
                 "trait Show { fun show(&self); }
                  struct Foo {}
-                 extend Foo with Show { fun show(&self) {} }
+                 impl Foo with Show { fun show(&self) {} }
                  fun g<T: Show>(x: T) {}
                  fun f(y: Foo) { g(y); }"
             )
@@ -2039,7 +2039,7 @@ mod tests {
         assert_eq!(
             check(
                 "struct Pair<A, B> { first: A, second: B }
-                 extend Pair<i32, i32> { fun sum(&self) -> i32 { return 1; } }
+                 impl Pair<i32, i32> { fun sum(&self) -> i32 { return 1; } }
                  fun f() { let p = Pair { first: 4, second: 6 }; let n = p.sum(); }"
             ),
             Vec::<String>::new()
@@ -2051,7 +2051,7 @@ mod tests {
         assert_eq!(
             check(
                 "struct Pair<A, B> { first: A, second: B }
-                 extend Pair<i32, i32> { fun sum(&self) -> i32 { return 1; } }
+                 impl Pair<i32, i32> { fun sum(&self) -> i32 { return 1; } }
                  fun f() { let p = Pair { first: 4, second: 6 };
                            let n = p.sum();
                            let q: Pair<i32, i32> = p; }"
@@ -2061,7 +2061,7 @@ mod tests {
         assert_eq!(
             check(
                 "struct Pair<A, B> { first: A, second: B }
-                 extend Pair<i32, i32> { fun sum(&self) -> i32 { return 1; } }
+                 impl Pair<i32, i32> { fun sum(&self) -> i32 { return 1; } }
                  fun f() { let p = Pair { first: 4, second: 6 };
                            let n = p.sum();
                            let q: Pair<i64, i64> = p; }"
@@ -2075,7 +2075,7 @@ mod tests {
         assert_eq!(
             check(
                 "struct Box<T> { v: T }
-                 extend Box<i32> {
+                 impl Box<i32> {
                      fun get(&self) -> i32 { return 1; }
                      fun twice(&self, k: i32) -> i32 { return k; }
                  }
@@ -2091,7 +2091,7 @@ mod tests {
         assert_eq!(
             check(
                 "struct Box<T> { v: T }
-                 extend Box<i32> {
+                 impl Box<i32> {
                      fun me(&self) -> Box<i32> { return Box { v: 1 }; }
                      fun get(&self) -> i32 { return self.v; }
                  }
@@ -2106,7 +2106,7 @@ mod tests {
         assert_eq!(
             check(
                 "struct Foo {}
-                 extend Foo { fun show(&self) {} }
+                 impl Foo { fun show(&self) {} }
                  fun f() { let g = |x| { x.show(); }; }"
             ),
             [
@@ -2121,7 +2121,7 @@ mod tests {
         assert_eq!(
             check(
                 "struct Foo {}
-                 extend Foo { fun show(&self) {} }
+                 impl Foo { fun show(&self) {} }
                  fun f() { let x = 1; x.show(); }"
             ),
             ["no method `show` on `i32`"]
@@ -2133,7 +2133,7 @@ mod tests {
         assert!(
             check(
                 "struct Foo {}
-                 extend Foo { fun show(any self) {} }
+                 impl Foo { fun show(any self) {} }
                  fun f(a: Foo, b: &Foo, c: &mut Foo, d: any Foo) {
                      a.show();
                      b.show();
@@ -2150,7 +2150,7 @@ mod tests {
         assert!(
             check(
                 "struct Box_ {}
-                 extend Box_ { fun identity<T>(&self, x: T) -> T { return x; } }
+                 impl Box_ { fun identity<T>(&self, x: T) -> T { return x; } }
                  fun f(b: Box_, n: i32) -> i32 { return b.identity(n); }"
             )
             .is_empty()
@@ -2158,7 +2158,7 @@ mod tests {
         assert_eq!(
             check(
                 "struct Box_ {}
-                 extend Box_ { fun identity<T>(&self, x: T) -> T { return x; } }
+                 impl Box_ { fun identity<T>(&self, x: T) -> T { return x; } }
                  fun f(b: Box_, n: i32) -> bool { return b.identity(n); }"
             ),
             ["mismatched types: expected `bool`, found `i32`"]
@@ -2175,7 +2175,7 @@ mod tests {
 
                  struct Map<V> { value: V }
 
-                 extend<V> Map<V> with Index<i32, V> {
+                 impl<V> Map<V> with Index<i32, V> {
                      fun index(&self, key: i32) -> &V { return &self.value; }
                  }
 
@@ -2191,7 +2191,7 @@ mod tests {
 
                  struct Map<V> { value: V }
 
-                 extend<V> Map<V> with Index<i32, V> {
+                 impl<V> Map<V> with Index<i32, V> {
                      fun index(&self, key: i32) -> &V { return &self.value; }
                  }
 
@@ -2230,7 +2230,7 @@ mod tests {
     fn a_method_call_records_its_callee() {
         let hir = lower_to_hir(
             "struct Foo {}
-             extend Foo { fun show(&self) -> i32 { return 0; } }
+             impl Foo { fun show(&self) -> i32 { return 0; } }
              fun main() -> i32 { let f = Foo {}; return f.show(); }",
         );
         crate::testing::clear_diagnostics();
@@ -2292,7 +2292,7 @@ mod tests {
         use crate::testing::typeck_accepts;
 
         typeck_accepts(
-            "extend i32 { fun double(&self) -> i32 { return 0; } }
+            "impl i32 { fun double(&self) -> i32 { return 0; } }
              fun f(x: i32) -> i32 { return x.double(); }",
         );
     }
@@ -2302,7 +2302,7 @@ mod tests {
         use crate::testing::typeck_accepts;
 
         typeck_accepts(
-            "extend (i32, i32) { fun first(&self) -> i32 { return 0; } }
+            "impl (i32, i32) { fun first(&self) -> i32 { return 0; } }
              fun f(x: (i32, i32)) -> i32 { return x.first(); }",
         );
     }
@@ -2318,14 +2318,14 @@ mod impl_args_tests {
     fn a_generic_extend_method_call_records_the_block_arguments() {
         let (hir, tcx, types) = typecheck_only(
             "struct Wrap<T> { public value: T }\n\
-             extend<T> Wrap<T> { fun get(self) -> T { return self.value; } }\n\
+             impl<T> Wrap<T> { fun get(self) -> T { return self.value; } }\n\
              fun main() { let w: Wrap<i32> = Wrap { value: 1 }; let n = w.get(); }",
         );
         let method = first_extend_method(&hir);
         let (_, call) = types
             .calls_iter()
             .find(|(_, call)| call.def == method)
-            .expect("the call to `get` resolves to the extend method");
+            .expect("the call to `get` resolves to the impl method");
         assert_eq!(call.extend_args.len(), 1);
         assert!(matches!(
             tcx.kind(call.extend_args[0]),

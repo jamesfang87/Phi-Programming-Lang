@@ -661,7 +661,7 @@ fn self_resolves_to_each_of_struct_enum_trait_and_extend() {
 #[test]
 fn self_as_an_access_base_records_self_ty() {
     let ast = ast_from_files(&[
-        "module app; enum Shape { unit } extend Shape { fun f() { let s = Self.unit; } }",
+        "module app; enum Shape { unit } impl Shape { fun f() { let s = Self.unit; } }",
     ]);
     let r = resolve(crate::testing::session(), &ast);
     let base = access_base_of_first_let(&ast);
@@ -674,7 +674,7 @@ fn self_as_an_access_base_records_self_ty() {
 #[test]
 fn a_type_named_outright_is_not_recorded_as_self_ty() {
     let ast = ast_from_files(&[
-        "module app; enum Shape { unit } extend Shape { fun f() { let s = Shape.unit; } }",
+        "module app; enum Shape { unit } impl Shape { fun f() { let s = Shape.unit; } }",
     ]);
     let r = resolve(crate::testing::session(), &ast);
     let base = access_base_of_first_let(&ast);
@@ -686,7 +686,7 @@ fn a_type_named_outright_is_not_recorded_as_self_ty() {
 
 #[test]
 fn self_resolves_to_a_primitive_inside_a_primitive_extend_block() {
-    let ast = ast_from("extend i32 { fun f(x: Self) {} }");
+    let ast = ast_from("impl i32 { fun f(x: Self) {} }");
     let (_, diags) = with_diags(|| resolve(crate::testing::session(), &ast));
     assert!(
         !diags.iter().any(|d| d.message.contains("`Self`")),
@@ -859,8 +859,7 @@ fn x_use_and_binding(ast: &Ast) -> (NodeId, NodeId) {
 
 #[test]
 fn an_extend_blocks_two_paths_are_told_apart_by_what_they_name() {
-    let ast =
-        ast_from_files(&["module app; struct Vec2 {} trait Show {} extend Vec2 with Show {}"]);
+    let ast = ast_from_files(&["module app; struct Vec2 {} trait Show {} impl Vec2 with Show {}"]);
     let r = resolve(crate::testing::session(), &ast);
     let item = extend_item_id(&ast);
     let self_ty = extend_self_ty_id(&ast);
@@ -876,15 +875,15 @@ fn an_extend_blocks_two_paths_are_told_apart_by_what_they_name() {
 
 #[test]
 fn an_extend_blocks_two_identical_paths_conflict_and_only_the_adt_path_is_recorded() {
-    let ast = ast_from_files(&["module app; struct Vec2 {} extend Vec2 with Vec2 {}"]);
+    let ast = ast_from_files(&["module app; struct Vec2 {} impl Vec2 with Vec2 {}"]);
     let item = extend_item_id(&ast);
     let self_ty = extend_self_ty_id(&ast);
     let (r, diags) = with_diags(|| resolve(crate::testing::session(), &ast));
     assert!(
         diags.iter().any(|d| d
             .message
-            .contains("`extend` target and trait are the same type")),
-        "expected a self-extend diagnostic, got {diags:?}"
+            .contains("`impl` target and trait are the same type")),
+        "expected a self-impl diagnostic, got {diags:?}"
     );
     assert!(matches!(
         r.get(self_ty, &path(&["Vec2"])),
@@ -958,7 +957,7 @@ fn a_match_arm_guard_does_not_leak_its_own_scope() {
 #[test]
 fn a_generic_is_visible_in_a_method_of_the_extend_block_that_declares_it() {
     let ast = ast_from_files(&[
-        "module app; struct S {} extend<T> S { fun get(self) -> T { let x = 1; } }",
+        "module app; struct S {} impl<T> S { fun get(self) -> T { let x = 1; } }",
     ]);
     let (_, diags) = with_diags(|| resolve(crate::testing::session(), &ast));
     assert!(
@@ -1058,7 +1057,7 @@ fn a_let_rhs_sees_the_outer_x_not_the_one_it_declares() {
 #[test]
 fn a_closure_sees_its_enclosing_definitions_generic_and_self() {
     let ast = ast_from_files(&[
-        "module app; struct S {} extend<T> S { fun get(self) -> T { let f = || -> T { self; }; } }",
+        "module app; struct S {} impl<T> S { fun get(self) -> T { let f = || -> T { self; }; } }",
     ]);
     let (_, diags) = with_diags(|| resolve(crate::testing::session(), &ast));
     assert!(
@@ -1096,7 +1095,7 @@ fn dyn_on_a_non_trait_records_err() {
 
 #[test]
 fn an_extends_unresolved_adt_path_suppresses_the_self_diagnostic() {
-    let ast = ast_from_files(&["module app; extend Nope { fun f(&self) -> Self {} }"]);
+    let ast = ast_from_files(&["module app; impl Nope { fun f(&self) -> Self {} }"]);
     let (r, diags) = with_diags(|| resolve(crate::testing::session(), &ast));
     let diags = non_lang_item_diags(&diags);
     assert_eq!(
@@ -1159,7 +1158,7 @@ fn every_res_kind_renders_by_name_not_by_node_id() {
              helper(); \
              local_var; \
          } \
-         extend<T> AStruct { fun m(&self) -> T { self; } }"]);
+         impl<T> AStruct { fun m(&self) -> T { self; } }"]);
     let (r, diags) = with_diags(|| resolve(crate::testing::session(), &ast));
     assert!(
         non_lang_item_diags(&diags).is_empty(),

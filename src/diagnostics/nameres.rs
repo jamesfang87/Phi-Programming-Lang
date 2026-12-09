@@ -62,13 +62,13 @@ pub fn report_self_extend(session: &Session, name: Ident) {
     session.emit(
         Diagnostic::error(
             format!(
-                "`extend` target and trait are the same type: `{}`",
+                "`impl` target and trait are the same type: `{}`",
                 session.resolve(name.text)
             ),
             name.span,
         )
         .with_code(codes::SELF_EXTEND)
-        .with_label("names the same type as the `extend` target")
+        .with_label("names the same type as the `impl` target")
         .with_help("a type cannot implement itself as a trait"),
     );
 }
@@ -117,7 +117,7 @@ pub fn report_self_unavailable(session: &Session, span: SrcSpan) {
     session.emit(
         Diagnostic::error("`Self` is not available here".to_string(), span)
             .with_code(codes::SELF_UNAVAILABLE)
-            .with_label("no enclosing struct, enum, trait, or `extend` block")
+            .with_label("no enclosing struct, enum, trait, or `impl` block")
             .with_help("`Self` names the definition it is written inside"),
     );
 }

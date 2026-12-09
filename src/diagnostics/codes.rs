@@ -124,45 +124,45 @@ pub const IRREFUTABLE_LET_WITH_ELSE: &str = "E0352";
 
 pub const LET_ELSE_DOES_NOT_DIVERGE: &str = "E0353";
 
-pub const PATTERN_PAYLOAD_SHAPE: &str = "E0353";
+pub const PATTERN_PAYLOAD_SHAPE: &str = "E0354";
 
-pub const UNEXPECTED_GENERIC_ARGS: &str = "E0354";
+pub const UNEXPECTED_GENERIC_ARGS: &str = "E0355";
 
-pub const OR_PATTERN_BINDING: &str = "E0355";
+pub const OR_PATTERN_BINDING: &str = "E0356";
 
-pub const GENERIC_ARG_COUNT: &str = "E0355";
+pub const GENERIC_ARG_COUNT: &str = "E0357";
 
-pub const TRAIT_AS_TYPE: &str = "E0356";
+pub const TRAIT_AS_TYPE: &str = "E0358";
 
-pub const UNSIZED_DYN: &str = "E0357";
+pub const UNSIZED_DYN: &str = "E0359";
 
-pub const ARRAY_LEN_NOT_CONSTANT: &str = "E0358";
+pub const ARRAY_LEN_NOT_CONSTANT: &str = "E0360";
 
-pub const ARRAY_LEN_NEGATIVE: &str = "E0359";
+pub const ARRAY_LEN_NEGATIVE: &str = "E0361";
 
-pub const ARRAY_LEN_OVERFLOW: &str = "E0360";
+pub const ARRAY_LEN_OVERFLOW: &str = "E0362";
 
-pub const ARRAY_LEN_DIVISION_BY_ZERO: &str = "E0361";
+pub const ARRAY_LEN_DIVISION_BY_ZERO: &str = "E0363";
 
-pub const REFERENCE_GENERIC_ARG: &str = "E0362";
+pub const REFERENCE_GENERIC_ARG: &str = "E0364";
 
-pub const SELF_CYCLE: &str = "E0363";
+pub const SELF_CYCLE: &str = "E0365";
 
-pub const MISSING_MAIN: &str = "E0364";
+pub const MISSING_MAIN: &str = "E0366";
 
-pub const AMBIGUOUS_MAIN: &str = "E0365";
+pub const AMBIGUOUS_MAIN: &str = "E0367";
 
-pub const MAIN_TAKES_PARAMETERS: &str = "E0366";
+pub const MAIN_TAKES_PARAMETERS: &str = "E0368";
 
-pub const MAIN_RETURNS_A_VALUE: &str = "E0367";
+pub const MAIN_RETURNS_A_VALUE: &str = "E0369";
 
-pub const MAIN_IS_GENERIC: &str = "E0368";
+pub const MAIN_IS_GENERIC: &str = "E0370";
 
-pub const NOT_MUTABLE: &str = "E0369";
+pub const NOT_MUTABLE: &str = "E0371";
 
-pub const WRITE_THROUGH_SHARED_REF: &str = "E0370";
+pub const WRITE_THROUGH_SHARED_REF: &str = "E0372";
 
-pub const RETURNED_LOCAL_REFERENCE: &str = "E0371";
+pub const RETURNED_LOCAL_REFERENCE: &str = "E0373";
 
 pub const NO_METHOD: &str = "E0401";
 
@@ -234,6 +234,9 @@ pub const UNTRUSTED_INTRINSIC: &str = "E0435";
 pub const UNKNOWN_ASSOCIATED_TYPE: &str = "E0436";
 pub const MISSING_ASSOCIATED_TYPE: &str = "E0437";
 pub const ASSOCIATED_TYPE_BASE_NOT_SELF: &str = "E0438";
+pub const ASSOCIATED_TYPE_BASE_NOT_TRAIT: &str = "E0439";
+pub const ASSOCIATED_TYPE_NOT_IMPLEMENTED: &str = "E0440";
+pub const IMPL_TRAIT_NOT_RETURN_POSITION: &str = "E0441";
 
 pub const USE_OF_MOVED_VALUE: &str = "E0501";
 

@@ -737,28 +737,32 @@ impl<'a, 's> Grammar<'a, 's> {
                 }
             });
 
-        let tuple_index_pair = self.parser.kind(TokenKind::FloatLiteral).map(|t: Token| {
-            let text = t.text(self.parser.session);
-            let dot = text
-                .find('.')
-                .expect("a `FloatLiteral` token's text always contains a '.'");
-            let begin = t.span.get_begin();
-            let first = Ident {
-                text: self
-                    .parser
-                    .session
-                    .intern(&strip_digit_separators(&text[..dot])),
-                span: SrcSpan::new(begin, begin + dot),
-            };
-            let second = Ident {
-                text: self
-                    .parser
-                    .session
-                    .intern(&strip_digit_separators(&text[dot + 1..])),
-                span: SrcSpan::new(begin + dot + 1, t.span.get_end()),
-            };
-            (first, second)
-        });
+        let tuple_index_pair = self
+            .parser
+            .kind(TokenKind::FloatLiteral)
+            .filter(|t: &Token| t.text(self.parser.session).contains('.'))
+            .map(|t: Token| {
+                let text = t.text(self.parser.session);
+                let dot = text
+                    .find('.')
+                    .expect("the filter above keeps only floats with a '.'");
+                let begin = t.span.get_begin();
+                let first = Ident {
+                    text: self
+                        .parser
+                        .session
+                        .intern(&strip_digit_separators(&text[..dot])),
+                    span: SrcSpan::new(begin, begin + dot),
+                };
+                let second = Ident {
+                    text: self
+                        .parser
+                        .session
+                        .intern(&strip_digit_separators(&text[dot + 1..])),
+                    span: SrcSpan::new(begin + dot + 1, t.span.get_end()),
+                };
+                (first, second)
+            });
 
         let access_pair = self
             .parser

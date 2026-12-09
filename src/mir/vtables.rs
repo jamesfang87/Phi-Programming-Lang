@@ -39,7 +39,7 @@ pub(crate) fn collect_vtables(
         let trait_node = hir.trait_(trait_def);
 
         // TODO: This can also be refactored out; we are basically going thru the methods in the trait
-        // and finding the corresponding method in the extend header that implements the method
+        // and finding the corresponding method in the impl header that implements the method
         // in the trait
         // good name could be find_trait_fun_impls, but this is a mid name
         let method_impls = trait_node
@@ -66,7 +66,7 @@ pub(crate) fn collect_vtables(
     out
 }
 
-/// Returns the complete argument list an `extend` block gives its trait: the explicit arguments
+/// Returns the complete argument list an `impl` block gives its trait: the explicit arguments
 /// followed by each associated type's definition or default.
 fn trait_type_arguments(
     hir: &Hir,
@@ -264,7 +264,7 @@ mod tests {
 
     const SRC: &str = "trait Greet { fun greet(&self) -> i32; }
 struct Point { x: i32, y: i32 }
-extend Point with Greet { fun greet(&self) -> i32 { return self.x; } }
+impl Point with Greet { fun greet(&self) -> i32 { return self.x; } }
 fun f() {}";
 
     #[test]
@@ -287,8 +287,8 @@ fun f() {}";
         let (hir, mut tcx, types) = crate::testing::typecheck_only(
             "trait Conv<T> { fun conv(&self) -> T; }
                  struct W { v: i32 }
-                 extend W with Conv<bool> { fun conv(&self) -> bool { return true; } }
-                 extend W with Conv<i32> { fun conv(&self) -> i32 { return self.v; } }
+                 impl W with Conv<bool> { fun conv(&self) -> bool { return true; } }
+                 impl W with Conv<i32> { fun conv(&self) -> i32 { return self.v; } }
                  fun f() {}",
         );
         let w_def = find_struct_def(&hir, "W");
@@ -334,7 +334,7 @@ fun f() {}";
         let (hir, mut tcx, types) = crate::testing::typecheck_only(
             "trait Greet { fun greet(&self) -> i32; }
              struct Box<T> { value: T }
-             extend<T> Box<T> with Greet { fun greet(&self) -> i32 { return 1; } }
+             impl<T> Box<T> with Greet { fun greet(&self) -> i32 { return 1; } }
              fun f() {}",
         );
         let box_def = find_struct_def(&hir, "Box");
@@ -344,7 +344,7 @@ fun f() {}";
 
         let vtables = collect_vtables(&hir, &mut tcx, &types);
         let (info, bindings) = find_vtable(&vtables, &mut tcx, concrete, trait_def, &[])
-            .expect("the generic extend block applies to Box<i32>");
+            .expect("the generic impl block applies to Box<i32>");
 
         assert_eq!(info.methods.len(), 1);
         assert_eq!(bindings.len(), 1, "Box's parameter is bound by the match");

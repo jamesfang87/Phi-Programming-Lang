@@ -7,7 +7,7 @@ import core::ops::Index;
 import core::ops::IndexSet;
 import core::option::Option;
 
-extend<T> [T] {
+impl<T> [T] {
     public fun len(&self) -> usize {
         return slice_len(self);
     }
@@ -24,13 +24,13 @@ extend<T> [T] {
     }
 }
 
-extend<T> [T] with Index<usize, T> {
+impl<T> [T] with Index<usize, T> {
     fun index(&self, key: usize) -> &T {
         return &self[key];
     }
 }
 
-extend<T> [T] with IndexSet<usize, T> {
+impl<T> [T] with IndexSet<usize, T> {
     fun index_set(&mut self, key: usize, value: T) {
         self[key] = value;
     }
@@ -41,7 +41,7 @@ public struct SliceIter<T> {
     index: usize,
 }
 
-extend<T> SliceIter<T> with Iterator<&T> {
+impl<T> SliceIter<T> with Iterator<&T> {
     fun next(&mut self) -> Option<&T> {
         if self.index >= self.slice.len() {
             return .none;
@@ -52,7 +52,7 @@ extend<T> SliceIter<T> with Iterator<&T> {
     }
 }
 
-extend<T> [T] with IntoIterator {
+impl<T> [T] with IntoIterator {
     type Iter = SliceIter<T>;
     fun into_iter(&self) -> SliceIter<T> {
         return SliceIter { slice: self, index: 0 };

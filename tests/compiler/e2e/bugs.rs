@@ -166,10 +166,10 @@ fn integer_literal_with_a_float_suffix_compiles() {
 fn a_self_extend_is_reported_not_a_crash() {
     let dir = project(
         "self_extend",
-        "module app;\n\nstruct V {}\nextend V with V {}\n\nfun main() {}\n",
+        "module app;\n\nstruct V {}\nimpl V with V {}\n\nfun main() {}\n",
     );
     let output = run(&dir, &["check"]);
-    assert_no_compiler_panic(&output, "self-extend");
+    assert_no_compiler_panic(&output, "self-impl");
     assert_ne!(code(&output), 0);
 }
 
@@ -329,7 +329,7 @@ fn a_mutable_method_cannot_be_called_through_a_shared_reference() {
         "mut_through_shared",
         "module app;\n\n\
          struct S { x: i32 }\n\
-         extend S { fun set(&mut self, v: i32) { self.x = v; } }\n\n\
+         impl S { fun set(&mut self, v: i32) { self.x = v; } }\n\n\
          fun f(r: &S) { let m: &mut &S = &mut r; m.set(1); }\n\n\
          fun main() {}\n",
     );
@@ -452,7 +452,7 @@ fn a_char_can_be_cast_to_usize() {
     assert_eq!(
         code(&output),
         0,
-        "`char` always fits in a 64-bit `usize`: {}",
+        "`char` always fits in a `usize`: {}",
         stderr(&output)
     );
 }
@@ -462,8 +462,8 @@ fn writing_through_a_shared_reference_is_rejected() {
     let cases = [
         "module app;\nfun main() { let x = 1; let r: &i32 = &x; *r = 2; }\n",
         "module app;\nstruct S { x: i32 }\nfun f(s: &S) { s.x = 1; }\nfun main() {}\n",
-        "module app;\nstruct S { x: i32 }\nextend S { fun set(&self, v: i32) { self.x = v; } }\nfun main() {}\n",
-        "module app;\nstruct S { x: i32 }\nextend S { fun bad(&self) -> &mut i32 { return &mut self.x; } }\nfun main() {}\n",
+        "module app;\nstruct S { x: i32 }\nimpl S { fun set(&self, v: i32) { self.x = v; } }\nfun main() {}\n",
+        "module app;\nstruct S { x: i32 }\nimpl S { fun bad(&self) -> &mut i32 { return &mut self.x; } }\nfun main() {}\n",
     ];
     for (idx, src) in cases.iter().enumerate() {
         let dir = project(&format!("shared_write_{idx}"), src);
@@ -544,13 +544,13 @@ import core::ops::Eq;
 
 struct Vec2 { public x: i32, public y: i32 }
 
-extend Vec2 with Add<Vec2> {
+impl Vec2 with Add<Vec2> {
     fun add(&self, other: &Self) -> Self {
         return Vec2 { x: self.x + other.x, y: self.y + other.y };
     }
 }
 
-extend Vec2 with Eq {
+impl Vec2 with Eq {
     fun eq(&self, other: &Self) -> bool {
         return self.x == other.x && self.y == other.y;
     }
@@ -580,7 +580,7 @@ import core::ops::Neg;
 
 struct N { public v: i32 }
 
-extend N with Neg {
+impl N with Neg {
     fun neg(&self) -> Self { return N { v: 0 - self.v }; }
 }
 
@@ -606,7 +606,7 @@ import core::ops::Add;
 
 struct N { public v: i32 }
 
-extend N with Add<N> {
+impl N with Add<N> {
     fun add(&self, other: &Self) -> Self { return N { v: self.v + other.v }; }
 }
 
@@ -633,7 +633,7 @@ import core::ops::Comparable;
 
 struct N { public v: i32 }
 
-extend N with Comparable {
+impl N with Comparable {
     fun less_than(&self, other: &Self) -> bool { return self.v < other.v; }
 }
 

@@ -610,7 +610,7 @@ mod tests {
     fn a_ref_self_call_through_a_pointer_is_fine_with_another_shared_borrow_alive() {
         accepts(
             "struct Counter { n: i32 }
-             extend Counter { fun peek(&self) -> i32 { return self.n; } }
+             impl Counter { fun peek(&self) -> i32 { return self.n; } }
              fun f(p: &Counter) -> i32 {
                  let r = &(*p).n;
                  let v = p.peek();
@@ -624,7 +624,7 @@ mod tests {
      {
         rejects(
             "struct Counter { n: i32 }
-             extend Counter { fun bump(&mut self) { self.n = self.n + 1; } }
+             impl Counter { fun bump(&mut self) { self.n = self.n + 1; } }
              fun f(p: &mut Counter) {
                  let r = &(*p).n;
                  p.bump();
@@ -638,7 +638,7 @@ mod tests {
     fn a_ref_self_call_through_a_pointer_conflicts_with_a_live_mutable_field_borrow() {
         rejects(
             "struct Counter { n: i32 }
-             extend Counter { fun peek(&self) -> i32 { return self.n; } }
+             impl Counter { fun peek(&self) -> i32 { return self.n; } }
              fun f(p: &mut Counter) -> i32 {
                  let r = &mut (*p).n;
                  let v = p.peek();
@@ -653,7 +653,7 @@ mod tests {
     fn a_mut_self_call_through_a_pointer_is_fine_once_the_earlier_borrow_is_over() {
         accepts(
             "struct Counter { n: i32 }
-             extend Counter { fun bump(&mut self) { self.n = self.n + 1; } }
+             impl Counter { fun bump(&mut self) { self.n = self.n + 1; } }
              fun f(p: &mut Counter) {
                  let r = &(*p).n;
                  let _ = *r;

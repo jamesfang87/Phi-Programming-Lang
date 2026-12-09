@@ -425,6 +425,13 @@ pub fn walk_ty<'ast, V: Visitor<'ast>>(v: &mut V, ty: &'ast Ty) {
                 v.visit_ty(arg);
             }
         }
+        TyKind::ImplTrait(bounds) => {
+            for bound in bounds {
+                for arg in &bound.args {
+                    v.visit_ty(arg);
+                }
+            }
+        }
         TyKind::Ref { base, .. }
         | TyKind::Any(base)
         | TyKind::Iso(base)
@@ -560,10 +567,10 @@ mod tests {
 
     #[test]
     fn the_walk_reaches_an_extend_blocks_generics_and_methods() {
-        let ast = ast_from("struct S {} extend<T> S { fun get(self) -> T { return self; } }");
+        let ast = ast_from("struct S {} impl<T> S { fun get(self) -> T { return self; } }");
         let mut c = Counter::default();
         c.visit_module(ast.root(), &ast);
-        assert!(c.generics >= 1, "extend's own generics were not visited");
+        assert!(c.generics >= 1, "impl's own generics were not visited");
         assert!(c.tys >= 1, "the method's return type was not visited");
     }
 

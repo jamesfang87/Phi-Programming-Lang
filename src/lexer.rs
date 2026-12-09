@@ -174,7 +174,7 @@ impl<'a> Lexer<'a> {
             '_' => {
                 // A lone `_` is the wildcard token, but `_foo` is an identifier. Thus we check
                 // the next character before deciding which one this is.
-                if self.peek().is_ascii_alphanumeric() || self.peek() == '_' {
+                if is_ident_continue(self.peek()) {
                     Some(self.lex_identifier_or_kw())
                 } else {
                     Some(self.make_token(TokenKind::Wildcard))
@@ -183,9 +183,10 @@ impl<'a> Lexer<'a> {
 
             '"' => Some(self.lex_string()),
             '\'' => Some(self.lex_char()),
+            'r' if self.starts_raw_string() => Some(self.lex_raw_string()),
 
             c => {
-                if c.is_ascii_alphabetic() {
+                if is_ident_start(c) {
                     Some(self.lex_identifier_or_kw())
                 } else if c.is_ascii_digit() {
                     Some(self.lex_number())
@@ -248,15 +249,35 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    // TODO: `lex_number` handles only decimal digits (no float exponents like
-    // `1e6`/`1.5e-3`, which the parser even calls out as missing). Real programs need
-    // exponents for floats.
     fn lex_number(&mut self) -> Token {
+        let starts_with_zero = self.src.get(self.lexeme_pos) == Some(&'0');
+        let radix = if starts_with_zero {
+            match self.peek() {
+                'x' | 'X' => Some(16),
+                'b' | 'B' => Some(2),
+                'o' | 'O' => Some(8),
+                _ => None,
+            }
+        } else {
+            None
+        };
+
+        if let Some(radix) = radix {
+            self.eat();
+            if self.eat_radix_digit_run(radix) == 0 {
+                self.error(format!(
+                    "expected at least one base-{radix} digit after the prefix"
+                ));
+            }
+            self.eat_number_suffix();
+            return self.make_token(TokenKind::IntLiteral);
+        }
+
         self.eat_digit_run();
 
         // A `.` only starts a fractional part if a digit follows it. Thus `1.` lexes as an int
         // literal followed by a separate `.` token, rather than an incomplete float.
-        let is_float = if self.peek() == '.' && self.peek_next().is_ascii_digit() {
+        let mut is_float = if self.peek() == '.' && self.peek_next().is_ascii_digit() {
             self.eat();
             self.eat_digit_run();
             true
@@ -264,12 +285,16 @@ impl<'a> Lexer<'a> {
             false
         };
 
-        if self.peek() == '_' && self.peek_next().is_ascii_alphabetic() {
+        if self.exponent_follows() {
             self.eat();
-            while self.peek().is_ascii_alphanumeric() {
+            if matches!(self.peek(), '+' | '-') {
                 self.eat();
             }
+            self.eat_digit_run();
+            is_float = true;
         }
+
+        self.eat_number_suffix();
 
         self.make_token(if is_float {
             TokenKind::FloatLiteral
@@ -287,8 +312,81 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    fn eat_radix_digit_run(&mut self, radix: u32) -> usize {
+        let mut digits = 0;
+        loop {
+            if is_digit_for_radix(self.peek(), radix) {
+                self.eat();
+                digits += 1;
+            } else if self.peek() == '_' && is_digit_for_radix(self.peek_next(), radix) {
+                self.eat();
+            } else {
+                break;
+            }
+        }
+        digits
+    }
+
+    fn eat_number_suffix(&mut self) {
+        if self.peek() == '_' && self.peek_next().is_ascii_alphabetic() {
+            self.eat();
+            while self.peek().is_ascii_alphanumeric() {
+                self.eat();
+            }
+        }
+    }
+
+    fn exponent_follows(&self) -> bool {
+        if !matches!(self.peek(), 'e' | 'E') {
+            return false;
+        }
+        let mut index = self.cursor + 1;
+        if self.src.get(index).is_some_and(|c| *c == '+' || *c == '-') {
+            index += 1;
+        }
+        self.src.get(index).is_some_and(|c| c.is_ascii_digit())
+    }
+
+    fn starts_raw_string(&self) -> bool {
+        let mut index = self.cursor;
+        while self.src.get(index) == Some(&'#') {
+            index += 1;
+        }
+        self.src.get(index) == Some(&'"')
+    }
+
+    fn lex_raw_string(&mut self) -> Token {
+        let mut hashes = 0;
+        while self.eat_if('#').is_some() {
+            hashes += 1;
+        }
+        if self.eat_if('"').is_none() {
+            self.error("expected `\"` after the raw string prefix");
+            return self.make_token(TokenKind::StrLiteral);
+        }
+
+        loop {
+            if self.at_eof() {
+                self.error("unterminated raw string literal");
+                return self.make_token(TokenKind::StrLiteral);
+            }
+            if self.peek() == '"' && self.raw_string_terminates(hashes) {
+                self.eat();
+                for _ in 0..hashes {
+                    self.eat();
+                }
+                return self.make_token(TokenKind::StrLiteral);
+            }
+            self.eat();
+        }
+    }
+
+    fn raw_string_terminates(&self, hashes: usize) -> bool {
+        (0..hashes).all(|offset| self.src.get(self.cursor + 1 + offset) == Some(&'#'))
+    }
+
     fn lex_identifier_or_kw(&mut self) -> Token {
-        while self.peek().is_ascii_alphanumeric() || self.peek() == '_' {
+        while is_ident_continue(self.peek()) {
             self.eat();
         }
 
@@ -370,11 +468,59 @@ impl<'a> Lexer<'a> {
         }
 
         let escaped = self.eat();
-        let known = is_escape(escaped);
-        if !known {
+        let known = match escaped {
+            'x' => self.lex_hex_escape(),
+            'u' => self.lex_unicode_escape(),
+            _ => is_escape(escaped),
+        };
+        if !known && !matches!(escaped, 'x' | 'u') {
             self.error(format!("unknown escape sequence `\\{escaped}`"));
         }
         known
+    }
+
+    fn lex_hex_escape(&mut self) -> bool {
+        let mut digits = 0;
+        while digits < 2 && self.peek().is_ascii_hexdigit() {
+            self.eat();
+            digits += 1;
+        }
+        if digits == 2 {
+            true
+        } else {
+            self.error("invalid hex escape: expected exactly two hex digits");
+            false
+        }
+    }
+
+    fn lex_unicode_escape(&mut self) -> bool {
+        if self.eat_if('{').is_none() {
+            self.error("invalid unicode escape: expected `{`");
+            return false;
+        }
+
+        let mut value = 0u32;
+        let mut digits = 0usize;
+        let mut too_many_digits = false;
+        while let Some(digit) = self.peek().to_digit(16) {
+            if digits < 6 {
+                value = value * 16 + digit;
+            } else {
+                too_many_digits = true;
+            }
+            digits += 1;
+            self.eat();
+        }
+        let closed = self.eat_if('}').is_some();
+
+        let valid = closed
+            && (1..=6).contains(&digits)
+            && !too_many_digits
+            && char::from_u32(value).is_some();
+        if !valid {
+            self.error("invalid unicode escape: expected one to six hex digits in `\\u{...}`");
+        }
+        valid
     }
 
     /// Record a diagnostic pointing at the span of the lexeme currently being scanned.
@@ -440,6 +586,18 @@ impl<'a> Lexer<'a> {
             break;
         }
     }
+}
+
+fn is_ident_start(c: char) -> bool {
+    c.is_alphabetic()
+}
+
+fn is_ident_continue(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+fn is_digit_for_radix(c: char, radix: u32) -> bool {
+    c.is_digit(radix)
 }
 
 #[cfg(test)]
@@ -522,8 +680,8 @@ mod tests {
 
     #[test]
     fn reports_unknown_char_escape() {
-        let diagnostic = only_diagnostic(r"'\u{41}'");
-        assert!(diagnostic.message.contains("unknown escape sequence `\\u`"));
+        let diagnostic = only_diagnostic(r"'\q'");
+        assert!(diagnostic.message.contains("unknown escape sequence `\\q`"));
     }
 
     #[test]
@@ -592,6 +750,134 @@ mod tests {
         assert_eq!(kinds("42"), vec![TokenKind::IntLiteral]);
         assert_eq!(kinds("3.14"), vec![TokenKind::FloatLiteral]);
         assert_eq!(kinds("0.0"), vec![TokenKind::FloatLiteral]);
+    }
+
+    #[test]
+    fn tokenizes_float_exponents() {
+        for src in [
+            "1e6", "1E6", "1e+6", "1e-6", "1.5e-3", "1.5E+3", "1_0e3", "1e6_f64",
+        ] {
+            assert_eq!(kinds(src), vec![TokenKind::FloatLiteral], "lexing {src:?}");
+        }
+    }
+
+    #[test]
+    fn an_incomplete_exponent_does_not_swallow_the_e() {
+        assert_eq!(
+            kinds("1e"),
+            vec![TokenKind::IntLiteral, TokenKind::Identifier]
+        );
+        assert_eq!(
+            kinds("1e+"),
+            vec![
+                TokenKind::IntLiteral,
+                TokenKind::Identifier,
+                TokenKind::Plus
+            ]
+        );
+    }
+
+    #[test]
+    fn tokenizes_radix_integer_literals() {
+        for src in [
+            "0xff",
+            "0XFF",
+            "0b1010",
+            "0B1010",
+            "0o755",
+            "0O755",
+            "0xff_ff",
+            "0b1010_0101",
+            "0o7_5_5",
+            "0x_ff",
+            "0xff_u8",
+            "0b1010_i32",
+            "0o755_i64",
+        ] {
+            let (tokens, diagnostics) = lex(src);
+            assert!(diagnostics.is_empty(), "unexpected diagnostics for {src:?}");
+            assert_eq!(
+                tokens.iter().map(|t| t.kind).collect::<Vec<_>>(),
+                vec![TokenKind::IntLiteral],
+                "lexing {src:?}"
+            );
+            assert_eq!(
+                tokens[0].span.as_tuple(),
+                (0, src.chars().count()),
+                "the full radix literal should be one token for {src:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn radix_prefix_without_digits_is_reported() {
+        for src in ["0x", "0b", "0o"] {
+            let (tokens, diagnostics) = lex(src);
+            assert_eq!(diagnostics.len(), 1, "for {src:?}");
+            assert!(
+                diagnostics[0].message.contains("base-"),
+                "for {src:?}: {}",
+                diagnostics[0].message
+            );
+            assert_eq!(tokens[0].kind, TokenKind::IntLiteral);
+        }
+    }
+
+    #[test]
+    fn raw_strings_do_not_process_escapes() {
+        let (tokens, diagnostics) = lex(r#"r"a\nb""#);
+        assert!(diagnostics.is_empty());
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].kind, TokenKind::StrLiteral);
+
+        let (tokens, diagnostics) = lex(r##"r#"he said "hi""#"##);
+        assert!(diagnostics.is_empty());
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].kind, TokenKind::StrLiteral);
+
+        let (tokens, diagnostics) = lex(r###"r##"a"#b"##"###);
+        assert!(diagnostics.is_empty());
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].kind, TokenKind::StrLiteral);
+    }
+
+    #[test]
+    fn reports_unterminated_raw_string() {
+        let (tokens, diagnostics) = lex(r##"r#"never closed""##);
+        assert_eq!(diagnostics.len(), 1);
+        assert!(
+            diagnostics[0]
+                .message
+                .contains("unterminated raw string literal")
+        );
+        assert_eq!(tokens[0].kind, TokenKind::StrLiteral);
+    }
+
+    #[test]
+    fn tokenizes_hex_and_unicode_escapes() {
+        let (tokens, diagnostics) = lex(r#""\x41\u{1F600}""#);
+        assert!(diagnostics.is_empty());
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].kind, TokenKind::StrLiteral);
+
+        assert_eq!(kinds(r"'\x41'"), vec![TokenKind::CharLiteral]);
+        assert_eq!(kinds(r"'\u{1F600}'"), vec![TokenKind::CharLiteral]);
+    }
+
+    #[test]
+    fn reports_invalid_hex_and_unicode_escapes() {
+        for src in [r#""\x4""#, r#""\u{}""#, r#""\u{110000}""#] {
+            let (_, diagnostics) = lex(src);
+            assert_eq!(diagnostics.len(), 1, "for {src:?}");
+        }
+    }
+
+    #[test]
+    fn tokenizes_non_ascii_identifiers() {
+        assert_eq!(kinds("café"), vec![TokenKind::Identifier]);
+        assert_eq!(kinds("变量"), vec![TokenKind::Identifier]);
+        assert_eq!(kinds("_é"), vec![TokenKind::Identifier]);
+        assert_eq!(kinds("Straße"), vec![TokenKind::Identifier]);
     }
 
     #[test]

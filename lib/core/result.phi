@@ -7,7 +7,7 @@ public enum Result<T, E> {
     err: E,
 }
 
-extend<T, E> Result<T, E> {
+impl<T, E> Result<T, E> {
     public fun is_ok(&self) -> bool {
         return match self {
             .ok(_) => true,

@@ -20,7 +20,7 @@ public struct Vector<T> {
     cap: usize,
 }
 
-extend<T> Vector<T> {
+impl<T> Vector<T> {
     public fun empty() -> Vector<T> {
         return Vector { buf: malloc(0), len: 0, cap: 0 };
     }
@@ -71,13 +71,13 @@ extend<T> Vector<T> {
     }
 }
 
-extend<T> Vector<T> with Index<usize, T> {
+impl<T> Vector<T> with Index<usize, T> {
     fun index(&self, key: usize) -> &T {
         return assume_init_ref(&self.buf[key]);
     }
 }
 
-extend<T> Vector<T> with IndexSet<usize, T> {
+impl<T> Vector<T> with IndexSet<usize, T> {
     fun index_set(&mut self, key: usize, value: T) {
         if key == self.len {
             self.push(value);
@@ -90,7 +90,7 @@ extend<T> Vector<T> with IndexSet<usize, T> {
     }
 }
 
-extend<T> Vector<T> with Drop {
+impl<T> Vector<T> with Drop {
     fun drop(self) {
         for i in 0..self.len {
             let _ = read(&mut self.buf[i]);
@@ -103,7 +103,7 @@ public struct VectorIter<T> {
     index: usize,
 }
 
-extend<T> VectorIter<T> with Iterator<&T> {
+impl<T> VectorIter<T> with Iterator<&T> {
     fun next(&mut self) -> Option<&T> {
         if self.index >= self.vector.len() {
             return .none;
@@ -114,7 +114,7 @@ extend<T> VectorIter<T> with Iterator<&T> {
     }
 }
 
-extend<T> Vector<T> with IntoIterator {
+impl<T> Vector<T> with IntoIterator {
     type Iter = VectorIter<T>;
     fun into_iter(&self) -> VectorIter<T> {
         return VectorIter { vector: self, index: 0 };

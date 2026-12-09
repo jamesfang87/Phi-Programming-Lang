@@ -2,7 +2,7 @@ module core::text;
 
 import core::libc::memcmp;
 
-extend str {
+impl str {
     public fun len(&self) -> usize {
         return core::llvm::str_len(*self);
     }
@@ -12,7 +12,7 @@ extend str {
     }
 }
 
-extend str with Eq {
+impl str with Eq {
     fun eq(&self, other: &Self) -> bool {
         let n = self.len();
         if n != other.len() {
@@ -24,7 +24,7 @@ extend str with Eq {
     }
 }
 
-extend str with Comparable {
+impl str with Comparable {
     fun less_than(&self, other: &Self) -> bool {
         let n = if self.len() < other.len() { self.len() } else { other.len() };
         let left = *self as &[u8];

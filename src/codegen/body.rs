@@ -2483,7 +2483,7 @@ mod tests {
     #[test]
     fn a_tuple_extend_blocks_method_codegens_and_verifies() {
         let (hir, mut tcx, _types, mir, instances) = crate::testing::lower_to_mir(
-            "extend (i32, i32) { fun first(&self) -> i32 { return 0; } }
+            "impl (i32, i32) { fun first(&self) -> i32 { return 0; } }
              fun f(x: (i32, i32)) -> i32 { return x.first(); }",
         );
         let llvm = inkwell::context::Context::create();
@@ -3293,7 +3293,7 @@ mod tests {
     fn a_reference_to_an_iso_field_pointee_builds_a_slice() {
         let (hir, mut tcx, _types, mir, instances) = crate::testing::lower_to_mir(
             "struct Bytes { buf: iso [u8], len: usize }
-             extend Bytes { fun as_bytes(&self) -> &[u8] { return &*self.buf; } }
+             impl Bytes { fun as_bytes(&self) -> &[u8] { return &*self.buf; } }
              fun f(b: &Bytes) -> &[u8] { return b.as_bytes(); }",
         );
         let llvm = inkwell::context::Context::create();

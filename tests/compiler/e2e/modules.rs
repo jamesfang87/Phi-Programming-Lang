@@ -92,7 +92,7 @@ fun main() {
 public struct Secret {
     public value: i32,
 }
-extend Secret {
+impl Secret {
     fun hidden(&self) -> i32 {
         return self.value;
     }
@@ -175,7 +175,7 @@ fun main() {
                 r#"module geometry;
 public trait Shape { fun area(&self) -> i32; }
 public struct Circle { public radius: i32 }
-extend Circle with Shape { fun area(&self) -> i32 { return self.radius * self.radius; } }
+impl Circle with Shape { fun area(&self) -> i32 { return self.radius * self.radius; } }
 "#,
             ),
         ],

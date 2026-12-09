@@ -45,6 +45,26 @@ impl<'hir> Typeck<'hir> {
             .extend(obligations);
     }
 
+    pub(crate) fn register_impl_trait_bound(
+        &mut self,
+        self_ty: Ty,
+        bound: &crate::hir::Bound,
+        cause: SrcSpan,
+        owner: DefId,
+    ) {
+        let Some(query) = self.goal_for_bound(self_ty, bound) else {
+            return;
+        };
+        self.pending_trait_bounds
+            .entry(owner)
+            .or_default()
+            .push(Obligation {
+                query,
+                cause,
+                declared_at: bound.span,
+            });
+    }
+
     /// Returns the obligations `def` applied to `args` raises for its own parameters. It is empty
     /// when the arguments do not line up with the parameters, since there is nothing to
     /// substitute.
@@ -69,7 +89,7 @@ impl<'hir> Typeck<'hir> {
         obligations
     }
 
-    /// Records the bounds every `extend` block's header arguments must satisfy.
+    /// Records the bounds every `impl` block's header arguments must satisfy.
     pub fn register_extend_header_bounds(&mut self) {
         for block in self.extends.all() {
             self.register_extended_type_bounds(block);
@@ -221,7 +241,7 @@ mod tests {
             "trait Show { fun show(&self); }
              struct Sorted<T: Show> { inner: T }
              struct Foo {}
-             extend Foo with Show { fun show(&self) {} }
+             impl Foo with Show { fun show(&self) {} }
              fun f(x: Sorted<Foo>) {}",
         );
 
@@ -235,8 +255,8 @@ mod tests {
              struct Sorted<T: Show> { inner: T }
              struct Wrap<T> { inner: T }
              struct Foo {}
-             extend Foo with Show { fun show(&self) {} }
-             extend<T: Show> Wrap<T> with Show { fun show(&self) {} }
+             impl Foo with Show { fun show(&self) {} }
+             impl<T: Show> Wrap<T> with Show { fun show(&self) {} }
              fun f(x: Sorted<Wrap<Foo>>) {}",
         );
 
@@ -250,7 +270,7 @@ mod tests {
              struct Sorted<T: Show> { inner: T }
              struct Wrap<T> { inner: T }
              struct Bare {}
-             extend<T: Show> Wrap<T> with Show { fun show(&self) {} }
+             impl<T: Show> Wrap<T> with Show { fun show(&self) {} }
              fun f(x: Sorted<Wrap<Bare>>) {}",
         );
 
@@ -288,7 +308,7 @@ mod tests {
             "trait Show { fun show(&self); }
              struct Sorted<T: Show> { inner: T }
              struct Bare {}
-             extend Sorted<Bare> { fun get(&self) {} }",
+             impl Sorted<Bare> { fun get(&self) {} }",
         );
 
         assert_eq!(
@@ -324,8 +344,8 @@ mod tests {
             "trait A { fun a(&self); }
              trait B { fun b(&self); }
              struct Both {}
-             extend Both with A { fun a(&self) {} }
-             extend Both with B { fun b(&self) {} }
+             impl Both with A { fun a(&self) {} }
+             impl Both with B { fun b(&self) {} }
              fun f<T: A + B>(x: T) {}
              fun g(x: Both) { f(x); }",
         );
@@ -337,7 +357,7 @@ mod tests {
             "trait A { fun a(&self); }
              trait B { fun b(&self); }
              struct OnlyA {}
-             extend OnlyA with A { fun a(&self) {} }
+             impl OnlyA with A { fun a(&self) {} }
              fun f<T: A + B>(x: T) {}
              fun g(x: OnlyA) { f(x); }",
         );
@@ -368,14 +388,14 @@ mod tests {
     }
 }
 
-/// A bound written with trait arguments, `T: Conv<i32>`, holds only against an impl whose
-/// own trait arguments match, so `extend W with Conv<bool>` does not satisfy it.
+/// A bound written with trait arguments, `T: Conv<i32>`, holds only against an implementation
+/// whose own trait arguments match, so `impl W with Conv<bool>` does not satisfy it.
 #[test]
 fn a_bound_with_arguments_must_match_the_impls_arguments() {
     crate::testing::typeck_accepts(
         "trait Conv<From> { fun conv(&self) -> From; }
              struct W { v: i32 }
-             extend W with Conv<i32> { fun conv(&self) -> i32 { return self.v; } }
+             impl W with Conv<i32> { fun conv(&self) -> i32 { return self.v; } }
              fun f<T: Conv<i32>>(x: &T) -> i32 { return x.conv(); }
              fun g() { let w: W = W { v: 1 }; let n = f(&w); }",
     );
@@ -383,7 +403,7 @@ fn a_bound_with_arguments_must_match_the_impls_arguments() {
     let messages = crate::testing::typeck_src(
         "trait Conv<From> { fun conv(&self) -> From; }
              struct W { v: i32 }
-             extend W with Conv<bool> { fun conv(&self) -> bool { return true; } }
+             impl W with Conv<bool> { fun conv(&self) -> bool { return true; } }
              fun f<T: Conv<i32>>(x: &T) -> i32 { return x.conv(); }
              fun g() { let w: W = W { v: 1 }; let n = f(&w); }",
     );
@@ -401,7 +421,7 @@ fn a_trait_default_through_a_bound_with_arguments_dispatches() {
     crate::testing::typeck_accepts(
             "trait Conv<From> { fun conv(&self) -> From; fun boxed(&self) -> From { return self.conv(); } }
              struct W { v: i32 }
-             extend W with Conv<i32> { fun conv(&self) -> i32 { return self.v; } }
+             impl W with Conv<i32> { fun conv(&self) -> i32 { return self.v; } }
              fun f<T: Conv<i32>>(x: &T) -> i32 { return x.boxed(); }
              fun g() -> i32 { let w: W = W { v: 1 }; return f(&w); }",
         );

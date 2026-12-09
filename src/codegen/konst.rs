@@ -98,7 +98,11 @@ fn select_int_llvm_type<'ctx>(
         PrimTy::I8 | PrimTy::U8 => cx.llvm.i8_type(),
         PrimTy::I16 | PrimTy::U16 => cx.llvm.i16_type(),
         PrimTy::I32 | PrimTy::U32 => cx.llvm.i32_type(),
-        PrimTy::I64 | PrimTy::U64 | PrimTy::Usize => cx.llvm.i64_type(),
+        PrimTy::I64 | PrimTy::U64 => cx.llvm.i64_type(),
+        PrimTy::Usize => cx
+            .llvm
+            .custom_width_int_type(super::ty::pointer_width_bits(cx))
+            .expect("the target's pointer width is a supported integer width"),
         other => unreachable!("ConstKind::Int has a non-integer primitive {other:?}"),
     };
     (int_ty, signedness)

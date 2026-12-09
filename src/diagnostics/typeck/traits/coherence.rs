@@ -20,7 +20,7 @@ pub fn report_conflicting_extends(
     let trait_ref = second
         .trait_
         .as_ref()
-        .expect("only two extend blocks are ever compared for a duplicate implementation");
+        .expect("only two impl blocks are ever compared for a duplicate implementation");
 
     cx.emit(
         Diagnostic::error(

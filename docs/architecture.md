@@ -1,5 +1,5 @@
 # Compiler Architecture
-Broadly, the compiler's architecture can be described as such, which is similar to `rustc`: 
+Broadly, the compiler's architecture can be described as such, which is similar to `rustc`:
 
 ```mermaid
 flowchart LR
@@ -26,7 +26,7 @@ flowchart LR
         Q --> R[LLVM IR]
         R --> S[Machine Code]
     end
-    
+
     EH[Error Handling] -.-> B
     EH -.-> D
     EH -.-> F
@@ -119,7 +119,7 @@ pub struct SrcFile {
 }
 ```
 
-Meanwhile, `SrcMap` keeps track of all `SrcFile`s in the project and allows us to query some information about the contents of each file. See the code implementation for what queries we can make. Files are added to the map through `Session::collect` (which walks the project's `src/` directory for `.phi` files) and `Session::collect_core`/`Session::collect_std` (which register the compiled-in `core` and `std` files). 
+Meanwhile, `SrcMap` keeps track of all `SrcFile`s in the project and allows us to query some information about the contents of each file. See the code implementation for what queries we can make. Files are added to the map through `Session::collect` (which walks the project's `src/` directory for `.phi` files) and `Session::collect_core`/`Session::collect_std` (which register the compiled-in `core` and `std` files).
 
 ## Lexer
 The first stage in the pipeline is lexing, which converts the raw text of a `SrcFile` into `Token`s. The `Lexer` works on UTF-8 source code, which is decoded into chars. The structure of the `lexer` module is the following:
@@ -185,7 +185,7 @@ src/
     ├── block_parser.rs      # Exposes the block parser on its own
     ├── delimiters.rs        # Delimiter pairing, reported in preference to the grammar's errors
     ├── expr_parser.rs       # Expressions and blocks (defined together; they recurse into each other)
-    ├── item_parser.rs       # `fun`/`struct`/`enum`/`trait`/`extend`/`module`/`import`
+    ├── item_parser.rs       # `fun`/`struct`/`enum`/`trait`/`impl`/`module`/`import`
     ├── pattern_parser.rs    # Patterns
     └── type_parser.rs       # Types
 ```
@@ -322,7 +322,7 @@ pub enum Local {
     Variable(NodeId),
 }
 ```
-As you can see above, a `Path` can refer to a type, which can be a primitive type, a generic like `T` or a definition, such as a struct, enum, or trait. It can also refer to functions and locals, which can be parameters, local variables, and so on. The separation of all of these inside `Res` allows future passes to assert that a Path which can only reference one specific category of language constructs does not erroneously reference another category. For example, we can assert that the `Res` for a function's return type indeed references a type, rather than somehow referring to a module or other function. 
+As you can see above, a `Path` can refer to a type, which can be a primitive type, a generic like `T` or a definition, such as a struct, enum, or trait. It can also refer to functions and locals, which can be parameters, local variables, and so on. The separation of all of these inside `Res` allows future passes to assert that a Path which can only reference one specific category of language constructs does not erroneously reference another category. For example, we can assert that the `Res` for a function's return type indeed references a type, rather than somehow referring to a module or other function.
 
 The `SymbolTable` holds all names which are currently in scope and allows for the lookup and insertion of names. To facilitate more ergonomic naming, it holds multiple parallel scopes of names depending upon the type of language construct. For example, different scopes exist for local variables, functions, and types, allowing the programming to use the same name for a local variable and a function.
 
@@ -372,10 +372,10 @@ pub fn pop_generics(&mut self)
 pub fn lookup_generic(&self, name: Symbol) -> Option<Type>
 
 //-------------------------------------------------------------------------
-pub fn push_self(&mut self, ty: TyDef) 
+pub fn push_self(&mut self, ty: TyDef)
 
 /// This is used for cases where due to a program error, a Self does not exist.
-/// For example, an `extend`  block whose `adt_path` didn't find anything.
+/// For example, an `impl`  block whose `adt_path` didn't find anything.
 pub fn push_self_unresolved(&mut self)
 
 pub fn pop_self(&mut self)
@@ -387,14 +387,14 @@ pub fn current_self(&self) -> Option<TyDef>
 pub fn current_self_entry(&self) -> Option<Option<TyDef>>
 ```
 
-The actual name resolution phase runs in several phases: 
+The actual name resolution phase runs in several phases:
 1. A collection phase adds all items such as functions, modules, and types into `ModuleScope`s
 2. An import phase resolves all imports, reporting errors for conflicting glob imports, importing private items, etc.
 3. The prelude, which contains `LangItem`s (a collection of traits and types which are fundamental to Phi) is collected
 4. A resolution phase resolves references found in bodies (such as the bodies of functions).
 
 ## Lowering #1 (AST -> HIR)
-Before you read this section, it could possibly be more useful to read the section detailing the HIR below, primarily to gain an understanding of the HIR first. 
+Before you read this section, it could possibly be more useful to read the section detailing the HIR below, primarily to gain an understanding of the HIR first.
 
 Broadly, the first lowering pass works in 2 distinct passes:
 1. Every `definition` first get assigned its `DefId`. Note that `DefId`s for `definitions` are assigned in an order such that a child gets assigned  its `DefId` after its parent. This is important since the HIR constructs a parent graph.
@@ -425,7 +425,7 @@ pub(super) struct LoweringCtx<'res> {
 ```
 The `LoweringCtx` is also responsible for consuming this state to produce the final HIR through `LoweringCtx::finish`.
 
-To actually accomplish the 2 pass lowering process, `LoweringCtx` exposes several methods: `prealloc_item` and `lower_*` methods. `prealloc_item` is responsible for the first pass, which assigns `DefId` to all `definitions` other than modules. It should be noted that since `ItemKind` does not include modules, the logic for modules is handled separately in the same approximate location in the source code. The `lower_*` methods contain the lowering code for each construct. For example, `lower_module` contains the logic for lowering modules and `lower_pat` contains the logic for lowering patterns. 
+To actually accomplish the 2 pass lowering process, `LoweringCtx` exposes several methods: `prealloc_item` and `lower_*` methods. `prealloc_item` is responsible for the first pass, which assigns `DefId` to all `definitions` other than modules. It should be noted that since `ItemKind` does not include modules, the logic for modules is handled separately in the same approximate location in the source code. The `lower_*` methods contain the lowering code for each construct. For example, `lower_module` contains the logic for lowering modules and `lower_pat` contains the logic for lowering patterns.
 
 Because of the structure of arenas in HIR, we also have a few other classes to help us. `ArenaBuilder` is a lower-abstraction interface for building arenas. It has 3 important public-facing methods:
 1. ```pub fn reserve(&mut self) -> HirId``` reserves the next `LocalId` in this arena. This must be called before lowering a node's children.
@@ -449,8 +449,8 @@ pub(super) fn synth_expr(
 
 Here, `build` is a function which essentially allows us to construct an `hir::ExprKind` from some kind of information. `synth_expr` also ensures that `reserve` is called before `fill`, helping us write bug-free code.
 
-### Desugaring 
-See the section on HIR to see what is desugared. 
+### Desugaring
+See the section on HIR to see what is desugared.
 
 ## High Intermediate Representation (HIR)
 The High Intermediate Representation (HIR) is an Intermediate Representation used for type inference. It is built using the AST from the `Parser` and results from `NameResolution`. The HIR has a few differences from the AST:
@@ -470,7 +470,7 @@ pub struct Hir {
 }
 ```
 
-To fully identify `locals` and allow for incremental compilation, nodes in the HIR are tracked with a two-level ID called `HirId`. A `HirId` holds both a `DefId` (to keep track of the arena where the node is located) and a `LocalId` (to keep track of the exact slot in the arena). 
+To fully identify `locals` and allow for incremental compilation, nodes in the HIR are tracked with a two-level ID called `HirId`. A `HirId` holds both a `DefId` (to keep track of the arena where the node is located) and a `LocalId` (to keep track of the exact slot in the arena).
 
 ```rust
 pub struct HirId {
@@ -501,7 +501,7 @@ flowchart LR
     A2s1["slot 1: Node::Field x"] --> A2
 ```
 
-Every arena's slot 0 holds the definition that owns it (so a `DefId`'s own `HirId` is always `{ owner: that DefId, local_id: 0 }`), and every later slot holds one of its locals, such as parameters, statements, expressions, patterns. 
+Every arena's slot 0 holds the definition that owns it (so a `DefId`'s own `HirId` is always `{ owner: that DefId, local_id: 0 }`), and every later slot holds one of its locals, such as parameters, statements, expressions, patterns.
 
 ### Desugaring
 Desugaring allows Type Inference to consider fewer expression kinds than the AST. We desugar `while`, `for`, and `while let` to one `ExprKind::Loop`, and `if let`  to
@@ -583,9 +583,9 @@ pub enum TyKind {
 Note that for type inference, we also have a variant for inference variables, which are placeholders for the types of expressions which do not yet know the type of. Inference variables are also further classified by their constraints. `TyVar::Any` represents a inference variable which can be any type. That is, we don't know anything about what type it could be and thus we could unify with (say it is) any type. `TyVar::Int` represents an inference variable which we know has to be an integer. This is mainly used for integer literals, which can be coerced into an integer of any width, but not any other type. Note that integers are defaulted to `i32` if there is no restriction on their width. `TyVar::Float` is the equivalent for floats. In Phi, floats are defaulted to `f64`.
 
 ### Unification
-Unification works through a Disjoint Set Union (DSU, also please see related literature on that data structure). Essentially, we treat unique types as nodes (which is why we use the type representation above). Types which are "equivalent" are connected with an edge bidirectionally such that all types equivalent to each form connected components. Thus, we can easily and quickly query and add connectivity (whether something is the same type) using a DSU. 
+Unification works through a Disjoint Set Union (DSU, also please see related literature on that data structure). Essentially, we treat unique types as nodes (which is why we use the type representation above). Types which are "equivalent" are connected with an edge bidirectionally such that all types equivalent to each form connected components. Thus, we can easily and quickly query and add connectivity (whether something is the same type) using a DSU.
 
-`Unifier`, the DSU implementation, exposes two public-facing methods, `root` and `unify`. These are the equivalent of the similar named functions in a standard DSU implement for graph connectivity. 
+`Unifier`, the DSU implementation, exposes two public-facing methods, `root` and `unify`. These are the equivalent of the similar named functions in a standard DSU implement for graph connectivity.
 
 ```rust
 pub fn root(&mut self, ty: Ty) -> Ty {
@@ -602,7 +602,7 @@ pub enum UnifyError {
     Mismatch { expected: Ty, found: Ty },  // mismatch between two incompatible types (like String and i32)
     ExpectedInteger { var: Ty, found: Ty }, // mismatch between an inference variable known to be an integer and some type that is not an integer or a var known to be an integer
     ExpectedFloat { var: Ty, found: Ty }, // same as above but for inference variables known to be a float
-    Infinite { var: Ty, ty: Ty }, // unification which would cause an infinite type (just search this up for an explanation :-) ) 
+    Infinite { var: Ty, ty: Ty }, // unification which would cause an infinite type (just search this up for an explanation :-) )
 }
 ```
 
@@ -630,7 +630,7 @@ pub fn mk_tuple(&mut self, elems: Vec<Ty>) -> Ty;
 Note that there are several more and that the ones selected above do not reflect all the methods which exist.
 
 ### Type Resolutions
-Since field accesses and method calls cannot be resolved until after the type of the receiver is known, `TypeResolution` not only keeps track of the type of each node in the HIR, it also keeps track of the resolutions of method calls and field accesses. 
+Since field accesses and method calls cannot be resolved until after the type of the receiver is known, `TypeResolution` not only keeps track of the type of each node in the HIR, it also keeps track of the resolutions of method calls and field accesses.
 
 ```rust
 pub struct ResolvedCall {
@@ -661,10 +661,10 @@ When we see a call to a method defined by a trait, a bound on a generic (`T: Def
 
 ```mermaid
 flowchart LR
-    Index["index<br>collects every extend block into an<br>ExtendIndex"] --> Overlap
-    Overlap["overlap<br>can two extend headers both<br>apply to one type? (no diagnostics)"] --> Coherence
+    Index["index<br>collects every impl block into an<br>ExtendIndex"] --> Overlap
+    Overlap["overlap<br>can two impl headers both<br>apply to one type? (no diagnostics)"] --> Coherence
     Coherence["coherence<br>whole-program conflict check,<br>which uses overlap"] --> Members
-    Members["members<br>checks each extend against its trait:<br>right methods, right signatures"]
+    Members["members<br>checks each impl against its trait:<br>right methods, right signatures"]
 
     Coherence -.->|"the program is well-typed, we can now use the index to sollve"| Solve
     Solve["solve<br>the query itself"] --> Bounds
@@ -673,10 +673,10 @@ flowchart LR
 ```
 
 ### Index
-The first stage of trait solving involves building an index of every extend block in the program. For each type (which are only structs and enums for now), we accumulate all extend blocks for that type. It should be noted that we accumulate extend blocks whether they are inherent (`extend T`) or whether they extend a type with a trait (`extend T with U`). This index allows us to query later on whether a type implements a trait or check whether the program is well-typed (no extend blocks conflict with each other).
+The first stage of trait solving involves building an index of every impl block in the program. For each type (which are only structs and enums for now), we accumulate all impl blocks for that type. It should be noted that we accumulate impl blocks whether they are inherent (`impl T`) or whether they impl a type with a trait (`impl T with U`). This index allows us to query later on whether a type implements a trait or check whether the program is well-typed (no impl blocks conflict with each other).
 
 ## Coherence
-After we build the index, we must check whether the program is well-typed or coherent before we use the index to answer any questions. There are several checks we must perform to assure that the program is coherent. The first check is whether there are any overlaps or conflicts between two extend headers. Suppose we have a type `Foo<T>` and a trait `Bar`. The program consisting of `extend<T> Foo<T> with Bar` and `extend Foo<i32> with Bar` is not coherent, as we don't know whether to use the method implementation inside the first extend block or the second extend block. Basically, it is ambiguous on what implementation to use. However, the program consisting of `extend Foo<bool> with Bar` and `extend Foo<i32> with Bar` is unambiguous and well-typed, as `bool` and `i32` are distinct from each other. This logic is found inside `trait::overlap`, where we compare two extend headers and check whether they overlap or not. Because generics can be any type, this actually works similarly to type unification! We can treat a generic inside a header as an inference variable and perform unification to check whether two headers overlap, similarly to checking whether two types can unify! Note that we also need to make sure that there are no methods with duplicated names. The next check is whether the definitions of methods inside extend blocks match up with those in the trait definitions. We must check that the signatures match and whether the right methods are implemented. 
+After we build the index, we must check whether the program is well-typed or coherent before we use the index to answer any questions. There are several checks we must perform to assure that the program is coherent. The first check is whether there are any overlaps or conflicts between two impl headers. Suppose we have a type `Foo<T>` and a trait `Bar`. The program consisting of `impl<T> Foo<T> with Bar` and `impl Foo<i32> with Bar` is not coherent, as we don't know whether to use the method implementation inside the first impl block or the second impl block. Basically, it is ambiguous on what implementation to use. However, the program consisting of `impl Foo<bool> with Bar` and `impl Foo<i32> with Bar` is unambiguous and well-typed, as `bool` and `i32` are distinct from each other. This logic is found inside `trait::overlap`, where we compare two impl headers and check whether they overlap or not. Because generics can be any type, this actually works similarly to type unification! We can treat a generic inside a header as an inference variable and perform unification to check whether two headers overlap, similarly to checking whether two types can unify! Note that we also need to make sure that there are no methods with duplicated names. The next check is whether the definitions of methods inside impl blocks match up with those in the trait definitions. We must check that the signatures match and whether the right methods are implemented.
 
 ## Solving
 We represent the central question of trait solving with the `Query` struct:
@@ -730,16 +730,16 @@ pub struct BoundsEnv {
     pub bounds: Vec<Query>,
 }
 ```
-In `implements`, we have several checks. 
+In `implements`, we have several checks.
 1. We try to resolve every inference variable in query. If we cannot fully resolve every inference variable, then we report that the query is ambiguous.
 2. If there are any `TyKind::Error` in the types of the query, we propagate `Solution::Error`.
 3. Next, we check for solutions for the case of where `query.type_` is a generic by checking the environment for any declarations which state that `query.type_` implements `query.trait_`.
 4. If the query's type is `dyn T<args...>`, then we simply check whether the trait in the query is the trait in the query's type and whether the generic type arguments match up
 5. Currently, we cannot use traits with anything other than structs or enums so we check whether the query's type is one of those
-6. Now, we can search through the index to find an extend block which "proves" that this query is valid.
+6. Now, we can search through the index to find an impl block which "proves" that this query is valid.
 7. Lastly, we must check whether the assumptions we proved the query on hold. We thus iterate through our bounds and then use implement on them.
 
-However, due to the fact that solutions can not be determined immediately, implements is difficult to work with. Thus, an `Obligation` represents a query which must hold along with `SrcSpan`s which are provided for the purposes of diagnostics. 
+However, due to the fact that solutions can not be determined immediately, implements is difficult to work with. Thus, an `Obligation` represents a query which must hold along with `SrcSpan`s which are provided for the purposes of diagnostics.
 ```rust
 pub struct Obligation {
     /// The bound to prove, for example `Bare: Show`.
@@ -851,7 +851,7 @@ pub struct Body {
 As the comment notes, the first slot in `local_decls` is always the return place. Slots from 1 to and including `param_count` are the parameters of the function, include `self`. After that, every slot represents a `let` or a compiler-introduced temporary.
 
 ## IDs
-In the MIR, there are 3 different types of IDs used for identification. 
+In the MIR, there are 3 different types of IDs used for identification.
 
 For locals, there is `Local`, which tracks the location of a `LocalDecl` inside a `Body`:
 ```rust
@@ -882,7 +882,7 @@ It should be noted that unlike `DefId` in the HIR, all of these ids are local to
 
 ## Place
 
-To represent a `LocalDecl`'s location in memory, the MIR has `Place`. Since memory locations can be further divided into subparts (such as fields of a struct), `Place` also consists of projections applied onto the local which helps the compiler discriminate memory subparts. See below for the types of projections. 
+To represent a `LocalDecl`'s location in memory, the MIR has `Place`. Since memory locations can be further divided into subparts (such as fields of a struct), `Place` also consists of projections applied onto the local which helps the compiler discriminate memory subparts. See below for the types of projections.
 ```rust
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Place {
@@ -909,7 +909,7 @@ pub enum Projection {
 ```
 
 ## RValues
-Informally, a rvalue roughly corresponds to an expression in the AST or HIR. More specifically however, it is everything which can be on the RHS of an assignment. 
+Informally, a rvalue roughly corresponds to an expression in the AST or HIR. More specifically however, it is everything which can be on the RHS of an assignment.
 
 ```rust
 pub enum Rvalue {
