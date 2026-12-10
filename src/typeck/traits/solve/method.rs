@@ -18,7 +18,7 @@ use crate::hir::{AccessArgs, DefId, ExprId, ExprKind, HirId, Node, OwnerNode, Pa
 use crate::langitems::LangItem;
 use crate::nameres::PrimTy;
 use crate::typeck::Typeck;
-use crate::typeck::check::expr::{DerefTarget, PayloadExprs};
+use crate::typeck::check::expr::{DerefTarget, WrittenPayload};
 use crate::typeck::ty::ctx::TyCtx;
 use crate::typeck::ty::visitor::{self, TypeVisitor};
 use crate::typeck::ty::{InferVar, Ty, TyKind};
@@ -142,7 +142,7 @@ impl<'hir> Typeck<'hir> {
             return self.check_variant_of(
                 self_ty,
                 member,
-                PayloadExprs::from_access_args(args),
+                WrittenPayload::from_access_args(args),
                 span,
             );
         }

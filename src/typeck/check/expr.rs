@@ -48,28 +48,27 @@ pub(crate) enum DerefTarget {
     Place,
 }
 
-// TODO: I swear we had this
 #[derive(Clone)]
-pub(crate) enum PayloadExprs<'hir> {
+pub(crate) enum WrittenPayload<'hir> {
     Unit,
-    Args(Vec<ExprId>),
+    Positional(Vec<ExprId>),
     Record(&'hir [PayloadField]),
 }
 
-impl<'hir> PayloadExprs<'hir> {
+impl<'hir> WrittenPayload<'hir> {
     fn from_payload(payload: &'hir Payload) -> Self {
         match payload {
-            Payload::None => PayloadExprs::Unit,
-            Payload::Single(value) => PayloadExprs::Args(vec![(*value).into()]),
-            Payload::Record(fields) => PayloadExprs::Record(fields),
+            Payload::None => WrittenPayload::Unit,
+            Payload::Single(value) => WrittenPayload::Positional(vec![(*value).into()]),
+            Payload::Record(fields) => WrittenPayload::Record(fields),
         }
     }
 
     pub(crate) fn from_access_args(args: &'hir AccessArgs) -> Self {
         match args {
-            AccessArgs::None => PayloadExprs::Unit,
-            AccessArgs::Call(args) => PayloadExprs::Args(args.clone()),
-            AccessArgs::Record(fields) => PayloadExprs::Record(fields),
+            AccessArgs::None => WrittenPayload::Unit,
+            AccessArgs::Call(args) => WrittenPayload::Positional(args.clone()),
+            AccessArgs::Record(fields) => WrittenPayload::Record(fields),
         }
     }
 }
@@ -520,16 +519,16 @@ impl<'hir> Typeck<'hir> {
         span: SrcSpan,
     ) -> Ty {
         let expected = expected.map(|ty| self.unifier.find_deep(&mut self.tcx, ty));
-        let written = PayloadExprs::from_payload(payload);
+        let written = WrittenPayload::from_payload(payload);
         let self_ty = match expected {
             Some(ty) if matches!(self.tcx.kind(ty), TyKind::Error) => {
-                self.check_payload_exprs_only(&written);
+                self.check_written_payload_only(&written);
                 return self.tcx.error();
             }
             Some(ty) if !matches!(self.tcx.kind(ty), TyKind::Var(_)) => ty,
             _ => {
                 report_variant_enum_unknown(self.session, variant, span);
-                self.check_payload_exprs_only(&written);
+                self.check_written_payload_only(&written);
                 return self.tcx.error();
             }
         };
@@ -541,26 +540,26 @@ impl<'hir> Typeck<'hir> {
         &mut self,
         self_ty: Ty,
         variant: Ident,
-        written: PayloadExprs<'hir>,
+        written: WrittenPayload<'hir>,
         span: SrcSpan,
     ) -> Ty {
         if matches!(self.tcx.kind(self_ty), TyKind::Error) {
-            self.check_payload_exprs_only(&written);
+            self.check_written_payload_only(&written);
             return self.tcx.error();
         }
 
         let Some(found) = self.resolve_variant(self_ty, variant.text) else {
             report_no_variant(self.display_cx(), variant, self_ty);
-            self.check_payload_exprs_only(&written);
+            self.check_written_payload_only(&written);
             return self.tcx.error();
         };
 
         match (&found.payload, &written) {
-            (VariantTys::Unit, PayloadExprs::Unit) => {}
-            (VariantTys::Single(want), PayloadExprs::Args(args)) if args.len() == 1 => {
+            (VariantTys::Unit, WrittenPayload::Unit) => {}
+            (VariantTys::Single(want), WrittenPayload::Positional(args)) if args.len() == 1 => {
                 self.check_single_payload(*want, args[0]);
             }
-            (VariantTys::Record(want), PayloadExprs::Record(fields)) => {
+            (VariantTys::Record(want), WrittenPayload::Record(fields)) => {
                 let want = want.clone();
                 self.check_variant_record(&want, fields, found.id);
             }
@@ -574,7 +573,7 @@ impl<'hir> Typeck<'hir> {
                     declared,
                     found.id,
                 );
-                self.check_payload_exprs_only(&written);
+                self.check_written_payload_only(&written);
             }
         }
 
@@ -651,15 +650,15 @@ impl<'hir> Typeck<'hir> {
         }
     }
 
-    fn check_payload_exprs_only(&mut self, written: &PayloadExprs<'hir>) {
+    fn check_written_payload_only(&mut self, written: &WrittenPayload<'hir>) {
         match written {
-            PayloadExprs::Unit => {}
-            PayloadExprs::Args(args) => {
+            WrittenPayload::Unit => {}
+            WrittenPayload::Positional(args) => {
                 for &arg in args {
                     self.ty_of(arg);
                 }
             }
-            PayloadExprs::Record(fields) => {
+            WrittenPayload::Record(fields) => {
                 for field in *fields {
                     self.ty_of(field.value);
                 }

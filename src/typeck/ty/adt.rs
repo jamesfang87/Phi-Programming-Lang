@@ -67,22 +67,21 @@ pub(crate) fn recursive_adts(
     adts: &HashMap<DefId, AdtDef>,
 ) -> Vec<DefId> {
     // Infinitely sized adts are cycles, we detect with a graph
-    let graph = value_edge_graph(tcx, adts);
-    let cyclic = cyclic_adts(&graph);
-    adts_reaching(&graph, &cyclic)
+    let graph = adt_value_dependency_graph(tcx, adts);
+    let cyclic = adts_on_value_cycles(&graph);
+    adts_reaching_any(&graph, &cyclic)
 }
 
-// TODO: this is a bad name
-fn value_edge_graph(
+fn adt_value_dependency_graph(
     tcx: &crate::typeck::ty::ctx::TyCtx,
     adts: &HashMap<DefId, AdtDef>,
 ) -> HashMap<DefId, Vec<DefId>> {
     adts.iter()
-        .map(|(&def, adt)| (def, value_edges(tcx, adt)))
+        .map(|(&def, adt)| (def, directly_contained_adts(tcx, adt)))
         .collect()
 }
 
-fn value_edges(tcx: &crate::typeck::ty::ctx::TyCtx, adt: &AdtDef) -> Vec<DefId> {
+fn directly_contained_adts(tcx: &crate::typeck::ty::ctx::TyCtx, adt: &AdtDef) -> Vec<DefId> {
     let mut edges = Vec::new();
     match adt {
         AdtDef::Struct { fields, .. } => {
@@ -101,7 +100,7 @@ fn value_edges(tcx: &crate::typeck::ty::ctx::TyCtx, adt: &AdtDef) -> Vec<DefId> 
     edges
 }
 
-fn cyclic_adts(graph: &HashMap<DefId, Vec<DefId>>) -> Vec<DefId> {
+fn adts_on_value_cycles(graph: &HashMap<DefId, Vec<DefId>>) -> Vec<DefId> {
     graph
         .keys()
         .copied()
@@ -111,21 +110,24 @@ fn cyclic_adts(graph: &HashMap<DefId, Vec<DefId>>) -> Vec<DefId> {
                 .into_iter()
                 .flatten()
                 .copied()
-                .any(|succ| reaches(graph, succ, node))
+                .any(|succ| graph_reaches(graph, succ, node))
         })
         .collect()
 }
 
-// TODO: rename to like affected adts or something
-fn adts_reaching(graph: &HashMap<DefId, Vec<DefId>>, targets: &[DefId]) -> Vec<DefId> {
+fn adts_reaching_any(graph: &HashMap<DefId, Vec<DefId>>, targets: &[DefId]) -> Vec<DefId> {
     graph
         .keys()
         .copied()
-        .filter(|&node| targets.iter().any(|&target| reaches(graph, node, target)))
+        .filter(|&node| {
+            targets
+                .iter()
+                .any(|&target| graph_reaches(graph, node, target))
+        })
         .collect()
 }
 
-fn reaches(graph: &HashMap<DefId, Vec<DefId>>, from: DefId, target: DefId) -> bool {
+fn graph_reaches(graph: &HashMap<DefId, Vec<DefId>>, from: DefId, target: DefId) -> bool {
     let mut stack = vec![from];
     let mut seen = HashSet::new();
     while let Some(node) = stack.pop() {

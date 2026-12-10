@@ -22,48 +22,61 @@ pub(crate) fn collect_vtables(
 ) -> HashMap<VtableKey, VtableInfo> {
     let mut out = HashMap::new();
     for extend_def in hir.def_ids() {
-        // TODO: This is exactly the kind of logic which should be extracted into a separate function
-        let OwnerNode::Extend(extend) = hir.def(extend_def) else {
-            continue;
-        };
-        let Some(trait_path) = extend.trait_path.as_ref() else {
-            continue;
-        };
-        let Res::Type(Type::Def(TyDef::Trait(trait_def))) = trait_path.res else {
-            continue;
-        };
-        let Some(self_ty) = types.ty_of_def(extend_def) else {
-            continue;
-        };
-
-        let trait_node = hir.trait_(trait_def);
-
-        // TODO: This can also be refactored out; we are basically going thru the methods in the trait
-        // and finding the corresponding method in the impl header that implements the method
-        // in the trait
-        // good name could be find_trait_fun_impls, but this is a mid name
-        let method_impls = trait_node
-            .functions
-            .iter()
-            .map(|&trait_method| {
-                let method_name = hir.function(trait_method).name.text;
-                extend
-                    .methods
-                    .iter()
-                    .copied()
-                    .find(|&method| hir.function(method).name.text == method_name)
-            })
-            .collect();
-
-        let trait_args = trait_type_arguments(hir, tcx, types, extend, self_ty, trait_def);
-        out.entry((self_ty, trait_def, trait_args.clone()))
-            .or_insert(VtableInfo {
-                methods: method_impls,
-                block: extend_def,
-                extend_generics: extend.extend_generics.clone(),
-            });
+        if let Some((key, info)) = vtable_entry(hir, tcx, types, extend_def) {
+            out.entry(key).or_insert(info);
+        }
     }
     out
+}
+
+fn vtable_entry(
+    hir: &Hir,
+    tcx: &mut TyCtx,
+    types: &TypeResolutions,
+    extend_def: DefId,
+) -> Option<(VtableKey, VtableInfo)> {
+    let OwnerNode::Extend(extend) = hir.def(extend_def) else {
+        return None;
+    };
+    let trait_def = implemented_trait_def(extend)?;
+    let self_ty = types.ty_of_def(extend_def)?;
+    let methods = trait_method_impls(hir, trait_def, extend);
+    let trait_args = trait_type_arguments(hir, tcx, types, extend, self_ty, trait_def);
+    Some((
+        (self_ty, trait_def, trait_args),
+        VtableInfo {
+            methods,
+            block: extend_def,
+            extend_generics: extend.extend_generics.clone(),
+        },
+    ))
+}
+
+fn implemented_trait_def(extend: &crate::hir::Extend) -> Option<DefId> {
+    let trait_path = extend.trait_path.as_ref()?;
+    match trait_path.res {
+        Res::Type(Type::Def(TyDef::Trait(trait_def))) => Some(trait_def),
+        _ => None,
+    }
+}
+
+fn trait_method_impls(
+    hir: &Hir,
+    trait_def: DefId,
+    extend: &crate::hir::Extend,
+) -> Vec<Option<DefId>> {
+    hir.trait_(trait_def)
+        .functions
+        .iter()
+        .map(|&trait_method| {
+            let method_name = hir.function(trait_method).name.text;
+            extend
+                .methods
+                .iter()
+                .copied()
+                .find(|&method| hir.function(method).name.text == method_name)
+        })
+        .collect()
 }
 
 /// Returns the complete argument list an `impl` block gives its trait: the explicit arguments
