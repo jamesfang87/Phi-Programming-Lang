@@ -659,13 +659,13 @@ impl<'a> BodyLowerCtx<'a> {
     /// Returns the place `expr_id` names for a write, which overloaded indexing cannot provide.
     fn lower_write_place(&mut self, expr_id: impl Into<HirId>) -> Place {
         let expr_id = expr_id.into();
-        if let ExprKind::Index { base, index } = self.hir.expr(expr_id).kind.clone() {
-            if self.is_overloaded_index(expr_id) {
-                let span = self.hir.expr(expr_id).span;
-                let mut place = self.lower_index_place(expr_id, base, index, span);
-                place.projections.push(Projection::Deref);
-                return place;
-            }
+        if let ExprKind::Index { base, index } = self.hir.expr(expr_id).kind.clone()
+            && self.is_overloaded_index(expr_id)
+        {
+            let span = self.hir.expr(expr_id).span;
+            let mut place = self.lower_index_place(expr_id, base, index, span);
+            place.projections.push(Projection::Deref);
+            return place;
         }
         self.lower_place(expr_id)
     }

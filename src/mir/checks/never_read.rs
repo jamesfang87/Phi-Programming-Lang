@@ -77,10 +77,17 @@ fn collect_warnings(
     let entry_live = live_states
         .entry(BasicBlock::START_BLOCK)
         .expect("every block's entry is given above");
-    for index in 1..=body.param_count {
+    for (index, &is_tracked) in tracked
+        .iter()
+        .enumerate()
+        .take(body.param_count + 1)
+        .skip(1)
+    {
+        if !is_tracked {
+            continue;
+        }
         let local = Local::from_usize(index);
-        if tracked[index]
-            && !entry_live.contains(&local)
+        if !entry_live.contains(&local)
             && let Some(name) = resolve_reported_name(session, body, local)
         {
             warnings.push(NeverReadWarning {
