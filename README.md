@@ -120,7 +120,7 @@ println(b);     // fine
 A type that owns a resource, such as memory or a file handle, implements the `Drop` trait to define what happens when its last use has passed:
 
 ```phi
-extend TempFile with Drop {
+impl TempFile with Drop {
     fun drop(self) {
         fs::remove(self.path);
     }
@@ -370,7 +370,7 @@ struct Vector2D {
 }
 ```
 
-You can construct a struct with a struct literal. However, this cannot be done if a struct has at least 1 private field. In that case, you must write a function inside an `extend` block (see the next section) which returns an instance of that struct.
+You can construct a struct with a struct literal. However, this cannot be done if a struct has at least 1 private field. In that case, you must write a function inside an `impl` block (see the next section) which returns an instance of that struct.
 
 ```phi
 let force = Vector2D { x: 1.0, y: 1.0 };
@@ -383,12 +383,12 @@ force.x;                   // field access
 force.dot(other_force);    // method call
 ```
 
-### `extend`: adding methods
+### `impl`: adding methods
 
-Unlike in C++ or Java, a struct's methods are not declared in its body. Instead, we use `extend` blocks; the `extend` block extends structs with methods. For non-static methods, the first parameter is always `self`, which may be an immutable borrow (`&self`), a mutable borrow (`&mut self`), or an owned value (`self`). Static methods omit `self` entirely.
+Unlike in C++ or Java, a struct's methods are not declared in its body. Instead, we use `impl` blocks; the `impl` block extends structs with methods. For non-static methods, the first parameter is always `self`, which may be an immutable borrow (`&self`), a mutable borrow (`&mut self`), or an owned value (`self`). Static methods omit `self` entirely.
 
 ```phi
-extend Vector2D {
+impl Vector2D {
     public fun new(x: f64, y: f64) -> Vector2D {
         // Vector2D::new(x, y) must be used instead of a struct literal to initialize
         // a Vector2D outside of the struct if either x or y were private.
@@ -405,14 +405,14 @@ extend Vector2D {
 **Declaring conformance to a trait**, using `with`:
 
 ```phi
-extend Vector2D with Comparable {
+impl Vector2D with Comparable {
     fun less_than(&self, other: &Self) -> bool {
         return self.length() < other.length();
     }
 }
 ```
 
-It is a compiler error to define conflicting conformances. For example, `extend<T> Foo<T> with Bar` conflicts with `extend<i32> Foo<i32> with Bar` since it is ambiguous which definition to use for `i32`. However, `extend<String> Foo<String> with Bar` does not conflict with `extend<i32> Foo<i32> with Bar` since there are no conflicting conformances.
+It is a compiler error to define conflicting conformances. For example, `impl<T> Foo<T> with Bar` conflicts with `impl<i32> Foo<i32> with Bar` since it is ambiguous which definition to use for `i32`. However, `impl<String> Foo<String> with Bar` does not conflict with `impl<i32> Foo<i32> with Bar` since there are no conflicting conformances.
 
 ### Methods that return a projection
 
@@ -422,7 +422,7 @@ struct Pair {
     public second: String,
 }
 
-extend Pair {
+impl Pair {
     public fun longer(&self) -> &String {
         return if self.first.len() > self.second.len() { &self.first } else { &self.second };
     }
@@ -450,7 +450,7 @@ enum Shape {
     parallelogram: (f64, f64),
 }
 
-extend Shape {
+impl Shape {
     fun perimeter(&self) -> f64 {
         return match self {
             .rectangle(rect)       => 2.0 * (rect.l + rect.w),
@@ -535,10 +535,10 @@ trait Comparable {
 }
 ```
 
-A type conforms to a trait with `extend Type with Trait { }`:
+A type conforms to a trait with `impl Type with Trait { }`:
 
 ```phi
-extend Vector2D with Comparable {
+impl Vector2D with Comparable {
     fun less_than(&self, other: &Self) -> bool {
         return self.length() < other.length();
     }
@@ -573,7 +573,7 @@ trait Container {
     fun get(&self) -> Self::Item;
 }
 
-extend Vector2D with Container {
+impl Vector2D with Container {
     type Item = f64;
     fun get(&self) -> f64 { return self.length(); }
 }
@@ -612,7 +612,7 @@ trait Add<Rhs> {
     fun add(&self, other: &Rhs) -> Self::Output;
 }
 
-extend Vector2D with Add<Vector2D> {
+impl Vector2D with Add<Vector2D> {
     fun add(&self, other: &Self) -> Self {
         return Vector2D { x: self.x + other.x, y: self.y + other.y }
     }
