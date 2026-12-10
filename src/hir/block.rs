@@ -30,10 +30,13 @@ pub enum StmtKind {
         lends: Vec<WithLend>,
         block: BlockId,
     },
-    // TODO: `Break`/`Continue` carry no label and no value (mirrors `ast::StmtKind`), so
-    // lowering cannot target an outer loop or yield a value from a loop.
-    Break,
-    Continue,
+    Break {
+        label: Option<crate::ast::Ident>,
+        value: Option<ExprId>,
+    },
+    Continue {
+        label: Option<crate::ast::Ident>,
+    },
     Return(Option<ExprId>),
     Defer(ExprId),
     Expr(ExprId),

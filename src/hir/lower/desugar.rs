@@ -41,6 +41,7 @@ impl OwnerLowerer<'_, '_> {
     /// against `pat` and breaks when the pattern does not match.
     pub(super) fn lower_while_let(
         &mut self,
+        label: Option<Ident>,
         pat: &ast::Pat,
         scrutinee: &ast::Expr,
         body: &ast::Block,
@@ -60,7 +61,10 @@ impl OwnerLowerer<'_, '_> {
                     let break_arm = low.synth_arm(span, |low, _arm_id| {
                         let pat = low.synth_pat(span, |_, _| PatKind::Wildcard);
                         let block = low.synth_block(span, |low, _bb_id| {
-                            let brk = low.synth_stmt(span, |_, _| StmtKind::Break);
+                            let brk = low.synth_stmt(span, |_, _| StmtKind::Break {
+                                label: None,
+                                value: None,
+                            });
                             (vec![brk], None)
                         });
                         (pat, None, block)
@@ -76,6 +80,7 @@ impl OwnerLowerer<'_, '_> {
             });
             ExprKind::Loop {
                 source: LoopSource::While,
+                label,
                 block: loop_body,
             }
         })
@@ -83,7 +88,12 @@ impl OwnerLowerer<'_, '_> {
 
     /// `while cond { body }` desugars to a `Loop` whose first statement breaks when `cond` is
     /// false, followed by `body`.
-    pub(super) fn lower_while(&mut self, cond: &ast::Expr, body: &ast::Block) -> ExprId {
+    pub(super) fn lower_while(
+        &mut self,
+        label: Option<Ident>,
+        cond: &ast::Expr,
+        body: &ast::Block,
+    ) -> ExprId {
         let span = cond.span;
         self.synth_expr(span, |low, _loop_id| {
             let loop_body = low.synth_block(body.span, |low, _block_id| {
@@ -93,7 +103,10 @@ impl OwnerLowerer<'_, '_> {
                         operand: low.lower_expr(cond),
                     });
                     let break_block = low.synth_block(span, |low, _bb_id| {
-                        let brk = low.synth_stmt(span, |_, _| StmtKind::Break);
+                        let brk = low.synth_stmt(span, |_, _| StmtKind::Break {
+                            label: None,
+                            value: None,
+                        });
                         (vec![brk], None)
                     });
                     ExprKind::If {
@@ -115,6 +128,7 @@ impl OwnerLowerer<'_, '_> {
             });
             ExprKind::Loop {
                 source: LoopSource::While,
+                label,
                 block: loop_body,
             }
         })
@@ -125,6 +139,7 @@ impl OwnerLowerer<'_, '_> {
     /// `Some(pat)`, breaking on `None`. See `LoopSource::For`.
     pub(super) fn lower_for(
         &mut self,
+        label: Option<Ident>,
         pat: &ast::Pat,
         iter: &ast::Expr,
         body: &ast::Block,
@@ -227,7 +242,10 @@ impl OwnerLowerer<'_, '_> {
                                     payload: Payload::None,
                                 });
                                 let none_block = low.synth_block(span, |low, _bb_id| {
-                                    let brk = low.synth_stmt(span, |_, _| StmtKind::Break);
+                                    let brk = low.synth_stmt(span, |_, _| StmtKind::Break {
+                                        label: None,
+                                        value: None,
+                                    });
                                     (vec![brk], None)
                                 });
                                 (none_pat, None, none_block)
@@ -244,6 +262,7 @@ impl OwnerLowerer<'_, '_> {
                     });
                     ExprKind::Loop {
                         source: LoopSource::For,
+                        label,
                         block: loop_body,
                     }
                 });

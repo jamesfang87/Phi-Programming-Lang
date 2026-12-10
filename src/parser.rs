@@ -329,7 +329,7 @@ mod tests {
         let unit = parse_src("fun main() { while i < 5 { foo(); } }");
         let f = only_function(&unit);
         match &f.block.as_ref().unwrap().stmts[0].kind {
-            StmtKind::While { cond, block } => {
+            StmtKind::While { cond, block, .. } => {
                 assert!(matches!(
                     cond.kind,
                     ExprKind::Binary {

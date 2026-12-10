@@ -212,7 +212,7 @@ pub fn walk_block<'ast, V: Visitor<'ast>>(v: &mut V, block: &'ast Block) {
 
 pub fn walk_stmt<'ast, V: Visitor<'ast>>(v: &mut V, stmt: &'ast Stmt) {
     match &stmt.kind {
-        StmtKind::While { cond, block } => {
+        StmtKind::While { cond, block, .. } => {
             v.visit_expr(cond);
             v.visit_block(block);
         }
@@ -220,12 +220,15 @@ pub fn walk_stmt<'ast, V: Visitor<'ast>>(v: &mut V, stmt: &'ast Stmt) {
             pat,
             scrutinee,
             block,
+            ..
         } => {
             v.visit_expr(scrutinee);
             v.visit_pat(pat);
             v.visit_block(block);
         }
-        StmtKind::For { pat, iter, block } => {
+        StmtKind::For {
+            pat, iter, block, ..
+        } => {
             v.visit_expr(iter);
             v.visit_pat(pat);
             v.visit_block(block);
@@ -268,7 +271,12 @@ pub fn walk_stmt<'ast, V: Visitor<'ast>>(v: &mut V, stmt: &'ast Stmt) {
             v.visit_block(block);
         }
         StmtKind::Expr { expr, .. } => v.visit_expr(expr),
-        StmtKind::Break | StmtKind::Continue | StmtKind::Error => {}
+        StmtKind::Break { value, .. } => {
+            if let Some(value) = value {
+                v.visit_expr(value);
+            }
+        }
+        StmtKind::Continue { .. } | StmtKind::Error => {}
     }
 }
 
@@ -372,7 +380,10 @@ pub fn walk_expr<'ast, V: Visitor<'ast>>(v: &mut V, expr: &'ast Expr) {
                 v.visit_arm(arm);
             }
         }
-        ExprKind::Spawn(block) | ExprKind::Concurrent(block) | ExprKind::Block(block) => {
+        ExprKind::Loop { block, .. }
+        | ExprKind::Spawn(block)
+        | ExprKind::Concurrent(block)
+        | ExprKind::Block(block) => {
             v.visit_block(block);
         }
         ExprKind::Closure { params, ret, body } => {

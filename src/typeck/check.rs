@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
-use crate::ast::{Literal, UnaryOp};
+use crate::ast::{Ident, Literal, Symbol, UnaryOp};
+use crate::diagnostics::typeck::expr::report_break_value_not_allowed;
 use crate::diagnostics::typeck::pat::{
     report_irrefutable_let_with_else, report_let_else_does_not_diverge,
     report_refutable_let_without_else,
@@ -14,8 +15,8 @@ use crate::driver::source::SrcSpan;
 use crate::hir::BindingMode;
 use crate::hir::visit::{self, Visitor};
 use crate::hir::{
-    BlockId, DefId, Expr, ExprId, ExprKind, Hir, HirId, Node, OwnerNode, Pat, PatId, PatKind,
-    StmtKind, TyId, TyKind as HirTyKind, WithLend,
+    BlockId, DefId, Expr, ExprId, ExprKind, Hir, HirId, LoopSource, Node, OwnerNode, Pat, PatId,
+    PatKind, StmtKind, TyId, TyKind as HirTyKind, WithLend,
 };
 use crate::langitems::LangItem;
 use crate::nameres::PrimTy;
@@ -421,6 +422,12 @@ impl<'hir> Typeck<'hir> {
                 self.check_let_stmt(pat, ty, init, else_block, span);
             }
             StmtKind::With { lends, block } => self.check_with_stmt(lends, *block),
+            StmtKind::Break { label, value } => {
+                self.check_break_stmt(*label, *value, span);
+            }
+            StmtKind::Continue { label } => {
+                self.check_continue_stmt(*label);
+            }
             StmtKind::Return(expr) => self.check_return_stmt(id.owner, *expr, span),
             StmtKind::Defer(expr) | StmtKind::Expr(expr) => {
                 self.ty_of(*expr);
@@ -466,6 +473,55 @@ impl<'hir> Typeck<'hir> {
             self.check_binding(lend.pat, lend.ty, lend.init, lend.span);
         }
         self.check_block(block);
+    }
+
+    fn check_break_stmt(&mut self, label: Option<Ident>, value: Option<ExprId>, span: SrcSpan) {
+        let Some(index) = self.loop_index(label.map(|label| label.text)) else {
+            if let Some(value) = value {
+                self.ty_of(value);
+            }
+            return;
+        };
+
+        let (source, result) = {
+            let active = &mut self.loops[index];
+            active.saw_break = true;
+            (active.source, active.result)
+        };
+
+        let value_ty = match value {
+            Some(value) => self.ty_of(value),
+            None => self.tcx.unit(),
+        };
+
+        if source != LoopSource::Loop {
+            if value.is_some() {
+                report_break_value_not_allowed(self.session, span);
+            }
+            return;
+        }
+
+        if let Err(err) = self.unifier.unify(&self.tcx, result, value_ty) {
+            self.display_cx().emit_unify(
+                err,
+                span,
+                "this `break` value does not match the loop's result type",
+            );
+        }
+    }
+
+    fn check_continue_stmt(&mut self, label: Option<Ident>) {
+        let _ = self.loop_index(label.map(|label| label.text));
+    }
+
+    fn loop_index(&self, label: Option<Symbol>) -> Option<usize> {
+        match label {
+            Some(label) => self
+                .loops
+                .iter()
+                .rposition(|active| active.label == Some(label)),
+            None => self.loops.len().checked_sub(1),
+        }
     }
 
     fn check_return_stmt(&mut self, owner: DefId, expr: Option<ExprId>, span: SrcSpan) {
@@ -534,7 +590,7 @@ impl<'hir> Typeck<'hir> {
         for &stmt in &block.stmts {
             self.check_stmt(stmt);
             diverges |= match self.hir.stmt(stmt).kind {
-                StmtKind::Return(_) | StmtKind::Break | StmtKind::Continue => true,
+                StmtKind::Return(_) | StmtKind::Break { .. } | StmtKind::Continue { .. } => true,
                 StmtKind::Expr(expr) => self.ty_of(expr) == self.tcx.never(),
                 _ => false,
             };

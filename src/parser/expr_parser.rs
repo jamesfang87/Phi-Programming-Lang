@@ -573,7 +573,20 @@ impl<'a, 's> Grammar<'a, 's> {
     }
 
     fn block_bodied_expr_parser(&self) -> BoxedP<'a, Expr> {
+        let label = self
+            .label_parser()
+            .then_ignore(self.parser.kind(TokenKind::Colon))
+            .or_not();
+
         choice((
+            label
+                .then(self.parser.kind(TokenKind::LoopKw))
+                .then(self.block.clone())
+                .map(|((label, loop_tok), body)| {
+                    let span = loop_tok.span.merge(body.span);
+                    Expr::new(ExprKind::Loop { label, block: body }, span)
+                })
+                .boxed(),
             self.parser
                 .kind(TokenKind::SpawnKw)
                 .then(self.block.clone())
@@ -659,6 +672,13 @@ impl<'a, 's> Grammar<'a, 's> {
                     span,
                 )
             })
+            .boxed()
+    }
+
+    fn label_parser(&self) -> BoxedP<'a, Ident> {
+        self.parser
+            .kind(TokenKind::Label)
+            .map(|token| Ident::of_token(self.parser.session, token))
             .boxed()
     }
 
@@ -1189,18 +1209,27 @@ impl<'a, 's> Grammar<'a, 's> {
     }
 
     fn stmt_parser(&self) -> BoxedP<'a, Stmt> {
-        let while_let_stmt = self
-            .parser
-            .kind(TokenKind::WhileKw)
+        let loop_label = self
+            .label_parser()
+            .then_ignore(self.parser.kind(TokenKind::Colon))
+            .or_not();
+
+        let while_let_stmt = loop_label
+            .clone()
+            .then(self.parser.kind(TokenKind::WhileKw))
             .then_ignore(self.parser.kind(TokenKind::LetKw))
             .then(self.pattern.clone())
             .then_ignore(self.parser.kind(TokenKind::Equals))
             .then(self.expr_without_brace_forms.clone())
             .then(self.block.clone())
-            .map(|(((while_tok, pat), scrutinee), block)| {
-                let span = while_tok.span.merge(block.span);
+            .map(|((((label, while_tok), pat), scrutinee), block)| {
+                let span = match &label {
+                    Some(label) => label.span.merge(block.span),
+                    None => while_tok.span.merge(block.span),
+                };
                 Stmt::new(
                     StmtKind::WhileLet {
+                        label,
                         pat,
                         scrutinee,
                         block,
@@ -1210,50 +1239,66 @@ impl<'a, 's> Grammar<'a, 's> {
             })
             .boxed();
 
-        let while_stmt = self
-            .parser
-            .kind(TokenKind::WhileKw)
+        let while_stmt = loop_label
+            .clone()
+            .then(self.parser.kind(TokenKind::WhileKw))
             .then(self.expr_without_brace_forms.clone())
             .then(self.block.clone())
-            .map(|((while_tok, cond), block)| {
-                let span = while_tok.span.merge(block.span);
-                Stmt::new(StmtKind::While { cond, block }, span)
+            .map(|(((label, while_tok), cond), block)| {
+                let span = match &label {
+                    Some(label) => label.span.merge(block.span),
+                    None => while_tok.span.merge(block.span),
+                };
+                Stmt::new(StmtKind::While { label, cond, block }, span)
             })
             .boxed();
 
-        let for_stmt = self
-            .parser
-            .kind(TokenKind::ForKw)
+        let for_stmt = loop_label
+            .clone()
+            .then(self.parser.kind(TokenKind::ForKw))
             .then(self.pattern.clone())
             .then_ignore(self.parser.kind(TokenKind::InKw))
             .then(self.expr_without_brace_forms.clone())
             .then(self.block.clone())
-            .map(|(((for_tok, pat), iter), block)| {
-                let span = for_tok.span.merge(block.span);
-                Stmt::new(StmtKind::For { pat, iter, block }, span)
+            .map(|((((label, for_tok), pat), iter), block)| {
+                let span = match &label {
+                    Some(label) => label.span.merge(block.span),
+                    None => for_tok.span.merge(block.span),
+                };
+                Stmt::new(
+                    StmtKind::For {
+                        label,
+                        pat,
+                        iter,
+                        block,
+                    },
+                    span,
+                )
             })
             .boxed();
 
-        // TODO: `break`/`continue` parse only the bare `break;`/`continue;` forms -- no
-        // `'label` and no `break value`. Real nested loops need labeled break/continue (and
-        // ideally break-with-value); see `StmtKind::Break`/`Continue`.
         let break_stmt = self
             .parser
             .kind(TokenKind::BreakKw)
+            .then(self.label_parser().or_not())
+            .then(self.expr.clone().or_not())
             .then(self.parser.kind(TokenKind::Semicolon))
-            .map(|(break_tok, semi_tok)| {
+            .map(|(((break_tok, label), value), semi_tok)| {
                 let span = break_tok.span.merge(semi_tok.span);
-                Stmt::new(StmtKind::Break, span)
-            });
+                Stmt::new(StmtKind::Break { label, value }, span)
+            })
+            .boxed();
 
         let continue_stmt = self
             .parser
             .kind(TokenKind::ContinueKw)
+            .then(self.label_parser().or_not())
             .then(self.parser.kind(TokenKind::Semicolon))
-            .map(|(continue_tok, semi_tok)| {
+            .map(|((continue_tok, label), semi_tok)| {
                 let span = continue_tok.span.merge(semi_tok.span);
-                Stmt::new(StmtKind::Continue, span)
-            });
+                Stmt::new(StmtKind::Continue { label }, span)
+            })
+            .boxed();
 
         let return_stmt = self
             .parser

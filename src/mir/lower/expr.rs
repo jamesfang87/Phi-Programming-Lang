@@ -268,7 +268,9 @@ impl<'a> BodyLowerCtx<'a> {
                 else_block,
             } => self.lower_if_into(cond, then_block, else_block, dest, span),
             ExprKind::Match { scrutinee, arms } => self.lower_match_into(scrutinee, &arms, dest),
-            ExprKind::Loop { block, .. } => self.lower_loop_into(block, dest, span),
+            ExprKind::Loop { label, block, .. } => {
+                self.lower_loop_into(block, label.map(|label| label.text), dest, span)
+            }
             ExprKind::Block(block) => self.lower_block(block, Some(dest)),
             ExprKind::Closure(def_id) => self.lower_closure_literal_into(def_id, dest, span),
             ExprKind::Cast { expr, .. } => self.lower_cast_into(expr, ty, dest, span),

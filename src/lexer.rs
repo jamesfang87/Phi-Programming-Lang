@@ -182,7 +182,7 @@ impl<'a> Lexer<'a> {
             }
 
             '"' => Some(self.lex_string()),
-            '\'' => Some(self.lex_char()),
+            '\'' => Some(self.lex_label_or_char()),
             'r' if self.starts_raw_string() => Some(self.lex_raw_string()),
 
             c => {
@@ -423,6 +423,21 @@ impl<'a> Lexer<'a> {
 
         self.eat(); // the closing quote
         self.make_token(TokenKind::StrLiteral)
+    }
+
+    // The opening quote is already consumed by `scan`.
+    fn lex_label_or_char(&mut self) -> Token {
+        if is_ident_start(self.peek()) {
+            let identifier_start = self.cursor;
+            while is_ident_continue(self.peek()) {
+                self.eat();
+            }
+            if self.peek() != '\'' {
+                return self.make_token(TokenKind::Label);
+            }
+            self.cursor = identifier_start;
+        }
+        self.lex_char()
     }
 
     // The opening quote is already consumed by `scan`.
@@ -1084,23 +1099,40 @@ mod tests {
 
     #[test]
     fn reports_unterminated_char_literal_at_newline() {
-        let (_, diagnostics) = lex("'a\nlet");
+        let (_, diagnostics) = lex("'\\0\nlet");
         assert_eq!(diagnostics.len(), 1);
         assert!(diagnostics[0].message.contains("unterminated character"));
     }
 
     #[test]
     fn reports_unterminated_char_literal_at_semicolon() {
-        let (_, diagnostics) = lex("'a;");
+        let (_, diagnostics) = lex("'\\0;");
         assert_eq!(diagnostics.len(), 1);
         assert!(diagnostics[0].message.contains("unterminated character"));
     }
 
     #[test]
     fn reports_unterminated_char_literal_at_eof() {
-        let (_, diagnostics) = lex("'a");
+        let (_, diagnostics) = lex("'\\0");
         assert_eq!(diagnostics.len(), 1);
         assert!(diagnostics[0].message.contains("unterminated character"));
+    }
+
+    #[test]
+    fn labels_are_distinct_from_char_literals() {
+        assert_eq!(
+            kinds("'outer: loop { break 'outer; }"),
+            vec![
+                TokenKind::Label,
+                TokenKind::Colon,
+                TokenKind::LoopKw,
+                TokenKind::OpenBrace,
+                TokenKind::BreakKw,
+                TokenKind::Label,
+                TokenKind::Semicolon,
+                TokenKind::CloseBrace,
+            ]
+        );
     }
 
     #[test]

@@ -1133,11 +1133,18 @@ fn continue_target_only_returns_obligations_registered_since_the_loop_was_entere
 
     let break_block = ctx.new_block();
     let continue_block = ctx.new_block();
-    ctx.push_loop(break_block, continue_block);
+    let result_local = ctx.new_temp(unit_ty, span);
+    ctx.push_loop(
+        None,
+        break_block,
+        continue_block,
+        crate::mir::Place::from_local(result_local),
+    );
     ctx.push_block_scope();
     let inner_local = ctx.new_temp(unit_ty, span);
 
-    let (target, obligations) = ctx.continue_target().expect("a loop is on the stack");
+    let (target, scope_depth) = ctx.continue_target(None).expect("a loop is on the stack");
+    let obligations = ctx.obligations_since(scope_depth);
     assert_eq!(target, continue_block);
     assert_eq!(
         obligations.len(),

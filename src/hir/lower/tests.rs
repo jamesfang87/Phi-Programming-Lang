@@ -890,7 +890,7 @@ fn while_loop_desugars_to_loop_with_negated_guard() {
         panic!("expected an expr statement wrapping the loop")
     };
     let (source, loop_body_id) = match &hir.expr(loop_expr_id).kind {
-        ExprKind::Loop { source, block } => (source, *block),
+        ExprKind::Loop { source, block, .. } => (source, *block),
         other => panic!("expected a loop expr, got {other:?}"),
     };
     assert!(matches!(source, LoopSource::While));
@@ -916,7 +916,7 @@ fn while_loop_desugars_to_loop_with_negated_guard() {
             assert_eq!(then_block.stmts.len(), 1);
             assert!(matches!(
                 hir.stmt(then_block.stmts[0]).kind,
-                StmtKind::Break
+                StmtKind::Break { .. }
             ));
         }
         other => panic!("expected the guard to be an if expr, got {other:?}"),
@@ -1041,7 +1041,7 @@ fn while_let_desugars_to_a_loop_around_a_match() {
         panic!("expected an expr statement wrapping the loop")
     };
     let (source, loop_body_id) = match &hir.expr(loop_expr_id).kind {
-        ExprKind::Loop { source, block } => (source, *block),
+        ExprKind::Loop { source, block, .. } => (source, *block),
         other => panic!("expected a loop expr, got {other:?}"),
     };
     assert!(matches!(source, LoopSource::While));
@@ -1061,7 +1061,7 @@ fn while_let_desugars_to_a_loop_around_a_match() {
             let break_arm = hir.arm(arms[1]);
             assert!(matches!(hir.pat(break_arm.pat).kind, PatKind::Wildcard));
             let b = hir.block(break_arm.block);
-            assert!(matches!(hir.stmt(b.stmts[0]).kind, StmtKind::Break));
+            assert!(matches!(hir.stmt(b.stmts[0]).kind, StmtKind::Break { .. }));
         }
         other => panic!("expected a match expr, got {other:?}"),
     }
@@ -1124,7 +1124,7 @@ fn for_loop_desugars_to_iterator_protocol() {
         panic!("expected the third statement to be the loop")
     };
     let (source, loop_body_id) = match &hir.expr(loop_expr_id).kind {
-        ExprKind::Loop { source, block } => (source, *block),
+        ExprKind::Loop { source, block, .. } => (source, *block),
         other => panic!("expected a loop expr, got {other:?}"),
     };
     assert!(matches!(source, LoopSource::For));

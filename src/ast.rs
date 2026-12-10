@@ -462,24 +462,29 @@ impl Stmt {
 #[derive(Clone, Debug)]
 pub enum StmtKind {
     While {
+        label: Option<Ident>,
         cond: Expr,
         block: Block,
     },
     WhileLet {
+        label: Option<Ident>,
         pat: Pat,
         scrutinee: Expr,
         block: Block,
     },
     For {
+        label: Option<Ident>,
         pat: Pat,
         iter: Expr,
         block: Block,
     },
-    Break,
-    Continue,
-    // TODO: `Break`/`Continue` carry no label and no value, so nested loops cannot
-    // `break 'outer` and a loop cannot `break value`. Real programs need labeled
-    // break/continue (and ideally break-with-value) for nested-loop control flow.
+    Break {
+        label: Option<Ident>,
+        value: Option<Expr>,
+    },
+    Continue {
+        label: Option<Ident>,
+    },
     Return(Option<Expr>),
     /// `defer expr;`. The expression runs just before the enclosing scope exits.
     Defer(Expr),
@@ -596,6 +601,10 @@ pub enum ExprKind {
     Match {
         scrutinee: Box<Expr>,
         arms: Vec<Arm>,
+    },
+    Loop {
+        label: Option<Ident>,
+        block: Block,
     },
     /// `spawn { ... }`. Launches the block as a concurrent task and evaluates to a handle for it.
     Spawn(Block),

@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use crate::ast::Ident;
+use crate::ast::{Ident, Symbol};
 use crate::driver::cli::Mode;
 use crate::driver::source::SrcSpan;
 use crate::hir::{DefId, Hir, HirId};
@@ -22,8 +22,10 @@ pub(super) enum ExitObligation {
 }
 
 struct LoopCtx {
+    label: Option<Symbol>,
     break_target: BasicBlock,
     continue_target: BasicBlock,
+    result_place: Place,
     scope_depth: usize,
 }
 
@@ -165,10 +167,18 @@ impl<'a> BodyLowerCtx<'a> {
         block.terminator = Some(Terminator { kind, span });
     }
 
-    pub(crate) fn push_loop(&mut self, break_target: BasicBlock, continue_target: BasicBlock) {
+    pub(crate) fn push_loop(
+        &mut self,
+        label: Option<Symbol>,
+        break_target: BasicBlock,
+        continue_target: BasicBlock,
+        result_place: Place,
+    ) {
         self.loop_stack.push(LoopCtx {
+            label,
             break_target,
             continue_target,
+            result_place,
             scope_depth: self.block_scopes.len(),
         });
     }
@@ -179,20 +189,29 @@ impl<'a> BodyLowerCtx<'a> {
             .expect("mir::lower: pop_loop with no loop on the stack");
     }
 
-    pub(crate) fn break_target(&self) -> Option<(BasicBlock, Vec<ExitObligation>)> {
-        let loop_ctx = self.loop_stack.last()?;
+    pub(crate) fn break_target(&self, label: Option<Symbol>) -> Option<(BasicBlock, Place, usize)> {
+        let loop_ctx = self.loop_for(label)?;
         Some((
             loop_ctx.break_target,
-            self.obligations_since(loop_ctx.scope_depth),
+            loop_ctx.result_place.clone(),
+            loop_ctx.scope_depth,
         ))
     }
 
-    pub(crate) fn continue_target(&self) -> Option<(BasicBlock, Vec<ExitObligation>)> {
-        let loop_ctx = self.loop_stack.last()?;
-        Some((
-            loop_ctx.continue_target,
-            self.obligations_since(loop_ctx.scope_depth),
-        ))
+    pub(crate) fn continue_target(&self, label: Option<Symbol>) -> Option<(BasicBlock, usize)> {
+        let loop_ctx = self.loop_for(label)?;
+        Some((loop_ctx.continue_target, loop_ctx.scope_depth))
+    }
+
+    fn loop_for(&self, label: Option<Symbol>) -> Option<&LoopCtx> {
+        match label {
+            Some(label) => self
+                .loop_stack
+                .iter()
+                .rev()
+                .find(|loop_ctx| loop_ctx.label == Some(label)),
+            None => self.loop_stack.last(),
+        }
     }
 
     pub(crate) fn push_block_scope(&mut self) {
@@ -251,7 +270,7 @@ impl<'a> BodyLowerCtx<'a> {
         scope.into_iter().rev().collect()
     }
 
-    fn obligations_since(&self, since_depth: usize) -> Vec<ExitObligation> {
+    pub(crate) fn obligations_since(&self, since_depth: usize) -> Vec<ExitObligation> {
         let mut out = Vec::new();
         for scope in self.block_scopes[since_depth..].iter().rev() {
             out.extend(scope.iter().rev().copied());

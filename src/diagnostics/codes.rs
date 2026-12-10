@@ -229,6 +229,8 @@ pub const ARG_COUNT_MISMATCH: &str = "E0432";
 pub const BREAK_OUTSIDE_LOOP: &str = "E0433";
 
 pub const CONTINUE_OUTSIDE_LOOP: &str = "E0434";
+pub const UNKNOWN_LOOP_LABEL: &str = "E0442";
+pub const BREAK_VALUE_NOT_ALLOWED: &str = "E0443";
 
 pub const UNTRUSTED_INTRINSIC: &str = "E0435";
 pub const UNKNOWN_ASSOCIATED_TYPE: &str = "E0436";

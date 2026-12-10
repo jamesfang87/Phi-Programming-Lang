@@ -340,7 +340,35 @@ if x < 5 {
 let label = if x < 5 { "small" } else { "large" };
 ```
 
-`if` and `match` are the only constructs usable as expressions. `while` and `for` cannot return a value.
+`if`, `match`, and `loop` are the only constructs usable as expressions. `while` and `for` cannot return a value.
+
+### Loop expressions and labels
+
+`loop { ... }` repeats forever until a `break` exits it. Unlike `while` and `for`, a `loop` is an expression, and `break value` supplies the value it evaluates to:
+
+```phi
+let answer = loop {
+    let value = read();
+    if value > 0 {
+        break value;
+    }
+};
+```
+
+Loops can be labeled, and a label can be given to `break` or `continue` to target an enclosing loop:
+
+```phi
+'rows: for row in grid {
+    for cell in row {
+        if cell < 0 {
+            continue 'rows;
+        }
+        if cell == 0 {
+            break 'rows;
+        }
+    }
+}
+```
 
 ### Pattern matching with statements
 

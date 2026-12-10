@@ -83,10 +83,11 @@ pub enum ExprKind {
         scrutinee: ExprId,
         arms: Vec<ArmId>,
     },
-    /// A loop. `source` records whether it came from `while` or `for`, since both converge to
-    /// this one node during lowering.
+    /// A loop. `source` records whether it came from a `loop` expression, a `while` loop, or a
+    /// `for` loop, since all three converge to this one node during lowering.
     Loop {
         source: LoopSource,
+        label: Option<Ident>,
         block: BlockId,
     },
     /// `spawn { ... }`. Runs the block as a new concurrent task.
@@ -144,8 +145,9 @@ pub struct PayloadField {
     pub value: HirId,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LoopSource {
     While,
     For,
+    Loop,
 }

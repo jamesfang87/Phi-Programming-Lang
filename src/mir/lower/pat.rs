@@ -49,7 +49,13 @@ impl<'a> BodyLowerCtx<'a> {
         self.switch_to(join);
     }
 
-    pub(crate) fn lower_loop_into(&mut self, block: impl Into<HirId>, dest: Place, span: SrcSpan) {
+    pub(crate) fn lower_loop_into(
+        &mut self,
+        block: impl Into<HirId>,
+        label: Option<crate::ast::Symbol>,
+        dest: Place,
+        span: SrcSpan,
+    ) {
         let block = block.into();
         let body_start = self.new_block();
         let break_target = self.new_block();
@@ -57,13 +63,12 @@ impl<'a> BodyLowerCtx<'a> {
         self.set_terminator(TerminatorKind::Goto { target: body_start }, span);
 
         self.switch_to(body_start);
-        self.push_loop(break_target, body_start);
+        self.push_loop(label, break_target, body_start, dest);
         self.lower_block(block, None);
         self.pop_loop();
         self.set_terminator(TerminatorKind::Goto { target: body_start }, span);
 
         self.switch_to(break_target);
-        self.assign_unit(dest, span);
     }
 
     pub(crate) fn lower_match_into(

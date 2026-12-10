@@ -382,7 +382,9 @@ pub fn report_break_outside_loop(session: &Session, span: SrcSpan) {
         Diagnostic::error("`break` outside a loop", span)
             .with_code(codes::BREAK_OUTSIDE_LOOP)
             .with_label("there is no loop for this to exit")
-            .with_help("move this statement into a `while` loop in the same function"),
+            .with_help(
+                "move this statement into a `loop`, `while`, or `for` block in the same function",
+            ),
     );
 }
 
@@ -391,7 +393,34 @@ pub fn report_continue_outside_loop(session: &Session, span: SrcSpan) {
         Diagnostic::error("`continue` outside a loop", span)
             .with_code(codes::CONTINUE_OUTSIDE_LOOP)
             .with_label("there is no loop for this to continue")
-            .with_help("move this statement into a `while` loop in the same function"),
+            .with_help(
+                "move this statement into a `loop`, `while`, or `for` block in the same function",
+            ),
+    );
+}
+
+pub fn report_unknown_loop_label(session: &Session, label: Ident) {
+    session.emit(
+        Diagnostic::error(
+            format!(
+                "no loop labeled `{}` is in scope",
+                session.resolve(label.text)
+            ),
+            label.span,
+        )
+        .with_code(codes::UNKNOWN_LOOP_LABEL)
+        .with_label("no such label"),
+    );
+}
+
+pub fn report_break_value_not_allowed(session: &Session, span: SrcSpan) {
+    session.emit(
+        Diagnostic::error(
+            "`break` with a value is only allowed inside a `loop` expression",
+            span,
+        )
+        .with_code(codes::BREAK_VALUE_NOT_ALLOWED)
+        .with_label("`while` and `for` loops cannot yield a value"),
     );
 }
 

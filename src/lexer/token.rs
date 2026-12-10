@@ -48,6 +48,7 @@ pub enum TokenKind {
     InKw,
     IsoKw,
     LetKw,
+    LoopKw,
     MatchKw,
     ModuleKw,
     MutKw,
@@ -148,6 +149,9 @@ pub enum TokenKind {
     // WILDCARD
     Wildcard, // `_`
 
+    // LABEL
+    Label, // `'name`
+
     // LITERALS
     IntLiteral,
     FloatLiteral,
@@ -176,6 +180,7 @@ pub(crate) const KEYWORDS: &[(&str, TokenKind)] = &[
     ("in", TokenKind::InKw),
     ("iso", TokenKind::IsoKw),
     ("let", TokenKind::LetKw),
+    ("loop", TokenKind::LoopKw),
     ("match", TokenKind::MatchKw),
     ("module", TokenKind::ModuleKw),
     ("mut", TokenKind::MutKw),

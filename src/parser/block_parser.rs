@@ -48,7 +48,7 @@ mod tests {
     fn parses_while_stmt() {
         let block = parse_block("{ while x < 5 { foo(); } }");
         match &only_stmt(&block).kind {
-            StmtKind::While { cond, block } => {
+            StmtKind::While { cond, block, .. } => {
                 assert!(matches!(
                     cond.kind,
                     ExprKind::Binary {
@@ -124,6 +124,7 @@ mod tests {
                 pat,
                 scrutinee,
                 block,
+                ..
             } => {
                 assert!(matches!(pat.kind, PatKind::Variant { .. }));
                 assert!(matches!(scrutinee.kind, ExprKind::Call { .. }));
@@ -137,7 +138,9 @@ mod tests {
     fn parses_for_stmt_with_binding_pattern() {
         let block = parse_block("{ for x in xs { foo(x); } }");
         match &only_stmt(&block).kind {
-            StmtKind::For { pat, iter, block } => {
+            StmtKind::For {
+                pat, iter, block, ..
+            } => {
                 assert!(matches!(pat.kind, PatKind::Binding(_)));
                 assert!(matches!(iter.kind, ExprKind::Path(_)));
                 assert_eq!(block.stmts.len(), 1);
@@ -160,13 +163,13 @@ mod tests {
     #[test]
     fn parses_break_stmt() {
         let block = parse_block("{ break; }");
-        assert!(matches!(only_stmt(&block).kind, StmtKind::Break));
+        assert!(matches!(only_stmt(&block).kind, StmtKind::Break { .. }));
     }
 
     #[test]
     fn parses_continue_stmt() {
         let block = parse_block("{ continue; }");
-        assert!(matches!(only_stmt(&block).kind, StmtKind::Continue));
+        assert!(matches!(only_stmt(&block).kind, StmtKind::Continue { .. }));
     }
 
     #[test]

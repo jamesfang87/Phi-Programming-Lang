@@ -60,12 +60,12 @@ impl<'a> BodyLowerCtx<'a> {
                 self.replay_obligations(&obligations);
                 false
             }
-            StmtKind::Break => {
-                self.lower_break(span);
+            StmtKind::Break { label, value } => {
+                self.lower_break(label, value, span);
                 true
             }
-            StmtKind::Continue => {
-                self.lower_continue(span);
+            StmtKind::Continue { label } => {
+                self.lower_continue(label, span);
                 true
             }
             StmtKind::Return(value) => {
@@ -192,20 +192,31 @@ impl<'a> BodyLowerCtx<'a> {
         self.register_exit_obligation(ExitObligation::StorageDead(local));
     }
 
-    fn lower_break(&mut self, span: SrcSpan) {
-        let (target, obligations) = self
-            .break_target()
-            .expect("typeck accepts `break` only inside a loop");
+    fn lower_break(
+        &mut self,
+        label: Option<Ident>,
+        value: Option<crate::hir::ExprId>,
+        span: SrcSpan,
+    ) {
+        let (target, result_place, scope_depth) = self
+            .break_target(label.map(|label| label.text))
+            .expect("typeck accepts `break` only inside a matching loop");
+        match value {
+            Some(value) => self.lower_expr_into(value, result_place),
+            None => self.assign_unit(result_place, span),
+        }
+        let obligations = self.obligations_since(scope_depth);
         self.replay_obligations(&obligations);
         self.set_terminator(TerminatorKind::Goto { target }, span);
         let fresh = self.new_block();
         self.switch_to(fresh);
     }
 
-    fn lower_continue(&mut self, span: SrcSpan) {
-        let (target, obligations) = self
-            .continue_target()
-            .expect("typeck accepts `continue` only inside a loop");
+    fn lower_continue(&mut self, label: Option<Ident>, span: SrcSpan) {
+        let (target, scope_depth) = self
+            .continue_target(label.map(|label| label.text))
+            .expect("typeck accepts `continue` only inside a matching loop");
+        let obligations = self.obligations_since(scope_depth);
         self.replay_obligations(&obligations);
         self.set_terminator(TerminatorKind::Goto { target }, span);
         let fresh = self.new_block();
