@@ -25,18 +25,18 @@ fun main() {
 }
 ```
 
-`println` is a function that prints its argument, followed by a newline, to standard output. `print` behaves identically but omits the trailing newline.
+`println` is a function that prints its argument, followed by a newline, to standard output. The `print` function behaves similarly, but does not print a new line.
 
 ### Running a program
 
-A multi-file project is organized around a `Phi.toml` manifest at the project root root, with source files inside a `src/` directory. To create a new project, you can use the following two commands:
+Every project contains a `Phi.toml` manifest at the project root with source files inside a `src/` directory. To create a new project, you can use the following two commands:
 
 ```
 phi new [project_name] // creates a new project with the given name under the current directory
 phi init               // creates a new project in the current directory with its name
 ```
 
-To compile and run the project, Phi provides three commands:
+To compile and run the project, Phi provides these three commands:
 ```
 phi run   // compiles and runs the executable
 phi build // compiles and generates an executable w/o running
@@ -60,33 +60,20 @@ phi check // just checks source code w/o generating an executable
 
 ### Identifiers
 
-Identifiers begin with a Unicode letter or underscore and continue with Unicode letters, digits, or underscores. Types and traits use `PascalCase`; functions, methods, and variables use `snake_case`.
+Identifiers begin with a letter or underscore and continue with letters, digits, or underscores. Types and traits should use `PascalCase` while functions, methods, and variables should use `snake_case`.
 
 ### Literals
 
 ```phi
 42          // i32 by default
 42_i64      // explicit suffix
-0xff        // hexadecimal integer
-0b1010      // binary integer
-0o755       // octal integer
 3.14        // f64 by default
 3.14_f32    // explicit suffix
-1e6         // float with an exponent
-1.5e-3      // fractional float with a signed exponent
 1_000_000   // underscores may separate digits for readability
 true, false // bool
 'a'         // char
-'\x41'      // char from a hex escape
-'\u{1F600}' // char from a Unicode escape
 "hello"     // str
-"a\x41\u{1F600}"
-r"no \n escapes"          // raw string
-r#"may contain "quotes""# // raw string with a delimiter
 ```
-
-String and char literals support `\n`, `\t`, `\r`, `\\`, `\"`, `\'`, `\0`, `\xNN`, and `\u{...}`. Raw strings do not process escapes.
-
 ---
 
 ## 3. Variables and Bindings
@@ -133,7 +120,7 @@ println(b);     // fine
 A type that owns a resource, such as memory or a file handle, implements the `Drop` trait to define what happens when its last use has passed:
 
 ```phi
-impl TempFile with Drop {
+extend TempFile with Drop {
     fun drop(self) {
         fs::remove(self.path);
     }
@@ -180,7 +167,7 @@ fun append_bang(x: &mut String) {
 }
 ```
 
-**3. Ownership transfer**: the callee receives the value and now owns it. it may further move it, mutate it, return it, or let it drop:
+**3. Ownership transfer**: the callee receives the value and now owns it. it may further move it, mutate it, return it, or destroy it:
 
 ```phi
 fun framed(base: String) -> String {
@@ -202,7 +189,7 @@ let double = |x| x * 2;      // parameter and return types are inferred when omi
 let answer = || 42;          // no parameters
 ```
 
-Closures are ordinary values and are most often passed directly to a function that takes one:
+Closures are ordinary values and can be passed to functions as parameters:
 
 ```phi
 let doubled = xs.map(|x| x * 2);
@@ -220,7 +207,7 @@ fun apply_twice(f: fun(i32) -> i32, x: i32) -> i32 {
 apply_twice(|x| x + 1, 5);
 ```
 
-A function type with no `->` (such as `fun(String)`) describes a function that doesn't return a value.
+For functions that do not return any value, the `->` may be omitted.
 
 ---
 
@@ -342,24 +329,9 @@ let label = if x < 5 { "small" } else { "large" };
 
 `if` and `match` are the only constructs usable as expressions. `while` and `for` cannot return a value.
 
-Loops can be labeled, and a label can be given to `break` or `continue` to target an enclosing loop:
-
-```phi
-'rows: for row in grid {
-    for cell in row {
-        if cell < 0 {
-            continue 'rows;
-        }
-        if cell == 0 {
-            break 'rows;
-        }
-    }
-}
-```
-
 ### Pattern matching with statements
 
-`if let` runs its branch only when a value matches a pattern, binding whatever the pattern names:
+`if let` is a more terse and clean way to match a specific pattern. Here, the if branch only runs if key is the `some` variant:
 
 ```phi
 if let .some(n) = lookup(key) {
@@ -368,9 +340,8 @@ if let .some(n) = lookup(key) {
     println("missing");
 }
 ```
-It chains with `else if let`, and like `if`, is usable as an expression when every branch produces a value.
 
-`while let` loops for as long as the value keeps matching, which is the usual way to drain something that reports its own end:
+We can do something similar with `while let`; Here, the loop runs until there is no next line:
 
 ```phi
 while let .some(line) = reader.next_line() {
@@ -399,7 +370,7 @@ struct Vector2D {
 }
 ```
 
-You can construct a struct with a struct literal. However, this cannot be done if a struct has at least 1 private field. In that case, you must write a function inside an `impl` block (see the next section) which returns an instance of that struct.
+You can construct a struct with a struct literal. However, this cannot be done if a struct has at least 1 private field. In that case, you must write a function inside an `extend` block (see the next section) which returns an instance of that struct.
 
 ```phi
 let force = Vector2D { x: 1.0, y: 1.0 };
@@ -412,12 +383,12 @@ force.x;                   // field access
 force.dot(other_force);    // method call
 ```
 
-### `impl`: adding methods
+### `extend`: adding methods
 
-Unlike in C++ or Java, a struct's methods cannot live in its body. The `impl` construct extends structs with methods. For non-static methods, the first parameter is always `self`, which may be an immutable borrow (`&self`), a mutable borrow (`&mut self`), or an owned value (`self`). Static methods omit `self` entirely.
+Unlike in C++ or Java, a struct's methods are not declared in its body. Instead, we use `extend` blocks; the `extend` block extends structs with methods. For non-static methods, the first parameter is always `self`, which may be an immutable borrow (`&self`), a mutable borrow (`&mut self`), or an owned value (`self`). Static methods omit `self` entirely.
 
 ```phi
-impl Vector2D {
+extend Vector2D {
     public fun new(x: f64, y: f64) -> Vector2D {
         // Vector2D::new(x, y) must be used instead of a struct literal to initialize
         // a Vector2D outside of the struct if either x or y were private.
@@ -434,14 +405,14 @@ impl Vector2D {
 **Declaring conformance to a trait**, using `with`:
 
 ```phi
-impl Vector2D with Comparable {
+extend Vector2D with Comparable {
     fun less_than(&self, other: &Self) -> bool {
         return self.length() < other.length();
     }
 }
 ```
 
-A given type may have as many plain `impl Type { }` blocks as convenient. For `impl Type with Trait { }`, there may be as many as long as they don't conflict. For example, `impl<T> Foo<T> with Bar` conflicts with `impl<i32> Foo<i32> with Bar` but `impl<String> Foo<String> with Bar` does not.
+It is a compiler error to define conflicting conformances. For example, `extend<T> Foo<T> with Bar` conflicts with `extend<i32> Foo<i32> with Bar` since it is ambiguous which definition to use for `i32`. However, `extend<String> Foo<String> with Bar` does not conflict with `extend<i32> Foo<i32> with Bar` since there are no conflicting conformances.
 
 ### Methods that return a projection
 
@@ -451,7 +422,7 @@ struct Pair {
     public second: String,
 }
 
-impl Pair {
+extend Pair {
     public fun longer(&self) -> &String {
         return if self.first.len() > self.second.len() { &self.first } else { &self.second };
     }
@@ -479,7 +450,7 @@ enum Shape {
     parallelogram: (f64, f64),
 }
 
-impl Shape {
+extend Shape {
     fun perimeter(&self) -> f64 {
         return match self {
             .rectangle(rect)       => 2.0 * (rect.l + rect.w),
@@ -511,7 +482,7 @@ An enum works like a struct that can only have one field set at a time. Variants
 
 ### Building a variant
 
-A variant is built by naming it after a `.`, and the payload is written the way its *type* is written:
+Constructing a variant has a similar syntax to declaration. See the chart below:
 
 | Declaration | Construction |
 |---|---|
@@ -521,16 +492,13 @@ A variant is built by naming it after a `.`, and the payload is written the way 
 | `square: { l: f64 }` | `.square { l: 4.0 }` |
 | `nothing,` | `.nothing` |
 
-Parentheses hold exactly one value, whatever its type. Braces are only for a payload declared inline as an anonymous struct, because only then do the field names belong to the variant's own declaration. We can write `.square { l }` as  a shorthand for `.square { l: l }`.
-
-The leading `.` allows you to elide the enum type and have the compiler infer it from the context of the program. You may also name it explicitly when it is ambiguous what enum you are referring to or when it is clearer to be explicit.
+Notice that parentheses can hold only one value while braces are only for a payload declared inline as an anonymous struct.
+We can also elide the enum type and have the compiler infer it from the context of the program. Of course, you may also name it explicitly when it is clearer to do so or when the compiler cannot deduce the type of the enum from the context.
 
 ```phi
 let s = Shape.circle(1.24);
 let s = math::Shape.circle(1.24);   // `::` walks modules, `.` reaches a member
 ```
-
-Note that `.` can also allow you to elide in struct's name in a struct literal (`.{ l: 4.0, w: 6.0 }`) when it is clear in the context what struct you are referring to.
 
 Enums with no payloads anywhere are written and used the same way, which allows you to use enums as C-style enums.
 ```phi
@@ -541,7 +509,7 @@ let c = Color.red;
 
 ### Matching a variant
 
-A pattern mirrors construction exactly, with bindings in place of values:
+Phi allows us to run different code based on the active variant of an enum. This powerful feature is called pattern matching. The syntax for pattern matching is similar to that of declaring variants:
 
 ```phi
 .circle(r)                 // r: f64
@@ -551,9 +519,7 @@ A pattern mirrors construction exactly, with bindings in place of values:
 .nothing                   // no payload
 ```
 
-How you match a variant determines what its arms receive, mirroring the by-value / by-`&` / by-`&mut` distinction used for function parameters. For example, matching `shape: &Shape` against `.rectangle(rect)` gives `rect: &Rectangle`, while matching an owned `Shape` would give an owned `Rectangle`.
-
-Matches must be **exhaustive** — every variant must be handled, either explicitly or through the wildcard pattern `_`.
+Matches must be **exhaustive**. We must handle every variant; this can be done either explicitly or through the wildcard pattern `_`.
 
 `match` is also usable as an expression, as shown by `perimeter` returning the result of its own `match` directly. For the common case of caring about one variant only, use [`if let`](#if-let-and-while-let).
 
@@ -569,10 +535,10 @@ trait Comparable {
 }
 ```
 
-A type conforms to a trait with `impl Type with Trait { }`:
+A type conforms to a trait with `extend Type with Trait { }`:
 
 ```phi
-impl Vector2D with Comparable {
+extend Vector2D with Comparable {
     fun less_than(&self, other: &Self) -> bool {
         return self.length() < other.length();
     }
@@ -581,23 +547,25 @@ impl Vector2D with Comparable {
 
 ### Generic functions and bounds
 
+Phi allows us to restrict the types of type parameters. This allows us to write more correct code and allows our type signatures to be more documenting. 
+
 ```phi
 fun largest<T: Comparable>(a: T, b: T) -> T {
     return if b.less_than(&a) { b } else { a };
 }
 ```
 
-Multiple bounds on the same type parameter are joined with `+` inside the same angle brackets:
+Multiple bounds can be joined with `+`:
 
 ```phi
 fun describe<T: Comparable + Display>(value: T) { ... }
 ```
 
-The use of generics also does not effect program performance as the compiler monomorphizes them by default. For example, `largest<Vector2D>` and `largest<i32>` would be generated into and compiled as if they were two separate, ordinary functions.
+The use of generics also does not affect program performance as the compiler does something called monomorphization. That is, separate instantiations of a generic function or structure are desugared into different functions/structures later on.
 
 ### Associated types
 
-A trait can declare an associated type that each implementation chooses. Use `Self::Name` to name it in a signature, and `type Name = Type;` to define it in an `impl` block:
+A trait can declare an associated type that each implementation chooses. Notice the use of `Self::Item` in line 3 and the use of `type Item = f64` in line 7.
 
 ```phi
 trait Container {
@@ -605,13 +573,13 @@ trait Container {
     fun get(&self) -> Self::Item;
 }
 
-impl Vector2D with Container {
+extend Vector2D with Container {
     type Item = f64;
     fun get(&self) -> f64 { return self.length(); }
 }
 ```
 
-An associated type may have a default. `Add` uses `type Output = Self;`, so ordinary numeric implementations keep returning the same type while string concatenation can return `String`:
+An associated type may have a default. For example, the Add trait in the standard library (`Add`) has `type Output = Self;`.
 
 ```phi
 trait Add<Rhs> {
@@ -636,7 +604,7 @@ fun render_all(shapes: &Array<dyn Shape>) {
 
 ## 12. Operator Overloading
 
-Operators are overloaded by implementing specific traits:
+Operators are overloaded by implementing specific traits. For example, to overload the addition operator, a type should implement the `Add` trait.
 
 ```phi
 trait Add<Rhs> {
@@ -644,14 +612,14 @@ trait Add<Rhs> {
     fun add(&self, other: &Rhs) -> Self::Output;
 }
 
-impl Vector2D with Add<Vector2D> {
+extend Vector2D with Add<Vector2D> {
     fun add(&self, other: &Self) -> Self {
         return Vector2D { x: self.x + other.x, y: self.y + other.y }
     }
 }
 ```
 
-`for` loops use the iterator protocol. The value after `in` is passed to `into_iter`, and the resulting iterator is advanced with `next`:
+Going further, we can implement the `Iterator` or `IntoIterator` trait to allow us to define iteration for a type.
 
 ```phi
 for value in &vector {
@@ -659,15 +627,11 @@ for value in &vector {
 }
 ```
 
-Indexing is split across three traits: reading from an existing element uses `Index`, taking a mutable projection of an existing element uses `IndexMut`, and assigning into a key that may not yet exist — such as inserting into a hash map — uses `IndexSet`.
+We can do a similar thing with indexing as well. For Phi, there are two traits which take care of indexing. To read from an existing element, we can implement the `Index` trait. To assign to an index that may not exist (such as inserting into a hash map) we can implement the `IndexSet` trait.
 
 ```phi
 trait Index<K, V> {
     fun index(&self, key: K) -> &V;
-}
-
-trait IndexMut<K, V> {
-    fun index_mut(&mut self, key: K) -> &mut V;
 }
 
 trait IndexSet<K, V> {
@@ -693,7 +657,7 @@ enum Result<T, E> {
 }
 ```
 
-A function that can fail returns `Result<T, E>` directly:
+For example, instead of this function throwing an exception, it can return `Result<T, E>` directly:
 
 ```phi
 fun read_config(path: &str) -> Result<Config, IoError> {
@@ -702,9 +666,10 @@ fun read_config(path: &str) -> Result<Config, IoError> {
 }
 ```
 
-The `?` operator, applied to a `Result`-valued expression, unwraps the `ok` payload if present; if the value is `.err(e)`, it immediately returns `.err(e)` from the enclosing function. This requires the enclosing function's own return type to be a compatible `Result`.
+### `?` Operator
+The `?` operator is a terse way of handling errors. When applied to an expression of type `Result`, it unwraps the `ok` variant if present and immediately returns the `err` variant if not present. This requires the enclosing function's own return type to be a compatible `Result`. For expressions of type `Option`, it unwraps the `some` variant or immediately returns the `none` variant.
 
-At the boundary where an error should actually be handled rather than propagated further, match it explicitly:
+We can also of course explicitly handle the error with a match statement like so:
 
 ```phi
 match read_config("phi.toml") {
@@ -712,19 +677,6 @@ match read_config("phi.toml") {
     .err(err) => println("couldn't start: " + err.message()),
 };
 ```
-
-Returning one is the ordinary elided form, since the function's return type supplies the enum:
-
-```phi
-fun parse_port(text: &str) -> Result<u16, ParseError> {
-    if text.is_empty() {
-        return .err(.empty);
-    }
-    return .ok(80);
-}
-```
-
-`Option<T>` is used for absence rather than failure, and is matched the same way, with `.some(value)` and `.none` in place of `.ok`/`.err`. When only one variant matters, [`if let`](#if-let-and-while-let) reads better than a full `match`.
 
 ---
 
@@ -736,13 +688,13 @@ I am currently attempting to design a concurrency model to ease restrictions in 
 
 ## 15. Modules and Visibility
 
-A module is declared at the top of a file:
+A module is declared at the top of a file. This indicates that this file implements items inside the module `math`. 
 
 ```phi
 module math;
 ```
 
-Nested modules are expressed with `::` in the module path, both at the declaration site and on import:
+Nested modules are expressed with `::`. This is the case for module declarations and importing modules.
 
 ```phi
 module math::vector;
@@ -761,6 +713,8 @@ public struct Vector2D {
 
 ### Importing
 
+We can import public items inside a module using the following syntax:
+
 ```phi
 import math::Vector2D;      // a single item
 import math::*;              // everything public in the module
@@ -770,6 +724,8 @@ fun main() {
     let v = Vector2D { x: 1.0, y: 1.0 };
 }
 ```
+
+Here, `*` is the wildcard operator, which imports all public items in the module.
 
 ---
 
