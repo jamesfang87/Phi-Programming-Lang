@@ -106,3 +106,25 @@ fun main() {
         "6\n",
     );
 }
+
+#[test]
+fn a_mutable_slice_for_loop_writes_through_each_element() {
+    run(
+        "slice_for_mut",
+        r#"module app;
+fun main() {
+    let mut values = new [0; 3];
+    (*values)[0] = 1;
+    (*values)[1] = 2;
+    (*values)[2] = 3;
+    for value in &mut *values {
+        *value += 10;
+    }
+    println((*values)[0]);
+    println((*values)[1]);
+    println((*values)[2]);
+}
+"#,
+        "11\n12\n13\n",
+    );
+}

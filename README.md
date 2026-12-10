@@ -659,11 +659,15 @@ for value in &vector {
 }
 ```
 
-Indexing works the same way, but is split across two traits: reading from an existing element uses `Index`, while assigning into a key that may not yet exist — such as inserting into a hash map — uses `IndexSet`.
+Indexing is split across three traits: reading from an existing element uses `Index`, taking a mutable projection of an existing element uses `IndexMut`, and assigning into a key that may not yet exist — such as inserting into a hash map — uses `IndexSet`.
 
 ```phi
 trait Index<K, V> {
     fun index(&self, key: K) -> &V;
+}
+
+trait IndexMut<K, V> {
+    fun index_mut(&mut self, key: K) -> &mut V;
 }
 
 trait IndexSet<K, V> {

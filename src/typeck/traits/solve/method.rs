@@ -381,12 +381,23 @@ impl<'hir> Typeck<'hir> {
             return self.check_unresolved_call_args(args);
         }
 
-        // Step 2: strip references and `any` indirections to reach the type methods are looked
-        // up on.
-        let (base, layers) = self.peel_receiver(receiver_ty);
+        // Step 2: `into_iter` may be implemented by the receiver type itself, so reference
+        // receivers such as `&Vector<T>` select their own shared or mutable iterator. Every
+        // other method keeps the usual reference-peeling lookup.
+        let unpeeled = if member.text == self.session.intern("into_iter") {
+            self.method_candidates(receiver_ty, member.text, owner)
+        } else {
+            Vec::new()
+        };
+        let (base, layers, candidates) = if !unpeeled.is_empty() {
+            (receiver_ty, Vec::new(), unpeeled)
+        } else {
+            let (base, layers) = self.peel_receiver(receiver_ty);
+            let candidates = self.method_candidates(base, member.text, owner);
+            (base, layers, candidates)
+        };
 
-        // Step 3: collect every candidate `member` could name on `base`.
-        let candidates = self.method_candidates(base, member.text, owner);
+        // Step 3: report a missing method if neither lookup found one.
         if candidates.is_empty() {
             if matches!(unknown_receiver_action, UnknownReceiverAction::Defer)
                 && self.mentions_infer_var(receiver_ty)
@@ -569,8 +580,22 @@ impl<'hir> Typeck<'hir> {
 
         let (params, ret, fresh) = self.instantiate_method(chosen.method, &subst, chosen.self_ty);
 
+        let mut layers = layers.to_vec();
+        if mode == Some(SelfMode::Mutable)
+            && let ExprKind::Index { base, index } = self.hir.expr(receiver).kind.clone()
+        {
+            let reference = self.check_index_mut(receiver, base, index, span);
+            if let TyKind::Ref {
+                mutability: Mutability::Mutable,
+                ..
+            } = *self.tcx.kind(reference)
+            {
+                layers = vec![Layer::Ref(Mutability::Mutable)];
+            }
+        }
+
         match mode {
-            Some(mode) => self.check_receiver(mode, receiver, layers, member, chosen.method),
+            Some(mode) => self.check_receiver(mode, receiver, &layers, member, chosen.method),
             None => report_no_receiver(self.session, self.hir, member, chosen.method),
         }
 

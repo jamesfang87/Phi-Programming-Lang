@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::ast::{BinaryOp, Mutability, UnaryOp};
+use crate::ast::{BinaryOp, Mutability, SelfMode, UnaryOp};
 use crate::driver::source::SrcSpan;
 use crate::hir::{AccessArgs, DefId, ExprId, ExprKind, HirId, Res};
 use crate::langitems::LangItem;
@@ -709,7 +709,10 @@ impl<'a> BodyLowerCtx<'a> {
                 Some(ty) => ty,
                 None => self.tcx.error(),
             };
-            operands.push(self.lower_receiver_operand(recv_expr, declared, any_mode, span));
+            let by_value =
+                self_param.is_some_and(|id| matches!(self.hir.self_param(id).mode, SelfMode::Move));
+            operands
+                .push(self.lower_receiver_operand(recv_expr, declared, any_mode, span, by_value));
         }
         for (i, &arg_expr) in arg_exprs.iter().enumerate() {
             let declared = match params.get(i).and_then(|&id| self.types.ty(id)) {
@@ -727,8 +730,18 @@ impl<'a> BodyLowerCtx<'a> {
         declared_ty: Ty,
         any_mode: Option<AnyMode>,
         span: SrcSpan,
+        by_value: bool,
     ) -> Operand {
         let recv_ty = self.expr_ty(expr_id);
+
+        if by_value {
+            if matches!(self.tcx.kind(recv_ty), TyKind::Iso(_)) {
+                let mut place = self.lower_place(expr_id);
+                place.projections.push(Projection::Deref);
+                return self.operand_for_place(place, declared_ty);
+            }
+            return self.lower_arg_operand(expr_id, declared_ty, any_mode, span);
+        }
 
         let TyKind::Ref { mutability, .. } = *self.tcx.kind(declared_ty) else {
             // A by-value method on an owned pointer takes the pointee, not the pointer.
@@ -748,10 +761,20 @@ impl<'a> BodyLowerCtx<'a> {
             };
         }
         if mutability == Mutability::Mutable && self.is_overloaded_index(expr_id) {
-            panic!(
-                "mir::lower: a mutable method call through an overloaded `Index` is not yet \
-                 implemented"
+            let (peeled, derefs) = self.peel_refs(recv_ty);
+            let mut place = self.lower_place(expr_id);
+            for _ in 0..derefs {
+                place.projections.push(Projection::Deref);
+            }
+
+            let temp_ty = self.tcx.mk_ref(peeled, mutability);
+            let temp = self.new_temp(temp_ty, span);
+            self.assign(
+                Place::from_local(temp),
+                Rvalue::Ref { mutability, place },
+                span,
             );
+            return Operand::Move(Place::from_local(temp));
         }
 
         let (peeled, derefs) = self.peel_refs(recv_ty);
@@ -787,7 +810,7 @@ impl<'a> BodyLowerCtx<'a> {
         if matches!(self.tcx.kind(declared_ty), TyKind::Ref { .. })
             && !matches!(self.tcx.kind(arg_ty), TyKind::Ref { .. })
         {
-            return self.lower_receiver_operand(expr_id, declared_ty, any_mode, span);
+            return self.lower_receiver_operand(expr_id, declared_ty, any_mode, span, false);
         }
 
         let (TyKind::Any(inner), Some(mode)) = (self.tcx.kind(declared_ty).clone(), any_mode)

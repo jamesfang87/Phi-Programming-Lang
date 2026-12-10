@@ -14,5 +14,6 @@ import core::ops::Not;
 import core::ops::Eq;
 import core::ops::Comparable;
 import core::ops::Index;
+import core::ops::IndexMut;
 import core::ops::IndexSet;
 import core::ops::Drop;

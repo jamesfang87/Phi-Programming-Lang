@@ -41,6 +41,10 @@ public trait Index<K, V> {
     fun index(&self, key: K) -> &V;
 }
 
+public trait IndexMut<K, V> {
+    fun index_mut(&mut self, key: K) -> &mut V;
+}
+
 public trait IndexSet<K, V> {
     fun index_set(&mut self, key: K, value: V);
 }

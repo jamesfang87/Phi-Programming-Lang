@@ -140,6 +140,13 @@ impl OwnerLowerer<'_, '_> {
     ) -> ExprId {
         let span = iter.span;
         let session = self.cx.session;
+        let iter_method = match &iter.kind {
+            ast::ExprKind::Borrow {
+                mutability: Mutability::Mutable,
+                ..
+            } => "iter_mut",
+            _ => "into_iter",
+        };
         self.synth_expr(span, |low, _outer_id| {
             let inner_block = low.synth_block(span, |low, _block_id| {
                 let source_ident = Ident {
@@ -174,7 +181,7 @@ impl OwnerLowerer<'_, '_> {
                     ExprKind::Access {
                         base: receiver,
                         member: Ident {
-                            text: session.intern("into_iter"),
+                            text: session.intern(iter_method),
                             span,
                         },
                         args: AccessArgs::Call(Vec::new()),

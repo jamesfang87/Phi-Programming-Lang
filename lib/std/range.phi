@@ -99,15 +99,7 @@ impl<T: Step + Comparable + Copy> Range<T> with Iterator<T> {
 
 impl<T: Step + Comparable + Copy> Range<T> with IntoIterator {
     type Iter = Range<T>;
-    fun into_iter(&self) -> Range<T> {
-        let left: Option<T> = match &self.left {
-            .some(value) => .some(*value),
-            .none => .none,
-        };
-        let right: Option<T> = match &self.right {
-            .some(value) => .some(*value),
-            .none => .none,
-        };
-        return Range { left: left, right: right, inclusive: self.inclusive };
+    fun into_iter(self) -> Range<T> {
+        return self;
     }
 }

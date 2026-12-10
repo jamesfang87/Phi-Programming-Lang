@@ -52,7 +52,7 @@ impl CounterIter with Iterator<i32> {
 }
 impl Counter with IntoIterator {
     type Iter = CounterIter;
-    fun into_iter(&self) -> CounterIter {
+    fun into_iter(self) -> CounterIter {
         return CounterIter { current: self.current, limit: self.limit };
     }
 }

@@ -403,11 +403,9 @@ impl<'a> BodyLowerCtx<'a> {
             };
             self.lower_call_like_into(operand, dest, mode, span);
         } else {
-            if mutability == Mutability::Mutable && self.is_overloaded_index(operand) {
-                panic!(
-                    "mir::lower: a mutable borrow through an overloaded `Index` is not yet \
-                     implemented"
-                );
+            if self.is_overloaded_index(operand) {
+                self.lower_call_like_into(operand, dest, crate::mir::AnyMode::Owned, span);
+                return;
             }
             let place = self.lower_place(operand);
             self.assign(dest, Rvalue::Ref { mutability, place }, span);
@@ -661,11 +659,13 @@ impl<'a> BodyLowerCtx<'a> {
     /// Returns the place `expr_id` names for a write, which overloaded indexing cannot provide.
     fn lower_write_place(&mut self, expr_id: impl Into<HirId>) -> Place {
         let expr_id = expr_id.into();
-        if self.is_overloaded_index(expr_id) {
-            panic!(
-                "mir::lower: compound assignment through an overloaded `Index`/`IndexSet` is not \
-                 yet implemented"
-            );
+        if let ExprKind::Index { base, index } = self.hir.expr(expr_id).kind.clone() {
+            if self.is_overloaded_index(expr_id) {
+                let span = self.hir.expr(expr_id).span;
+                let mut place = self.lower_index_place(expr_id, base, index, span);
+                place.projections.push(Projection::Deref);
+                return place;
+            }
         }
         self.lower_place(expr_id)
     }

@@ -13,6 +13,7 @@ import core::llvm::write;
 import core::ops::Copy;
 import core::ops::Drop;
 import core::ops::Index;
+import core::ops::IndexMut;
 import core::ops::IndexSet;
 import core::option::Option;
 
@@ -155,8 +156,15 @@ impl<T: Copy> Vector<T> {
     }
 }
 
-impl<T> Vector<T> with Index<usize, T> {    fun index(&self, key: usize) -> &T {
+impl<T> Vector<T> with Index<usize, T> {
+    fun index(&self, key: usize) -> &T {
         return assume_init_ref(&self.buf[key]);
+    }
+}
+
+impl<T> Vector<T> with IndexMut<usize, T> {
+    fun index_mut(&mut self, key: usize) -> &mut T {
+        return assume_init_mut(&mut self.buf[key]);
     }
 }
 
@@ -240,9 +248,53 @@ impl<T> VectorDrain<T> with Drop {
     }
 }
 
+public struct VectorIntoIter<T> {
+    buf: iso [MaybeUninit<T>],
+    index: usize,
+    end: usize,
+}
+
+impl<T> VectorIntoIter<T> with Iterator<T> {
+    fun next(&mut self) -> Option<T> {
+        if self.index >= self.end {
+            return .none;
+        }
+        let index = self.index;
+        self.index = self.index + 1;
+        return .some(read(&mut self.buf[index]));
+    }
+}
+
+impl<T> VectorIntoIter<T> with Drop {
+    fun drop(self) {
+        let mut index = self.index;
+        while index < self.end {
+            let _ = read(&mut self.buf[index]);
+            index = index + 1;
+        }
+    }
+}
+
 impl<T> Vector<T> with IntoIterator {
+    type Iter = VectorIntoIter<T>;
+    fun into_iter(self) -> VectorIntoIter<T> {
+        let end = self.len;
+        let buffer = replace(&mut self.buf, malloc(0));
+        self.len = 0;
+        return VectorIntoIter { buf: buffer, index: 0, end: end };
+    }
+}
+
+impl<T> &Vector<T> with IntoIterator {
     type Iter = VectorIter<T>;
-    fun into_iter(&self) -> VectorIter<T> {
+    fun into_iter(self) -> VectorIter<T> {
         return VectorIter { vector: self, index: 0 };
+    }
+}
+
+impl<T> &mut Vector<T> with IntoIterator {
+    type Iter = VectorIterMut<T>;
+    fun into_iter(self) -> VectorIterMut<T> {
+        return VectorIterMut { vector: self, index: 0 };
     }
 }

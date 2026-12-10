@@ -142,7 +142,15 @@ impl<'hir> Typeck<'hir> {
         span: SrcSpan,
     ) -> Ty {
         let (id, lhs, rhs) = (id.into(), lhs.into(), rhs.into());
-        let lhs_ty = self.ty_of_as_place(lhs);
+        let lhs_ty = if let ExprKind::Index { base, index } = self.hir.expr(lhs).kind.clone() {
+            let reference = self.check_index_mut(lhs, base, index, span);
+            match *self.tcx.kind(reference) {
+                TyKind::Ref { base, .. } => base,
+                _ => reference,
+            }
+        } else {
+            self.ty_of_as_place(lhs)
+        };
 
         if !self.is_place_expr(lhs) {
             report_not_assignable(self.session, self.hir.expr(lhs).span);
@@ -170,6 +178,16 @@ impl<'hir> Typeck<'hir> {
         expected: Option<Ty>,
     ) -> Ty {
         let operand = operand.into();
+
+        if let ExprKind::Index { base, index } = self.hir.expr(operand).kind.clone()
+            && mutability == Mutability::Mutable
+        {
+            let reference = self.check_index_mut(operand, base, index, self.hir.expr(operand).span);
+            if let TyKind::Any(inner) = *self.tcx.kind(reference) {
+                return self.tcx.mk_ref(inner, Mutability::Mutable);
+            }
+            return reference;
+        }
 
         if mutability == Mutability::Mutable && !self.is_place_expr(operand) {
             report_not_assignable(self.session, self.hir.expr(operand).span);
@@ -286,6 +304,51 @@ impl<'hir> Typeck<'hir> {
             return elem;
         }
         self.check_index_through_method(id, base, peeled, index, span)
+    }
+
+    pub(crate) fn check_index_mut(
+        &mut self,
+        id: impl Into<HirId>,
+        base: impl Into<HirId>,
+        index: impl Into<HirId>,
+        span: SrcSpan,
+    ) -> Ty {
+        let (id, base, index) = (id.into(), base.into(), index.into());
+        let base_ty = self.ty_of_as_place(base);
+
+        if matches!(self.tcx.kind(base_ty), TyKind::Error) {
+            self.ty_of(index);
+            return self.tcx.error();
+        }
+        if matches!(self.tcx.kind(base_ty), TyKind::Var(_)) {
+            report_index_base_unknown(self.session, self.hir.expr(base).span);
+            self.ty_of(index);
+            return self.tcx.error();
+        }
+
+        let (peeled, _) = self.peel_receiver(base_ty);
+        if let TyKind::Array { elem, .. } = *self.tcx.kind(peeled) {
+            self.check_array_index_operand(index, span);
+            let reference = self.tcx.mk_ref(elem, Mutability::Mutable);
+            self.types.record(id, reference);
+            return reference;
+        }
+
+        let member = Ident {
+            text: self.session.intern("index_mut"),
+            span,
+        };
+        if self
+            .method_candidates(peeled, member.text, base.owner)
+            .is_empty()
+        {
+            let reference = self.check_index(id, base, index);
+            self.types.record(id, reference);
+            return reference;
+        }
+        let reference = self.check_method_call(id, base, member, &[ExprId::from(index)]);
+        self.types.record(id, reference);
+        reference
     }
 
     fn check_array_index_operand(&mut self, index: HirId, span: SrcSpan) {

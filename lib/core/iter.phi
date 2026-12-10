@@ -8,5 +8,5 @@ public trait Iterator<T> {
 
 public trait IntoIterator {
     type Iter;
-    fun into_iter(&self) -> Self::Iter;
+    fun into_iter(self) -> Self::Iter;
 }

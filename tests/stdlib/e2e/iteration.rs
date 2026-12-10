@@ -57,7 +57,8 @@ fun main() {
     values.push(10);
     values.push(20);
     values.push(30);
-    let mut iter = values.into_iter();
+    let borrowed = &values;
+    let mut iter = borrowed.into_iter();
     match iter.next() { .some(value) => println(*value), .none => println("none") };
     match iter.next() { .some(value) => println(*value), .none => println("none") };
     match iter.next() { .some(value) => println(*value), .none => println("none") };
@@ -415,8 +416,9 @@ fun main() {
     let mut values: Vector<i32> = Vector::empty();
     values.push(1);
     values.push(2);
-    let mut first = values.into_iter();
-    let mut second = values.into_iter();
+    let borrowed = &values;
+    let mut first = borrowed.into_iter();
+    let mut second = borrowed.into_iter();
     match first.next() { .some(value) => println(*value), .none => println("none") };
     match second.next() { .some(value) => println(*value), .none => println("none") };
     match first.next() { .some(value) => println(*value), .none => println("none") };

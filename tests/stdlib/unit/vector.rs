@@ -1,6 +1,106 @@
 use super::*;
 
 #[test]
+fn for_loop_consumes_an_owned_vector() {
+    run(
+        "vector_for_owned",
+        r#"module app;
+import std::vector::Vector;
+fun main() {
+    let mut values: Vector<i32> = Vector::empty();
+    values.push(1);
+    values.push(2);
+    let mut total = 0;
+    for value in values {
+        total += value;
+    }
+    println(total);
+}
+"#,
+        "3\n",
+    );
+}
+
+#[test]
+fn for_loop_over_a_mutable_vector_writes_through_each_element() {
+    run(
+        "vector_for_mut",
+        r#"module app;
+import std::vector::Vector;
+fun main() {
+    let mut values: Vector<i32> = Vector::empty();
+    values.push(1);
+    values.push(2);
+    for value in &mut values {
+        *value += 10;
+    }
+    println(values[0]);
+    println(values[1]);
+}
+"#,
+        "11\n12\n",
+    );
+}
+
+#[test]
+fn mutable_indexing_borrows_and_writes_through_an_element() {
+    run(
+        "vector_mut_index",
+        r#"module app;
+import std::vector::Vector;
+fun main() {
+    let mut values: Vector<i32> = Vector::empty();
+    values.push(1);
+    values.push(2);
+    let first = &mut values[0];
+    *first = 10;
+    values[1] += 5;
+    println(values[0]);
+    println(values[1]);
+}
+"#,
+        "10\n7\n",
+    );
+}
+
+#[test]
+fn mutable_method_call_through_an_indexed_element() {
+    run(
+        "vector_mut_index_method",
+        r#"module app;
+import std::vector::Vector;
+fun main() {
+    let mut outer: Vector<Vector<i32>> = Vector::empty();
+    outer.push(Vector::empty());
+    outer[0].push(9);
+    println(outer[0].len());
+    println(*outer[0][0]);
+}
+"#,
+        "1\n9\n",
+    );
+}
+
+#[test]
+fn mutable_array_indexing_works_the_same_way() {
+    run(
+        "array_mut_index",
+        r#"module app;
+fun main() {
+    let mut values = new [0; 3];
+    (*values)[0] = 1;
+    let first = &mut (*values)[0];
+    *first = 7;
+    (*values)[1] += 2;
+    println((*values)[0]);
+    println((*values)[1]);
+}
+"#,
+        "7\n2\n",
+    );
+}
+
+#[test]
 fn an_empty_vector_has_zero_length() {
     run(
         "vector_empty",
@@ -262,7 +362,8 @@ fun main() {
     let mut values: Vector<i32> = Vector::empty();
     values.push(6);
     values.push(7);
-    let mut iter = values.into_iter();
+    let borrowed = &values;
+    let mut iter = borrowed.into_iter();
     println(*iter.next().unwrap());
     println(*iter.next().unwrap());
     let exhausted = iter.next();

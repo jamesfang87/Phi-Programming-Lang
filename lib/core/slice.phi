@@ -4,6 +4,7 @@ import core::iter::IntoIterator;
 import core::iter::Iterator;
 import core::llvm::slice_len;
 import core::ops::Index;
+import core::ops::IndexMut;
 import core::ops::IndexSet;
 import core::option::Option;
 
@@ -22,11 +23,25 @@ impl<T> [T] {
         }
         return .some(&self[key]);
     }
+
+    public fun iter_mut(&mut self) -> SliceIterMut<T> {
+        return SliceIterMut { slice: self, index: 0 };
+    }
+
+    public fun into_iter(&self) -> SliceIter<T> {
+        return SliceIter { slice: self, index: 0 };
+    }
 }
 
 impl<T> [T] with Index<usize, T> {
     fun index(&self, key: usize) -> &T {
         return &self[key];
+    }
+}
+
+impl<T> [T] with IndexMut<usize, T> {
+    fun index_mut(&mut self, key: usize) -> &mut T {
+        return &mut self[key];
     }
 }
 
@@ -52,9 +67,32 @@ impl<T> SliceIter<T> with Iterator<&T> {
     }
 }
 
-impl<T> [T] with IntoIterator {
+public struct SliceIterMut<T> {
+    slice: &mut [T],
+    index: usize,
+}
+
+impl<T> SliceIterMut<T> with Iterator<&mut T> {
+    fun next(&mut self) -> Option<&mut T> {
+        if self.index >= self.slice.len() {
+            return .none;
+        }
+        let index = self.index;
+        self.index = self.index + 1;
+        return .some(&mut self.slice[index]);
+    }
+}
+
+impl<T> &[T] with IntoIterator {
     type Iter = SliceIter<T>;
-    fun into_iter(&self) -> SliceIter<T> {
+    fun into_iter(self) -> SliceIter<T> {
         return SliceIter { slice: self, index: 0 };
+    }
+}
+
+impl<T> &mut [T] with IntoIterator {
+    type Iter = SliceIterMut<T>;
+    fun into_iter(self) -> SliceIterMut<T> {
+        return SliceIterMut { slice: self, index: 0 };
     }
 }
