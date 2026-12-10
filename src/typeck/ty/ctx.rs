@@ -259,7 +259,7 @@ impl TyCtx {
     }
 
     pub fn contains_bare_dyn(&self, ty: Ty) -> bool {
-        visitor::walk(&mut BareDyn, self, ty).is_break()
+        visitor::walk(&mut BareDynVisitor, self, ty).is_break()
     }
 
     pub fn contains_any(&self, ty: Ty) -> bool {
@@ -282,9 +282,9 @@ impl TyCtx {
     }
 }
 
-struct BareDyn;
+struct BareDynVisitor;
 
-impl TypeVisitor for BareDyn {
+impl TypeVisitor for BareDynVisitor {
     type Output = ();
 
     fn visit(&mut self, tcx: &TyCtx, ty: Ty) -> ControlFlow<()> {

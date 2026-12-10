@@ -1,12 +1,12 @@
 use crate::ast::Mutability;
 use crate::hir::{DefId, Hir, HirId, OwnerNode};
-use crate::mir::lower::Task;
+use crate::mir::lower::LoweringTask;
 use crate::mir::lower::ctx::BodyLowerCtx;
 use crate::mir::{AnyMode, Body, BodyKind, Place, TerminatorKind};
 use crate::typeck::ty::{Ty, TyKind};
 
 impl<'a> BodyLowerCtx<'a> {
-    pub(crate) fn lower_item(&mut self, task: Task) -> Body {
+    pub(crate) fn lower_item(&mut self, task: LoweringTask) -> Body {
         let any_mode = task.any_mode();
         self.generics = instance_generics(self.hir, self.def_id);
         match self.hir.def(self.def_id) {
@@ -140,7 +140,7 @@ fn instance_generics(hir: &Hir, def_id: DefId) -> Vec<HirId> {
     let mut generics = Vec::new();
     if let Some(parent) = hir.parent(def_id) {
         match hir.def(parent) {
-            OwnerNode::Extend(extend) => generics.extend(extend.extend_generics.iter().copied()),
+            OwnerNode::ImplBlock(extend) => generics.extend(extend.impl_generics.iter().copied()),
             OwnerNode::Trait(trait_) => generics.extend(trait_.generics.iter().copied()),
             _ => {}
         }

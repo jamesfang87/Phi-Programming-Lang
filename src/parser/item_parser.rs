@@ -5,7 +5,7 @@ use crate::ast::Ident;
 use crate::ast::Import;
 use crate::ast::ModuleHeader;
 use crate::ast::{
-    AssociatedTypeDecl, AssociatedTypeDef, Block, Bound, Enum, Extend, Field, Function, Generic,
+    AssociatedTypeDecl, AssociatedTypeDef, Block, Bound, Enum, Field, Function, Generic, ImplBlock,
     Item, ItemKind, NodeId, Param, ParsedItem, Path, SelfMode, SelfParam, Struct, Trait, Ty,
     Variant, VariantPayload, Visibility,
 };
@@ -502,14 +502,14 @@ impl<'s> Parser<'s> {
             .or_not()
             .boxed();
 
-        enum ExtendMember {
+        enum ImplMember {
             Function(Function),
             AssociatedType(AssociatedTypeDef),
         }
 
         let extend_member = choice((
-            associated_type_def.map(ExtendMember::AssociatedType),
-            function_decl(false).map(ExtendMember::Function),
+            associated_type_def.map(ImplMember::AssociatedType),
+            function_decl(false).map(ImplMember::Function),
         ));
 
         let extend = self
@@ -523,12 +523,12 @@ impl<'s> Parser<'s> {
                     .then(generic_args.clone()),
             )
             .then_ignore(self.kind(TokenKind::OpenBrace))
-            .then(extend_member.repeated().collect::<Vec<ExtendMember>>())
+            .then(extend_member.repeated().collect::<Vec<ImplMember>>())
             .then(self.kind(TokenKind::CloseBrace))
             .map(
                 |(
                     (
-                        (((extend_tok, extend_generics), self_ty), (trait_path, trait_generics)),
+                        (((extend_tok, impl_generics), self_ty), (trait_path, trait_generics)),
                         members,
                     ),
                     close_tok,
@@ -538,14 +538,14 @@ impl<'s> Parser<'s> {
                     let mut associated_types = Vec::new();
                     for member in members {
                         match member {
-                            ExtendMember::Function(method) => methods.push(method),
-                            ExtendMember::AssociatedType(associated_type) => {
+                            ImplMember::Function(method) => methods.push(method),
+                            ImplMember::AssociatedType(associated_type) => {
                                 associated_types.push(associated_type);
                             }
                         }
                     }
-                    let extend = Extend {
-                        extend_generics: extend_generics.unwrap_or_default(),
+                    let extend = ImplBlock {
+                        impl_generics: impl_generics.unwrap_or_default(),
                         self_ty,
                         trait_generics,
                         trait_path,
@@ -554,7 +554,7 @@ impl<'s> Parser<'s> {
                         span,
                     };
 
-                    Item::new(ItemKind::Extend(extend), span)
+                    Item::new(ItemKind::ImplBlock(extend), span)
                 },
             );
 
@@ -856,8 +856,8 @@ mod tests {
     fn parses_extend_with_trait_and_generics() {
         let item = parse_item("impl<T> Box<T> with Container<T> { fun get(&self) -> T {} }");
         match &item.kind {
-            ItemKind::Extend(e) => {
-                assert!(!e.extend_generics.is_empty());
+            ItemKind::ImplBlock(e) => {
+                assert!(!e.impl_generics.is_empty());
                 let TyKind::Path { path, args } = &e.self_ty.kind else {
                     panic!(
                         "expected `Box<T>` to parse as a path type, got {:?}",
@@ -882,8 +882,8 @@ mod tests {
             "impl<K, V> Map<K, V> with Index<K, V> { fun index(&self, key: K) -> &V {} }",
         );
         match &item.kind {
-            ItemKind::Extend(e) => {
-                assert_eq!(e.extend_generics.len(), 2);
+            ItemKind::ImplBlock(e) => {
+                assert_eq!(e.impl_generics.len(), 2);
                 let TyKind::Path { args, .. } = &e.self_ty.kind else {
                     panic!(
                         "expected `Map<K, V>` to parse as a path type, got {:?}",
@@ -904,8 +904,8 @@ mod tests {
     fn parses_extend_without_trait() {
         let item = parse_item("impl Box<i32> { fun get(&self) {} }");
         match &item.kind {
-            ItemKind::Extend(e) => {
-                assert!(e.extend_generics.is_empty());
+            ItemKind::ImplBlock(e) => {
+                assert!(e.impl_generics.is_empty());
                 assert!(e.trait_path.is_none());
                 assert!(e.trait_generics.is_none());
                 assert_eq!(e.methods.len(), 1);
@@ -918,7 +918,7 @@ mod tests {
     fn parses_extend_on_a_primitive() {
         let item = parse_item("impl i32 { fun get(&self) {} }");
         match item.kind {
-            ItemKind::Extend(e) => {
+            ItemKind::ImplBlock(e) => {
                 let TyKind::Path { path, args } = &e.self_ty.kind else {
                     panic!(
                         "expected `i32` to parse as a path type, got {:?}",
@@ -937,7 +937,7 @@ mod tests {
     fn parses_extend_on_a_primitive_with_a_trait() {
         let item = parse_item("impl bool with Show { fun show(&self) {} }");
         match item.kind {
-            ItemKind::Extend(e) => {
+            ItemKind::ImplBlock(e) => {
                 let TyKind::Path { path, .. } = &e.self_ty.kind else {
                     panic!(
                         "expected `bool` to parse as a path type, got {:?}",
@@ -955,7 +955,7 @@ mod tests {
     fn parses_extend_on_a_tuple() {
         let item = parse_item("impl (i32, i32) { fun get(&self) {} }");
         match item.kind {
-            ItemKind::Extend(e) => {
+            ItemKind::ImplBlock(e) => {
                 assert!(matches!(e.self_ty.kind, TyKind::Tuple(_)));
             }
             other => panic!("expected an impl item, got {other:?}"),
@@ -966,7 +966,7 @@ mod tests {
     fn parses_extend_on_an_array() {
         let item = parse_item("impl [i32; 4] { fun get(&self) {} }");
         match item.kind {
-            ItemKind::Extend(e) => {
+            ItemKind::ImplBlock(e) => {
                 assert!(matches!(e.self_ty.kind, TyKind::Array { .. }));
             }
             other => panic!("expected an impl item, got {other:?}"),
@@ -977,7 +977,7 @@ mod tests {
     fn parses_extend_on_a_reference() {
         let item = parse_item("impl &i32 { fun get(&self) {} }");
         match item.kind {
-            ItemKind::Extend(e) => {
+            ItemKind::ImplBlock(e) => {
                 assert!(matches!(e.self_ty.kind, TyKind::Ref { .. }));
             }
             other => panic!("expected an impl item, got {other:?}"),
@@ -988,7 +988,7 @@ mod tests {
     fn parses_extend_on_a_function_type() {
         let item = parse_item("impl fun(i32) -> i32 { fun get(&self) {} }");
         match item.kind {
-            ItemKind::Extend(e) => {
+            ItemKind::ImplBlock(e) => {
                 assert!(matches!(e.self_ty.kind, TyKind::Function { .. }));
             }
             other => panic!("expected an impl item, got {other:?}"),
@@ -999,7 +999,7 @@ mod tests {
     fn parses_extend_on_an_iso() {
         let item = parse_item("impl iso i32 { fun get(&self) {} }");
         match item.kind {
-            ItemKind::Extend(e) => {
+            ItemKind::ImplBlock(e) => {
                 assert!(matches!(e.self_ty.kind, TyKind::Iso(_)));
             }
             other => panic!("expected an impl item, got {other:?}"),

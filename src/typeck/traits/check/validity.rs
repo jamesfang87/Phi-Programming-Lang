@@ -44,7 +44,7 @@ impl<'hir> Typeck<'hir> {
 
     /// Checks that the extended type supplies as many arguments as its declaration takes.
     fn check_extended_type_arity(&mut self, block: DefId) {
-        let self_ty = self.extended_type(block);
+        let self_ty = self.implemented_type(block);
         let span = self.hir.ty(self.hir.extend(block).self_ty).span;
         if let TyKind::Adt { def, args } = self.tcx.kind(self_ty).clone() {
             self.check_arg_count(def, args.len(), span);

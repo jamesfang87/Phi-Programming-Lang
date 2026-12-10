@@ -4,7 +4,7 @@ use crate::ast::{Ident, Symbol};
 use crate::driver::cli::Mode;
 use crate::driver::source::SrcSpan;
 use crate::hir::{DefId, Hir, HirId};
-use crate::mir::lower::Task;
+use crate::mir::lower::LoweringTask;
 use crate::mir::{
     AnyMode, BasicBlock, BasicBlockData, Body, BodyKind, Local, LocalDecl, Place, Statement,
     StatementId, StatementKind, Terminator, TerminatorKind,
@@ -56,7 +56,7 @@ pub(crate) struct BodyLowerCtx<'a> {
 
     block_scopes: Vec<Vec<ExitObligation>>,
 
-    pub(crate) discovered: Vec<Task>,
+    pub(crate) discovered: Vec<LoweringTask>,
 
     pub(crate) coerced: HashSet<HirId>,
 }
@@ -275,7 +275,7 @@ impl<'a> BodyLowerCtx<'a> {
         self.obligations_since(0)
     }
 
-    pub(crate) fn discover(&mut self, task: Task) {
+    pub(crate) fn discover(&mut self, task: LoweringTask) {
         self.discovered.push(task);
     }
 

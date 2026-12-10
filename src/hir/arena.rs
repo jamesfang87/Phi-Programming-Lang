@@ -3,7 +3,7 @@ use crate::hir::HirId;
 use crate::hir::block::{Block, Stmt};
 use crate::hir::expr::Expr;
 use crate::hir::items::{
-    Closure, ClosureParam, Enum, Extend, Field, Function, Generic, Import, Module, Param,
+    Closure, ClosureParam, Enum, Field, Function, Generic, ImplBlock, Import, Module, Param,
     SelfParam, Struct, Trait, Variant,
 };
 use crate::hir::pat::{Arm, Pat};
@@ -34,7 +34,7 @@ pub enum OwnerNode {
     Struct(Struct),
     Enum(Enum),
     Trait(Trait),
-    Extend(Extend),
+    ImplBlock(ImplBlock),
     Closure(Closure),
 }
 
@@ -98,7 +98,7 @@ node_dispatch!(OwnerNode {
     field Struct,
     field Enum,
     field Trait,
-    field Extend,
+    field ImplBlock,
     field Closure,
 });
 

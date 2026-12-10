@@ -9,7 +9,7 @@ use crate::diagnostics::nameres::{
 use crate::diagnostics::spelling;
 use crate::driver::source::SrcSpan;
 use crate::nameres::res::PrimTy;
-use crate::nameres::res::{Local, Res, TyDef, Type};
+use crate::nameres::res::{LocalRes, Res, TyDefRes, TypeRes};
 use crate::session::Session;
 
 const CORE_PRELUDE_PATH: [&str; 2] = ["core", "prelude"];
@@ -37,7 +37,7 @@ const PRIMITIVE_TYPES: [(&str, PrimTy); 14] = [
 ];
 
 enum SelfScope {
-    Defined(Type),
+    Defined(TypeRes),
     Unresolved,
 }
 
@@ -50,8 +50,8 @@ enum Namespace {
 
 pub struct SymbolTable<'ast> {
     session: &'ast Session,
-    local_scopes: Vec<HashMap<Symbol, Local>>,
-    generic_scopes: Vec<HashMap<Symbol, Type>>,
+    local_scopes: Vec<HashMap<Symbol, LocalRes>>,
+    generic_scopes: Vec<HashMap<Symbol, TypeRes>>,
     self_scopes: Vec<SelfScope>,
     module_scopes: HashMap<NodeId, ModuleScope>,
 
@@ -62,7 +62,7 @@ pub struct SymbolTable<'ast> {
 
 struct ModuleScope {
     functions: HashMap<Symbol, NodeId>,
-    types: HashMap<Symbol, TyDef>,
+    types: HashMap<Symbol, TyDefRes>,
     mods: HashMap<Symbol, NodeId>,
 }
 
@@ -84,7 +84,7 @@ impl ModuleScope {
         }
     }
 
-    fn insert_type(&mut self, session: &Session, name: Ident, def: TyDef) {
+    fn insert_type(&mut self, session: &Session, name: Ident, def: TyDefRes) {
         match self.types.entry(name.text) {
             Entry::Occupied(_) => report_conflict(session, name),
             Entry::Vacant(e) => {
@@ -164,14 +164,16 @@ impl<'ast> SymbolTable<'ast> {
             match &item.kind {
                 ItemKind::Function(f) => scope.insert_function(self.session, f.name, item.id),
                 ItemKind::Struct(s) => {
-                    scope.insert_type(self.session, s.name, TyDef::Struct(item.id))
+                    scope.insert_type(self.session, s.name, TyDefRes::Struct(item.id))
                 }
-                ItemKind::Enum(e) => scope.insert_type(self.session, e.name, TyDef::Enum(item.id)),
+                ItemKind::Enum(e) => {
+                    scope.insert_type(self.session, e.name, TyDefRes::Enum(item.id))
+                }
                 ItemKind::Trait(t) => {
-                    scope.insert_type(self.session, t.name, TyDef::Trait(item.id))
+                    scope.insert_type(self.session, t.name, TyDefRes::Trait(item.id))
                 }
                 // `impl` blocks are unnamed, so neither namespace can hold them.
-                ItemKind::Extend(_) => {}
+                ItemKind::ImplBlock(_) => {}
                 ItemKind::Error => {}
             }
         }
@@ -420,7 +422,7 @@ impl<'ast> SymbolTable<'ast> {
             .map(|id| (module, id))
     }
 
-    fn resolve_import_type_path(&self, base: NodeId, path: &Path) -> Option<(NodeId, TyDef)> {
+    fn resolve_import_type_path(&self, base: NodeId, path: &Path) -> Option<(NodeId, TyDefRes)> {
         let (name, modules) = path.segments.split_last()?;
         let module = self.walk_modules(base, modules)?;
         self.lookup_type(module, name.text).map(|def| (module, def))
@@ -486,14 +488,14 @@ impl<'ast> SymbolTable<'ast> {
         let prefix_path = Path {
             segments: prefix.to_vec(),
         };
-        let Type::Def(def) = self.probe_type_path(from, &prefix_path)? else {
+        let TypeRes::Def(def) = self.probe_type_path(from, &prefix_path)? else {
             return None;
         };
 
         for module_id in self.ast.mod_ids() {
             let module = self.ast.module(module_id);
             for item in &module.items {
-                let ItemKind::Extend(extend) = &item.kind else {
+                let ItemKind::ImplBlock(extend) = &item.kind else {
                     continue;
                 };
                 let TyKind::Path {
@@ -502,7 +504,8 @@ impl<'ast> SymbolTable<'ast> {
                 else {
                     continue;
                 };
-                let Some(Type::Def(extend_def)) = self.probe_type_path(module_id, self_path) else {
+                let Some(TypeRes::Def(extend_def)) = self.probe_type_path(module_id, self_path)
+                else {
                     continue;
                 };
                 if extend_def != def {
@@ -525,12 +528,12 @@ impl<'ast> SymbolTable<'ast> {
 
     /// Looks up [`path`] in the type namespace
     /// Returns Res::Type if it is found, None otherwise
-    pub fn probe_type_path(&self, from: NodeId, path: &Path) -> Option<Type> {
+    pub fn probe_type_path(&self, from: NodeId, path: &Path) -> Option<TypeRes> {
         let (last, prefix) = path.segments.split_last()?;
 
         if prefix.is_empty() {
             if let Some(prim) = is_prim_ty(self.session, last.text) {
-                return Some(Type::Prim(prim));
+                return Some(TypeRes::Prim(prim));
             }
             if let Some(generic) = self.lookup_generic(last.text) {
                 return Some(generic);
@@ -541,7 +544,7 @@ impl<'ast> SymbolTable<'ast> {
             let module = self.walk_modules(base, prefix)?;
             let def = self.lookup_type(module, last.text)?;
             self.is_visible_from(from, module, self.visibility(def.node_id()))
-                .then_some(Type::Def(def))
+                .then_some(TypeRes::Def(def))
         })
     }
 
@@ -577,7 +580,7 @@ impl<'ast> SymbolTable<'ast> {
     /// We special case this since the type for a `dyn T` must be a Trait
     pub fn lookup_dyn_path(&self, from: NodeId, path: &Path) -> Res {
         match self.lookup_type_path(from, path) {
-            Res::Type(ty @ Type::Def(TyDef::Trait(_))) => Res::Type(ty),
+            Res::Type(ty @ TypeRes::Def(TyDefRes::Trait(_))) => Res::Type(ty),
             Res::Err => Res::Err,
             _ => {
                 report_dyn_not_trait(self.session, path.span());
@@ -640,7 +643,7 @@ impl<'ast> SymbolTable<'ast> {
             .copied()
     }
 
-    pub fn lookup_type(&self, module: NodeId, name: Symbol) -> Option<TyDef> {
+    pub fn lookup_type(&self, module: NodeId, name: Symbol) -> Option<TyDefRes> {
         self.module_scopes.get(&module)?.types.get(&name).copied()
     }
 
@@ -809,14 +812,14 @@ impl<'ast> SymbolTable<'ast> {
         self.local_scopes.pop();
     }
 
-    pub fn insert_local(&mut self, name: Ident, local: Local) {
+    pub fn insert_local(&mut self, name: Ident, local: LocalRes) {
         self.local_scopes
             .last_mut()
             .expect("insert_local requires an open scope")
             .insert(name.text, local);
     }
 
-    pub fn lookup_local(&self, name: Symbol) -> Option<Local> {
+    pub fn lookup_local(&self, name: Symbol) -> Option<LocalRes> {
         self.local_scopes
             .iter()
             .rev()
@@ -833,27 +836,27 @@ impl<'ast> SymbolTable<'ast> {
         self.generic_scopes.pop();
     }
 
-    pub fn insert_generic(&mut self, name: Symbol, ty: Type) {
+    pub fn insert_generic(&mut self, name: Symbol, ty: TypeRes) {
         self.generic_scopes
             .last_mut()
             .expect("insert_generic requires an open generic scope")
             .insert(name, ty);
     }
 
-    pub fn lookup_generic(&self, name: Symbol) -> Option<Type> {
+    pub fn lookup_generic(&self, name: Symbol) -> Option<TypeRes> {
         self.generic_scopes
             .iter()
             .rev()
             .find_map(|s| s.get(&name).copied())
     }
 
-    pub fn lookup_generic_locally(&self, name: Symbol) -> Option<Type> {
+    pub fn lookup_generic_locally(&self, name: Symbol) -> Option<TypeRes> {
         self.generic_scopes.last()?.get(&name).copied()
     }
 
     //-------------------------------------------------------------------------
 
-    pub fn insert_self(&mut self, ty: Type) {
+    pub fn insert_self(&mut self, ty: TypeRes) {
         self.self_scopes.push(SelfScope::Defined(ty));
     }
 
@@ -869,7 +872,7 @@ impl<'ast> SymbolTable<'ast> {
 
     /// Returns the current self entry if present and None if not
     #[cfg(test)]
-    pub fn lookup_self(&self) -> Option<Type> {
+    pub fn lookup_self(&self) -> Option<TypeRes> {
         match self.self_scopes.last() {
             Some(SelfScope::Defined(ty)) => Some(*ty),
             _ => None,

@@ -129,7 +129,7 @@ impl<'hir> Typeck<'hir> {
     pub fn collect_extend(&mut self, extend: DefId) {
         let hir: &'hir Hir = self.hir;
         let extend_node = hir.extend(extend);
-        self.collect_generics(&extend_node.extend_generics);
+        self.collect_generics(&extend_node.impl_generics);
         self.lower_extend_self_ty(extend_node.self_ty);
         let trait_generics = extend_node.trait_generics.clone();
         let trait_arguments = self.lower_tys(&trait_generics);

@@ -57,7 +57,7 @@ fn defined_name(session: &Session, hir: &Hir, def: DefId) -> &'static str {
         OwnerNode::Struct(s) => s.name.text,
         OwnerNode::Enum(e) => e.name.text,
         OwnerNode::Trait(t) => t.name.text,
-        OwnerNode::Extend(_) | OwnerNode::Module(_) | OwnerNode::Closure(_) => {
+        OwnerNode::ImplBlock(_) | OwnerNode::Module(_) | OwnerNode::Closure(_) => {
             unreachable!("only a named definition is ever applied to generic arguments")
         }
     };
@@ -70,7 +70,7 @@ fn defined_span(hir: &Hir, def: DefId) -> SrcSpan {
         OwnerNode::Struct(s) => s.name.span,
         OwnerNode::Enum(e) => e.name.span,
         OwnerNode::Trait(t) => t.name.span,
-        OwnerNode::Extend(_) | OwnerNode::Module(_) | OwnerNode::Closure(_) => {
+        OwnerNode::ImplBlock(_) | OwnerNode::Module(_) | OwnerNode::Closure(_) => {
             unreachable!("only a named definition is ever applied to generic arguments")
         }
     }

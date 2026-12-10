@@ -49,37 +49,37 @@ impl PrimTy {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Res {
-    Type(Type),
-    Local(Local),
+    Type(TypeRes),
+    Local(LocalRes),
     Function(NodeId),
-    SelfTy(Type),
+    SelfTy(TypeRes),
     Err,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Type {
+pub enum TypeRes {
     Prim(PrimTy),
     Generic(NodeId),
-    Def(TyDef),
+    Def(TyDefRes),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TyDef {
+pub enum TyDefRes {
     Struct(NodeId),
     Enum(NodeId),
     Trait(NodeId),
 }
 
-impl TyDef {
+impl TyDefRes {
     pub fn node_id(self) -> NodeId {
         match self {
-            TyDef::Struct(id) | TyDef::Enum(id) | TyDef::Trait(id) => id,
+            TyDefRes::Struct(id) | TyDefRes::Enum(id) | TyDefRes::Trait(id) => id,
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Local {
+pub enum LocalRes {
     Param(NodeId),
     SelfParam(NodeId),
     Variable(NodeId),

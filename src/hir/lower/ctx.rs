@@ -5,11 +5,11 @@ use crate::hir::builder::DefIdAllocator;
 use crate::hir::ids::{DefId, HirId};
 use crate::hir::lower::owner::OwnerLowerer;
 use crate::hir::{
-    Arena, AssociatedType, AssociatedTypeDef, Enum, Extend, Function, Generic, Hir, Local, Module,
-    Node, OwnerNode, Res, Struct, Trait, TyDef, Type,
+    Arena, AssociatedType, AssociatedTypeDef, Enum, Function, Generic, Hir, ImplBlock, Local,
+    Module, Node, OwnerNode, Res, Struct, Trait, TyDef, Type,
 };
 use crate::nameres::NameResolutions;
-use crate::nameres::{Local as SLocal, Res as SRes, TyDef as STyDef, Type as SType};
+use crate::nameres::{LocalRes as SLocal, Res as SRes, TyDefRes as STyDef, TypeRes as SType};
 use crate::session::Session;
 
 pub(super) struct LoweringCtx<'res> {
@@ -125,7 +125,7 @@ impl<'res> LoweringCtx<'res> {
             | ast::ItemKind::Struct(_)
             | ast::ItemKind::Enum(_)
             | ast::ItemKind::Trait(_)
-            | ast::ItemKind::Extend(_) => self.def_id_allocator.alloc(Some(module)),
+            | ast::ItemKind::ImplBlock(_) => self.def_id_allocator.alloc(Some(module)),
             ast::ItemKind::Error => {
                 return;
             }
@@ -138,7 +138,7 @@ impl<'res> LoweringCtx<'res> {
                     self.prealloc_method(method, def_id);
                 }
             }
-            ast::ItemKind::Extend(e) => {
+            ast::ItemKind::ImplBlock(e) => {
                 for method in &e.methods {
                     self.prealloc_method(method, def_id);
                 }
@@ -199,7 +199,7 @@ impl<'res> LoweringCtx<'res> {
                 let method_ids = self.method_def_ids(&t.functions);
                 Some(self.lower_trait(item_id, method_ids, t))
             }
-            ast::ItemKind::Extend(e) => {
+            ast::ItemKind::ImplBlock(e) => {
                 let item_id = self.def_ids[&item.id];
                 let method_ids = self.method_def_ids(&e.methods);
                 Some(self.lower_extend(item.id, item_id, method_ids, e))
@@ -322,11 +322,11 @@ impl<'res> LoweringCtx<'res> {
         node_id: NodeId,
         item_id: DefId,
         method_ids: Vec<DefId>,
-        e: &ast::Extend,
+        e: &ast::ImplBlock,
     ) -> DefId {
         let mut ow = OwnerLowerer::new(self, item_id);
         let root = ow.root();
-        let extend_generics = ow.lower_generics(&e.extend_generics);
+        let impl_generics = ow.lower_generics(&e.impl_generics);
         let self_ty = ow.lower_ty(&e.self_ty);
         let trait_generics = e
             .trait_generics
@@ -350,9 +350,9 @@ impl<'res> LoweringCtx<'res> {
             .collect();
         ow.fill(
             root,
-            OwnerNode::Extend(Extend {
+            OwnerNode::ImplBlock(ImplBlock {
                 hir_id: root,
-                extend_generics,
+                impl_generics,
                 self_ty,
                 trait_generics,
                 trait_path,

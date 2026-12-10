@@ -19,7 +19,7 @@ const INSTANTIATION_LIMIT: usize = 4096;
 /// The shared state of one monomorphization run: the type context being extended with each
 /// instance's concrete types, the generic program, and the instances already emitted and newly
 /// discovered.
-struct InstantiationCx<'a> {
+struct InstantiationCtx<'a> {
     tcx: &'a mut TyCtx,
     program: &'a Mir,
     output: &'a mut HashMap<Instance, Body>,
@@ -180,7 +180,7 @@ fn instantiate_instance(
         return;
     };
     let substitution = build_subst(generic_body, &instance.args, instance.self_ty);
-    let mut cx = InstantiationCx {
+    let mut cx = InstantiationCtx {
         tcx,
         program,
         output,
@@ -208,7 +208,7 @@ fn body_mentions_generic(tcx: &TyCtx, body: &Body) -> bool {
         .any(|decl| subst::mentions_generic(tcx, decl.ty))
 }
 
-impl InstantiationCx<'_> {
+impl InstantiationCtx<'_> {
     /// Returns `generic_body` with every generic type and `Self` replaced by `instance`'s
     /// arguments and self type.
     fn process_body(
@@ -258,7 +258,7 @@ impl InstantiationCx<'_> {
                     continue;
                 };
                 let Some(args) = info
-                    .extend_generics
+                    .impl_generics
                     .iter()
                     .map(|&generic| bindings.get(&generic).copied())
                     .collect::<Option<Vec<Ty>>>()
@@ -621,7 +621,7 @@ fn redirect_trait_default(
     let (info, binds) = find_matching_vtable(program, tcx, trait_owner, self_ty, trait_args)?;
     let impl_method = info.methods[index as usize]?;
     let mut redirected: Vec<Ty> = info
-        .extend_generics
+        .impl_generics
         .iter()
         .map(|generic| binds[generic])
         .collect();

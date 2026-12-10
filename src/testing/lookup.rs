@@ -40,7 +40,9 @@ pub fn first_trait(hir: &Hir) -> DefId {
 }
 
 pub fn first_extend(hir: &Hir) -> DefId {
-    first_item(hir, "impl block", |def| matches!(def, OwnerNode::Extend(_)))
+    first_item(hir, "impl block", |def| {
+        matches!(def, OwnerNode::ImplBlock(_))
+    })
 }
 
 pub fn first_extend_method(hir: &Hir) -> DefId {
@@ -84,7 +86,10 @@ mod tests {
             OwnerNode::Enum(_)
         ));
         assert!(matches!(hir.def(first_trait(&hir)), OwnerNode::Trait(_)));
-        assert!(matches!(hir.def(first_extend(&hir)), OwnerNode::Extend(_)));
+        assert!(matches!(
+            hir.def(first_extend(&hir)),
+            OwnerNode::ImplBlock(_)
+        ));
         assert!(matches!(
             hir.def(first_function(&hir)),
             OwnerNode::Function(_)

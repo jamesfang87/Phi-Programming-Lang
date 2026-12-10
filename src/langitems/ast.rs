@@ -4,7 +4,7 @@ use super::LangItem;
 use crate::ast::{Ident, NodeId, Path};
 use crate::diagnostics::langitems::report_missing;
 use crate::driver::source::SrcSpan;
-use crate::nameres::res::{Res, Type as AstType};
+use crate::nameres::res::{Res, TypeRes as AstType};
 use crate::nameres::symbol_table::SymbolTable;
 use crate::session::Session;
 

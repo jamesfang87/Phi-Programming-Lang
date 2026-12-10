@@ -42,8 +42,8 @@ impl<'a> DisplayCtx<'a> {
         self.session
     }
 
-    pub fn show<T: Pretty>(&self, value: T) -> Show<'a, T> {
-        Show { cx: *self, value }
+    pub fn show<T: Pretty>(&self, value: T) -> PrettyShow<'a, T> {
+        PrettyShow { cx: *self, value }
     }
 }
 
@@ -51,12 +51,12 @@ pub trait Pretty {
     fn pretty(&self, f: &mut fmt::Formatter<'_>, cx: &DisplayCtx<'_>) -> fmt::Result;
 }
 
-pub struct Show<'a, T> {
+pub struct PrettyShow<'a, T> {
     cx: DisplayCtx<'a>,
     value: T,
 }
 
-impl<T: Pretty> fmt::Display for Show<'_, T> {
+impl<T: Pretty> fmt::Display for PrettyShow<'_, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.value.pretty(f, &self.cx)
     }

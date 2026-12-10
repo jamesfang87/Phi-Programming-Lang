@@ -14,7 +14,7 @@ use crate::hir::{DefId, ExprKind, Hir, HirId, Node, OwnerNode};
 use crate::session::Session;
 use crate::typeck::check::expr::DerefTarget;
 use crate::typeck::results::TypeResolutions;
-use crate::typeck::traits::collect::ExtendIndex;
+use crate::typeck::traits::collect::ImplIndex;
 use crate::typeck::traits::solve::Obligation;
 use crate::typeck::ty::adt;
 use crate::typeck::ty::ctx::TyCtx;
@@ -29,7 +29,7 @@ pub struct Typeck<'hir> {
     types: TypeResolutions,
     unifier: Unifier,
 
-    extends: ExtendIndex,
+    extends: ImplIndex,
 
     pending_trait_bounds: BTreeMap<DefId, Vec<Obligation>>,
 }
@@ -44,7 +44,7 @@ impl<'hir> Typeck<'hir> {
             tcx,
             types: TypeResolutions::new(),
             unifier: Unifier::new(),
-            extends: ExtendIndex::new(),
+            extends: ImplIndex::new(),
             pending_trait_bounds: BTreeMap::new(),
         }
     }
@@ -168,7 +168,7 @@ fn collect_drop_methods(checker: &Typeck<'_>) -> HashMap<DefId, DefId> {
         if trait_ref.def != drop_trait {
             continue;
         }
-        let TyKind::Adt { def, .. } = *checker.tcx.kind(checker.extended_type(block)) else {
+        let TyKind::Adt { def, .. } = *checker.tcx.kind(checker.implemented_type(block)) else {
             continue;
         };
         let Some(method) = checker.get_method_in_block(block, checker.session.intern("drop"))

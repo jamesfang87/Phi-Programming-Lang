@@ -157,7 +157,7 @@ impl<'hir> Typeck<'hir> {
 
         let introduces_the_trait = match self.hir.def(introducer) {
             OwnerNode::Trait(_) => introducer == trait_def,
-            OwnerNode::Extend(extend) => extend
+            OwnerNode::ImplBlock(extend) => extend
                 .trait_path
                 .as_ref()
                 .is_some_and(|path| path.res == Res::Type(Type::Def(TyDef::Trait(trait_def)))),
@@ -186,7 +186,7 @@ impl<'hir> Typeck<'hir> {
                     }
                 }
             }
-            OwnerNode::Extend(extend) => {
+            OwnerNode::ImplBlock(extend) => {
                 if let Some(definition) = extend
                     .associated_types
                     .iter()
@@ -197,7 +197,7 @@ impl<'hir> Typeck<'hir> {
                 }
 
                 if let Some(default) = self.trait_default_for(introducer, name) {
-                    let self_ty = self.extended_type(introducer);
+                    let self_ty = self.implemented_type(introducer);
                     return self.subst_sig_ty(default, &HashMap::new(), self_ty);
                 }
 
@@ -235,7 +235,7 @@ impl<'hir> Typeck<'hir> {
         let blocks: Vec<DefId> = self
             .hir
             .def_ids()
-            .filter(|&def| matches!(self.hir.def(def), OwnerNode::Extend(_)))
+            .filter(|&def| matches!(self.hir.def(def), OwnerNode::ImplBlock(_)))
             .collect();
 
         for block in blocks {
@@ -260,7 +260,7 @@ impl<'hir> Typeck<'hir> {
                 (
                     implements_trait,
                     extend.self_ty,
-                    extend.extend_generics.clone(),
+                    extend.impl_generics.clone(),
                     definition,
                     default,
                 )
@@ -563,7 +563,7 @@ impl<'hir> Typeck<'hir> {
                 OwnerNode::Struct(_)
                     | OwnerNode::Enum(_)
                     | OwnerNode::Trait(_)
-                    | OwnerNode::Extend(_)
+                    | OwnerNode::ImplBlock(_)
             ) {
                 return Some(introducer);
             }
@@ -588,7 +588,7 @@ impl<'hir> Typeck<'hir> {
                 self.adt_of_own_params(introducer, &params)
             }
             OwnerNode::Trait(_) => self.tcx.mk_self_param(introducer),
-            OwnerNode::Extend(extend) => {
+            OwnerNode::ImplBlock(extend) => {
                 if mentions_self(self.hir, extend.self_ty) {
                     report_self_cycle(self.session, span);
                     return self.tcx.error();
@@ -752,7 +752,7 @@ mod tests {
                 OwnerNode::Enum(e) => &e.generics,
                 OwnerNode::Trait(t) => &t.generics,
                 OwnerNode::Function(f) => &f.generics,
-                OwnerNode::Extend(e) => &e.extend_generics,
+                OwnerNode::ImplBlock(e) => &e.impl_generics,
                 _ => panic!("this definition declares no generics"),
             };
             self.ty(generics[i])

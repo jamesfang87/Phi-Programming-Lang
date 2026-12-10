@@ -100,7 +100,7 @@ impl<'hir> Typeck<'hir> {
     /// Records the bounds the extended type's declaration requires of the arguments it was
     /// applied to. Only an ADT has such a declaration.
     fn register_extended_type_bounds(&mut self, block: DefId) {
-        let self_ty = self.extended_type(block);
+        let self_ty = self.implemented_type(block);
         let span = self.hir.ty(self.hir.extend(block).self_ty).span;
         if let TyKind::Adt { def, args } = self.tcx.kind(self_ty).clone() {
             self.register_bound_obligations(def, &args, span, block);

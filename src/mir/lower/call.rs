@@ -5,7 +5,7 @@ use crate::driver::source::SrcSpan;
 use crate::hir::{AccessArgs, DefId, ExprId, ExprKind, HirId, Res};
 use crate::langitems::LangItem;
 use crate::mir::lower::ctx::BodyLowerCtx;
-use crate::mir::lower::{Task, is_any_specialized};
+use crate::mir::lower::{LoweringTask, is_any_specialized};
 use crate::mir::{
     AnyMode, CastKind, ConstKind, Constant, FunRef, LibcFunction, Operand, Place, Projection,
     Rvalue, TerminatorKind,
@@ -668,7 +668,7 @@ impl<'a> BodyLowerCtx<'a> {
         mode: AnyMode,
     ) -> Operand {
         let any_mode = if is_any_specialized(self.tcx, self.types, def) {
-            self.discover(Task::AnySpecialized(def, mode));
+            self.discover(LoweringTask::AnySpecialized(def, mode));
             Some(mode)
         } else {
             None
@@ -861,7 +861,7 @@ impl<'a> BodyLowerCtx<'a> {
             None => self.tcx.unit(),
         };
         let any_mode = if is_any_specialized(self.tcx, self.types, def) {
-            self.discover(Task::AnySpecialized(def, AnyMode::Owned));
+            self.discover(LoweringTask::AnySpecialized(def, AnyMode::Owned));
             Some(AnyMode::Owned)
         } else {
             None

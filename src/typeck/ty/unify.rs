@@ -138,7 +138,7 @@ impl Unifier {
     }
 
     fn occurs(&mut self, tcx: &TyCtx, var: Ty, ty: Ty) -> bool {
-        visitor::walk(&mut Occurs { unifier: self, var }, tcx, ty).is_break()
+        visitor::walk(&mut OccursCheck { unifier: self, var }, tcx, ty).is_break()
     }
 
     fn decompose(&self, tcx: &TyCtx, t: Ty, u: Ty) -> Result<Vec<(Ty, Ty)>, UnifyError> {
@@ -202,12 +202,12 @@ fn expect_float(prim: PrimTy, var: Ty, found: Ty) -> Result<Vec<(Ty, Ty)>, Unify
     }
 }
 
-struct Occurs<'a> {
+struct OccursCheck<'a> {
     unifier: &'a mut Unifier,
     var: Ty,
 }
 
-impl TypeVisitor for Occurs<'_> {
+impl TypeVisitor for OccursCheck<'_> {
     type Output = ();
 
     fn visit(&mut self, _tcx: &TyCtx, ty: Ty) -> ControlFlow<()> {

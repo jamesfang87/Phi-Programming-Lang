@@ -24,7 +24,7 @@ impl<'hir> Typeck<'hir> {
         let Some(trait_ref) = self.extends.trait_of(block).cloned() else {
             return;
         };
-        let self_ty = self.extended_type(block);
+        let self_ty = self.implemented_type(block);
 
         self.check_for_missing_methods(block, &trait_ref, self_ty);
         self.check_provided_methods(block, &trait_ref, self_ty);

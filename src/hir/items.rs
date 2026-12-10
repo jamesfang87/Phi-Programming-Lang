@@ -117,9 +117,9 @@ pub struct AssociatedTypeDef {
 }
 
 #[derive(Debug)]
-pub struct Extend {
+pub struct ImplBlock {
     pub hir_id: HirId,
-    pub extend_generics: Vec<HirId>, // -> Node::Generic
+    pub impl_generics: Vec<HirId>, // -> Node::Generic
     pub self_ty: TyId,
     pub trait_generics: Vec<TyId>,
     pub trait_path: Option<Path>,

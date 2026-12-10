@@ -1,6 +1,6 @@
 use crate::ast::{
-    AccessArgs, Arm, Ast, Block, ClosureParam, Enum, Expr, ExprKind, Extend, Field, Function,
-    Generic, Import, Item, ItemKind, Module, Param, Pat, PatKind, Payload, SelfParam, Stmt,
+    AccessArgs, Arm, Ast, Block, ClosureParam, Enum, Expr, ExprKind, Field, Function, Generic,
+    ImplBlock, Import, Item, ItemKind, Module, Param, Pat, PatKind, Payload, SelfParam, Stmt,
     StmtKind, Struct, Trait, Ty, TyKind, Variant, VariantPayload,
 };
 
@@ -23,7 +23,7 @@ pub trait Visitor<'ast>: Sized {
     fn visit_trait(&mut self, t: &'ast Trait) {
         walk_trait(self, t);
     }
-    fn visit_extend(&mut self, e: &'ast Extend) {
+    fn visit_extend(&mut self, e: &'ast ImplBlock) {
         walk_extend(self, e);
     }
     fn visit_import(&mut self, _import: &'ast Import) {}
@@ -93,7 +93,7 @@ pub fn walk_item<'ast, V: Visitor<'ast>>(v: &mut V, item: &'ast Item) {
         ItemKind::Struct(s) => v.visit_struct(s),
         ItemKind::Enum(e) => v.visit_enum(e),
         ItemKind::Trait(t) => v.visit_trait(t),
-        ItemKind::Extend(e) => v.visit_extend(e),
+        ItemKind::ImplBlock(e) => v.visit_extend(e),
         ItemKind::Error => {}
     }
 }
@@ -148,8 +148,8 @@ pub fn walk_trait<'ast, V: Visitor<'ast>>(v: &mut V, t: &'ast Trait) {
     }
 }
 
-pub fn walk_extend<'ast, V: Visitor<'ast>>(v: &mut V, e: &'ast Extend) {
-    for g in &e.extend_generics {
+pub fn walk_extend<'ast, V: Visitor<'ast>>(v: &mut V, e: &'ast ImplBlock) {
+    for g in &e.impl_generics {
         v.visit_generic(g);
     }
     v.visit_ty(&e.self_ty);

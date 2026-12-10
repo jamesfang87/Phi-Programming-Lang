@@ -7,7 +7,7 @@ use crate::driver::emit_debug;
 use crate::driver::source::{FileOrigin, SrcSpan};
 use crate::lexer::Lexer;
 use crate::nameres::res::PrimTy;
-use crate::nameres::res::{Local, Res, TyDef, Type};
+use crate::nameres::res::{LocalRes, Res, TyDefRes, TypeRes};
 use crate::nameres::resolve;
 use crate::nameres::resolver::Resolver;
 use crate::nameres::results::NameResolutions;
@@ -123,11 +123,11 @@ fn get_returns_the_entry_matching_the_path() {
     let owner = NodeId::next();
     let target = NodeId::next();
     r.record(owner, path(&["Vec"]), Res::Err);
-    r.record(owner, path(&["Show"]), Res::Local(Local::Param(target)));
+    r.record(owner, path(&["Show"]), Res::Local(LocalRes::Param(target)));
 
     assert_eq!(
         r.get(owner, &path(&["Show"])),
-        Some(Res::Local(Local::Param(target)))
+        Some(Res::Local(LocalRes::Param(target)))
     );
     assert_eq!(r.get(owner, &path(&["Vec"])), Some(Res::Err));
 }
@@ -195,7 +195,7 @@ fn collect_puts_a_struct_in_the_type_namespace() {
     let table = SymbolTable::collect(crate::testing::session(), &ast);
     assert!(matches!(
         table.lookup_type(ast.root_id(), crate::testing::intern("S")),
-        Some(TyDef::Struct(_))
+        Some(TyDefRes::Struct(_))
     ));
 }
 
@@ -205,11 +205,11 @@ fn collect_keeps_a_trait_and_an_enum_apart_by_tydef_kind() {
     let table = SymbolTable::collect(crate::testing::session(), &ast);
     assert!(matches!(
         table.lookup_type(ast.root_id(), crate::testing::intern("E")),
-        Some(TyDef::Enum(_))
+        Some(TyDefRes::Enum(_))
     ));
     assert!(matches!(
         table.lookup_type(ast.root_id(), crate::testing::intern("T")),
-        Some(TyDef::Trait(_))
+        Some(TyDefRes::Trait(_))
     ));
 }
 
@@ -369,15 +369,15 @@ fn a_local_shadows_an_outer_one_and_the_outer_is_restored_on_pop() {
     let x = crate::testing::intern("x");
 
     t.push_scope();
-    t.insert_local(ident("x"), Local::Variable(outer));
-    assert_eq!(t.lookup_local(x), Some(Local::Variable(outer)));
+    t.insert_local(ident("x"), LocalRes::Variable(outer));
+    assert_eq!(t.lookup_local(x), Some(LocalRes::Variable(outer)));
 
     t.push_scope();
-    t.insert_local(ident("x"), Local::Variable(inner));
-    assert_eq!(t.lookup_local(x), Some(Local::Variable(inner)));
+    t.insert_local(ident("x"), LocalRes::Variable(inner));
+    assert_eq!(t.lookup_local(x), Some(LocalRes::Variable(inner)));
 
     t.pop_scope();
-    assert_eq!(t.lookup_local(x), Some(Local::Variable(outer)));
+    assert_eq!(t.lookup_local(x), Some(LocalRes::Variable(outer)));
     t.pop_scope();
     assert_eq!(t.lookup_local(x), None);
 }
@@ -389,11 +389,11 @@ fn rebinding_in_one_scope_overwrites_rather_than_conflicting() {
     let first = NodeId::next();
     let second = NodeId::next();
     t.push_scope();
-    t.insert_local(ident("x"), Local::Variable(first));
-    t.insert_local(ident("x"), Local::Variable(second));
+    t.insert_local(ident("x"), LocalRes::Variable(first));
+    t.insert_local(ident("x"), LocalRes::Variable(second));
     assert_eq!(
         t.lookup_local(crate::testing::intern("x")),
-        Some(Local::Variable(second))
+        Some(LocalRes::Variable(second))
     );
 }
 
@@ -405,8 +405,8 @@ fn a_generic_is_visible_inside_its_definition_and_not_outside() {
     let name = crate::testing::intern("T");
 
     t.push_generics();
-    t.insert_generic(name, Type::Generic(g));
-    assert_eq!(t.lookup_generic(name), Some(Type::Generic(g)));
+    t.insert_generic(name, TypeRes::Generic(g));
+    assert_eq!(t.lookup_generic(name), Some(TypeRes::Generic(g)));
     t.pop_generics();
     assert_eq!(t.lookup_generic(name), None);
 }
@@ -420,12 +420,12 @@ fn an_inner_generic_scope_shadows_an_outer_one() {
     let name = crate::testing::intern("T");
 
     t.push_generics();
-    t.insert_generic(name, Type::Generic(outer));
+    t.insert_generic(name, TypeRes::Generic(outer));
     t.push_generics();
-    t.insert_generic(name, Type::Generic(inner));
-    assert_eq!(t.lookup_generic(name), Some(Type::Generic(inner)));
+    t.insert_generic(name, TypeRes::Generic(inner));
+    assert_eq!(t.lookup_generic(name), Some(TypeRes::Generic(inner)));
     t.pop_generics();
-    assert_eq!(t.lookup_generic(name), Some(Type::Generic(outer)));
+    assert_eq!(t.lookup_generic(name), Some(TypeRes::Generic(outer)));
 }
 
 #[test]
@@ -434,8 +434,8 @@ fn self_reads_the_innermost_scope_and_is_none_when_the_stack_is_empty() {
     let mut t = SymbolTable::new(crate::testing::session(), &ast);
     let s = NodeId::next();
     assert_eq!(t.lookup_self(), None);
-    t.insert_self(Type::Def(TyDef::Struct(s)));
-    assert_eq!(t.lookup_self(), Some(Type::Def(TyDef::Struct(s))));
+    t.insert_self(TypeRes::Def(TyDefRes::Struct(s)));
+    assert_eq!(t.lookup_self(), Some(TypeRes::Def(TyDefRes::Struct(s))));
     t.pop_self();
     assert_eq!(t.lookup_self(), None);
 }
@@ -499,7 +499,7 @@ fn a_primitive_resolves_before_anything_else_in_type_position() {
     let table = SymbolTable::new(crate::testing::session(), &ast);
     assert_eq!(
         table.lookup_type_path(ast.root_id(), &path(&["i32"])),
-        Res::Type(Type::Prim(PrimTy::I32))
+        Res::Type(TypeRes::Prim(PrimTy::I32))
     );
 }
 
@@ -510,15 +510,15 @@ fn a_generic_shadows_a_module_level_type() {
     let app = module_by_path(&ast, &table, &[crate::testing::intern("app")]).unwrap();
     let g = NodeId::next();
     table.push_generics();
-    table.insert_generic(crate::testing::intern("T"), Type::Generic(g));
+    table.insert_generic(crate::testing::intern("T"), TypeRes::Generic(g));
     assert_eq!(
         table.lookup_type_path(app, &path(&["T"])),
-        Res::Type(Type::Generic(g))
+        Res::Type(TypeRes::Generic(g))
     );
     table.pop_generics();
     assert!(matches!(
         table.lookup_type_path(app, &path(&["T"])),
-        Res::Type(Type::Def(TyDef::Struct(_)))
+        Res::Type(TypeRes::Def(TyDefRes::Struct(_)))
     ));
 }
 
@@ -529,10 +529,10 @@ fn a_local_shadows_a_module_level_function_in_value_position() {
     let app = module_by_path(&ast, &table, &[crate::testing::intern("app")]).unwrap();
     let local = NodeId::next();
     table.push_scope();
-    table.insert_local(ident("x"), Local::Variable(local));
+    table.insert_local(ident("x"), LocalRes::Variable(local));
     assert_eq!(
         table.probe_value_path(app, &path(&["x"])),
-        Some(Res::Local(Local::Variable(local)))
+        Some(Res::Local(LocalRes::Variable(local)))
     );
 }
 
@@ -546,7 +546,7 @@ fn a_multi_segment_path_walks_submodules_then_looks_up_the_last_segment() {
     let app = module_by_path(&ast, &table, &[crate::testing::intern("app")]).unwrap();
     assert!(matches!(
         table.lookup_type_path(app, &path(&["inner", "S"])),
-        Res::Type(Type::Def(TyDef::Struct(_)))
+        Res::Type(TypeRes::Def(TyDefRes::Struct(_)))
     ));
 }
 
@@ -566,20 +566,23 @@ fn pushing_generics_leaves_locals_and_self_untouched() {
     let ast = ast_from("fun main() {}");
     let mut t = SymbolTable::new(crate::testing::session(), &ast);
     let local = NodeId::next();
-    let self_def = Type::Def(TyDef::Struct(NodeId::next()));
+    let self_def = TypeRes::Def(TyDefRes::Struct(NodeId::next()));
     let x = crate::testing::intern("x");
 
     t.push_scope();
-    t.insert_local(ident("x"), Local::Variable(local));
+    t.insert_local(ident("x"), LocalRes::Variable(local));
     t.insert_self(self_def);
 
     t.push_generics();
-    t.insert_generic(crate::testing::intern("T"), Type::Generic(NodeId::next()));
-    assert_eq!(t.lookup_local(x), Some(Local::Variable(local)));
+    t.insert_generic(
+        crate::testing::intern("T"),
+        TypeRes::Generic(NodeId::next()),
+    );
+    assert_eq!(t.lookup_local(x), Some(LocalRes::Variable(local)));
     assert_eq!(t.lookup_self(), Some(self_def));
     t.pop_generics();
 
-    assert_eq!(t.lookup_local(x), Some(Local::Variable(local)));
+    assert_eq!(t.lookup_local(x), Some(LocalRes::Variable(local)));
     assert_eq!(t.lookup_self(), Some(self_def));
 }
 
@@ -591,18 +594,18 @@ fn pushing_a_local_scope_or_self_leaves_generics_untouched() {
     let g = NodeId::next();
 
     t.push_generics();
-    t.insert_generic(name, Type::Generic(g));
+    t.insert_generic(name, TypeRes::Generic(g));
 
     t.push_scope();
-    t.insert_local(ident("x"), Local::Variable(NodeId::next()));
-    assert_eq!(t.lookup_generic(name), Some(Type::Generic(g)));
+    t.insert_local(ident("x"), LocalRes::Variable(NodeId::next()));
+    assert_eq!(t.lookup_generic(name), Some(TypeRes::Generic(g)));
     t.pop_scope();
 
-    t.insert_self(Type::Def(TyDef::Struct(NodeId::next())));
-    assert_eq!(t.lookup_generic(name), Some(Type::Generic(g)));
+    t.insert_self(TypeRes::Def(TyDefRes::Struct(NodeId::next())));
+    assert_eq!(t.lookup_generic(name), Some(TypeRes::Generic(g)));
     t.pop_self();
 
-    assert_eq!(t.lookup_generic(name), Some(Type::Generic(g)));
+    assert_eq!(t.lookup_generic(name), Some(TypeRes::Generic(g)));
 }
 
 #[test]
@@ -613,7 +616,7 @@ fn a_bare_trait_path_in_type_position_resolves_to_a_trait() {
     let r = Resolver::new(crate::testing::session(), table, app);
     assert!(matches!(
         r.table.lookup_type_path(app, &path(&["Show"])),
-        Res::Type(Type::Def(TyDef::Trait(_)))
+        Res::Type(TypeRes::Def(TyDefRes::Trait(_)))
     ));
 }
 
@@ -624,7 +627,7 @@ fn dyn_on_a_trait_resolves() {
     let app = module_by_path(&ast, &table, &[crate::testing::intern("app")]).unwrap();
     assert!(matches!(
         table.lookup_dyn_path(app, &path(&["Show"])),
-        Res::Type(Type::Def(TyDef::Trait(_)))
+        Res::Type(TypeRes::Def(TyDefRes::Trait(_)))
     ));
 }
 
@@ -645,14 +648,14 @@ fn self_resolves_to_each_of_struct_enum_trait_and_extend() {
     let table = SymbolTable::new(crate::testing::session(), &ast);
     let mut r = Resolver::new(crate::testing::session(), table, ast.root_id());
     for def in [
-        TyDef::Struct(NodeId::next()),
-        TyDef::Enum(NodeId::next()),
-        TyDef::Trait(NodeId::next()),
+        TyDefRes::Struct(NodeId::next()),
+        TyDefRes::Enum(NodeId::next()),
+        TyDefRes::Trait(NodeId::next()),
     ] {
-        r.table.insert_self(Type::Def(def));
+        r.table.insert_self(TypeRes::Def(def));
         assert_eq!(
             r.table.lookup_self_res(SrcSpan::new(0, 0)),
-            Res::SelfTy(Type::Def(def))
+            Res::SelfTy(TypeRes::Def(def))
         );
         r.table.pop_self();
     }
@@ -667,7 +670,7 @@ fn self_as_an_access_base_records_self_ty() {
     let base = access_base_of_first_let(&ast);
     assert!(matches!(
         r.get(base.id, &path(&["Self"])),
-        Some(Res::SelfTy(Type::Def(TyDef::Enum(_))))
+        Some(Res::SelfTy(TypeRes::Def(TyDefRes::Enum(_))))
     ));
 }
 
@@ -680,7 +683,7 @@ fn a_type_named_outright_is_not_recorded_as_self_ty() {
     let base = access_base_of_first_let(&ast);
     assert!(matches!(
         r.get(base.id, &path(&["Shape"])),
-        Some(Res::Type(Type::Def(TyDef::Enum(_))))
+        Some(Res::Type(TypeRes::Def(TyDefRes::Enum(_))))
     ));
 }
 
@@ -798,13 +801,14 @@ fn find_item(ast: &Ast, pred: impl Fn(&ItemKind) -> bool) -> &Item {
 }
 
 fn extend_item_id(ast: &Ast) -> NodeId {
-    find_item(ast, |kind| matches!(kind, ItemKind::Extend(_))).id
+    find_item(ast, |kind| matches!(kind, ItemKind::ImplBlock(_))).id
 }
 
 fn extend_self_ty_id(ast: &Ast) -> NodeId {
-    let ItemKind::Extend(e) = &find_item(ast, |kind| matches!(kind, ItemKind::Extend(_))).kind
+    let ItemKind::ImplBlock(e) =
+        &find_item(ast, |kind| matches!(kind, ItemKind::ImplBlock(_))).kind
     else {
-        unreachable!("just matched on ItemKind::Extend");
+        unreachable!("just matched on ItemKind::ImplBlock");
     };
     e.self_ty.id
 }
@@ -829,7 +833,7 @@ fn only_function(ast: &Ast) -> &Function {
         for item in &ast.module(mod_id).items {
             match &item.kind {
                 ItemKind::Function(f) => return f,
-                ItemKind::Extend(e) if !e.methods.is_empty() => return &e.methods[0],
+                ItemKind::ImplBlock(e) if !e.methods.is_empty() => return &e.methods[0],
                 ItemKind::Trait(t) if !t.functions.is_empty() => return &t.functions[0],
                 _ => {}
             }
@@ -865,11 +869,11 @@ fn an_extend_blocks_two_paths_are_told_apart_by_what_they_name() {
     let self_ty = extend_self_ty_id(&ast);
     assert!(matches!(
         r.get(self_ty, &path(&["Vec2"])),
-        Some(Res::Type(Type::Def(TyDef::Struct(_))))
+        Some(Res::Type(TypeRes::Def(TyDefRes::Struct(_))))
     ));
     assert!(matches!(
         r.get(item, &path(&["Show"])),
-        Some(Res::Type(Type::Def(TyDef::Trait(_))))
+        Some(Res::Type(TypeRes::Def(TyDefRes::Trait(_))))
     ));
 }
 
@@ -887,7 +891,7 @@ fn an_extend_blocks_two_identical_paths_conflict_and_only_the_adt_path_is_record
     );
     assert!(matches!(
         r.get(self_ty, &path(&["Vec2"])),
-        Some(Res::Type(Type::Def(TyDef::Struct(_))))
+        Some(Res::Type(TypeRes::Def(TyDefRes::Struct(_))))
     ));
     assert_eq!(r.entries(item).len(), 0);
 }
@@ -981,7 +985,7 @@ fn a_path_expression_resolves_to_the_local_it_names() {
     let (expr_id, pat_id) = x_use_and_binding(&ast);
     assert_eq!(
         r.get(expr_id, &path(&["x"])),
-        Some(Res::Local(Local::Variable(pat_id)))
+        Some(Res::Local(LocalRes::Variable(pat_id)))
     );
 }
 
@@ -1004,7 +1008,7 @@ fn an_access_base_falls_back_to_the_type_namespace() {
     let base = access_base_of_first_let(&ast);
     assert!(matches!(
         r.get(base.id, &path(&["Shape"])),
-        Some(Res::Type(Type::Def(TyDef::Enum(_))))
+        Some(Res::Type(TypeRes::Def(TyDefRes::Enum(_))))
     ));
 }
 
@@ -1017,7 +1021,7 @@ fn a_local_shadows_a_type_of_the_same_name_as_an_access_base() {
     let base = access_base_of_first_let(&ast);
     assert!(matches!(
         r.get(base.id, &path(&["Shape"])),
-        Some(Res::Local(Local::Param(_)))
+        Some(Res::Local(LocalRes::Param(_)))
     ));
 }
 
@@ -1050,7 +1054,7 @@ fn a_let_rhs_sees_the_outer_x_not_the_one_it_declares() {
     };
     assert_eq!(
         r.get(init.id, &path(&["x"])),
-        Some(Res::Local(Local::Variable(outer_pat.id)))
+        Some(Res::Local(LocalRes::Variable(outer_pat.id)))
     );
 }
 
@@ -1211,7 +1215,7 @@ fn a_struct_literals_path_resolves_to_its_struct() {
     );
     assert!(matches!(
         r.get(init.id, &path(&["S"])),
-        Some(Res::Type(Type::Def(TyDef::Struct(_))))
+        Some(Res::Type(TypeRes::Def(TyDefRes::Struct(_))))
     ));
 }
 
@@ -1270,7 +1274,7 @@ fn a_variant_record_payloads_shorthand_field_resolves_its_implicit_value() {
         assert!(
             matches!(
                 r.get(field.id, &path(&[name])),
-                Some(Res::Local(Local::Variable(_)))
+                Some(Res::Local(LocalRes::Variable(_)))
             ),
             "expected the shorthand field {name:?} to resolve to a local"
         );

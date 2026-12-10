@@ -187,7 +187,7 @@ impl<'hir> Typeck<'hir> {
         }
 
         // The extended type and every trait argument match under one substitution.
-        let extended = (self.extended_type(block), goal.self_ty);
+        let extended = (self.implemented_type(block), goal.self_ty);
         let args = trait_
             .args
             .iter()
@@ -198,7 +198,7 @@ impl<'hir> Typeck<'hir> {
 
     /// Returns whether `block`'s header applies to `self_ty`.
     pub(crate) fn header_applies(&self, block: DefId, self_ty: Ty) -> Option<HashMap<HirId, Ty>> {
-        self.match_block_header(block, once((self.extended_type(block), self_ty)))
+        self.match_block_header(block, once((self.implemented_type(block), self_ty)))
     }
 
     /// Matches each of `block`'s header types against the closed type beside it.

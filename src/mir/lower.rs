@@ -21,22 +21,22 @@ use crate::typeck::ty::TyKind;
 use crate::typeck::ty::ctx::TyCtx;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) enum Task {
+pub(crate) enum LoweringTask {
     Ordinary(DefId),
     AnySpecialized(DefId, AnyMode),
 }
 
-impl Task {
+impl LoweringTask {
     fn def_id(self) -> DefId {
         match self {
-            Task::Ordinary(def_id) | Task::AnySpecialized(def_id, _) => def_id,
+            LoweringTask::Ordinary(def_id) | LoweringTask::AnySpecialized(def_id, _) => def_id,
         }
     }
 
     fn any_mode(self) -> Option<AnyMode> {
         match self {
-            Task::Ordinary(_) => None,
-            Task::AnySpecialized(_, mode) => Some(mode),
+            LoweringTask::Ordinary(_) => None,
+            LoweringTask::AnySpecialized(_, mode) => Some(mode),
         }
     }
 }
@@ -105,7 +105,7 @@ fn seed_worklist(
     tcx: &TyCtx,
     types: &TypeResolutions,
     erroneous: &HashSet<DefId>,
-) -> Vec<Task> {
+) -> Vec<LoweringTask> {
     let mut worklist = Vec::new();
     for def_id in hir.def_ids() {
         if erroneous.contains(&def_id) {
@@ -119,14 +119,19 @@ fn seed_worklist(
 }
 
 /// Returns the task that lowers `def_id`'s body, or `None` when the def has no body to lower.
-fn body_task(hir: &Hir, tcx: &TyCtx, types: &TypeResolutions, def_id: DefId) -> Option<Task> {
+fn body_task(
+    hir: &Hir,
+    tcx: &TyCtx,
+    types: &TypeResolutions,
+    def_id: DefId,
+) -> Option<LoweringTask> {
     match hir.def(def_id) {
         OwnerNode::Function(function)
             if function.block.is_some() && !is_any_specialized(tcx, types, def_id) =>
         {
-            Some(Task::Ordinary(def_id))
+            Some(LoweringTask::Ordinary(def_id))
         }
-        OwnerNode::Closure(_) => Some(Task::Ordinary(def_id)),
+        OwnerNode::Closure(_) => Some(LoweringTask::Ordinary(def_id)),
         _ => None,
     }
 }
@@ -139,7 +144,7 @@ fn lower_worklist(
     types: &TypeResolutions,
     mode: Mode,
     erroneous: &HashSet<DefId>,
-    worklist: &mut Vec<Task>,
+    worklist: &mut Vec<LoweringTask>,
     bodies: &mut HashMap<(DefId, Option<AnyMode>), Body>,
 ) {
     while let Some(task) = worklist.pop() {

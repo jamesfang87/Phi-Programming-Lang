@@ -122,7 +122,7 @@ pub fn walk_item<'hir, V: Visitor<'hir>>(v: &mut V, def_id: DefId) {
         OwnerNode::Struct(_) => v.visit_struct(def_id),
         OwnerNode::Enum(_) => v.visit_enum(def_id),
         OwnerNode::Trait(_) => v.visit_trait(def_id),
-        OwnerNode::Extend(_) => v.visit_extend(def_id),
+        OwnerNode::ImplBlock(_) => v.visit_extend(def_id),
         OwnerNode::Closure(_) => v.visit_closure(def_id),
     }
 }
@@ -196,11 +196,11 @@ pub fn walk_trait<'hir, V: Visitor<'hir>>(v: &mut V, def_id: DefId) {
 }
 
 pub fn walk_extend<'hir, V: Visitor<'hir>>(v: &mut V, def_id: DefId) {
-    let OwnerNode::Extend(extend) = v.hir().def(def_id) else {
-        unreachable!("root of an Extend owner is always OwnerNode::Extend");
+    let OwnerNode::ImplBlock(extend) = v.hir().def(def_id) else {
+        unreachable!("root of an ImplBlock owner is always OwnerNode::ImplBlock");
     };
 
-    for &id in &extend.extend_generics {
+    for &id in &extend.impl_generics {
         v.visit_generic(id);
     }
 

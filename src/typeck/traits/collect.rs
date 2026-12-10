@@ -45,17 +45,17 @@ fn sort_key(head: &TypeHead) -> (u8, usize) {
 
 /// Every `impl` block, grouped by the type it extends.
 #[derive(Default)]
-pub struct ExtendIndex {
+pub struct ImplIndex {
     /// Type -> all the blocks that implement it, in declaration order.
     by_type: HashMap<TypeHead, Vec<DefId>>,
 
-    /// Extend block -> the trait it implements, when it implements one.
+    /// ImplBlock block -> the trait it implements, when it implements one.
     by_block: HashMap<DefId, TraitRef>,
 }
 
-impl ExtendIndex {
+impl ImplIndex {
     pub fn new() -> Self {
-        ExtendIndex::default()
+        ImplIndex::default()
     }
 
     fn insert(&mut self, head: TypeHead, block: DefId, trait_: Option<TraitRef>) {
@@ -77,7 +77,7 @@ impl ExtendIndex {
     }
 
     /// Returns every type head that has at least one block, in a stable order.
-    pub fn extended_types(&self) -> Vec<TypeHead> {
+    pub fn implemented_types(&self) -> Vec<TypeHead> {
         let mut heads: Vec<TypeHead> = self.by_type.keys().copied().collect();
         heads.sort_unstable_by_key(sort_key);
         heads
@@ -85,7 +85,7 @@ impl ExtendIndex {
 
     /// Returns every block, in the order its type head sorts.
     pub fn all(&self) -> Vec<DefId> {
-        self.extended_types()
+        self.implemented_types()
             .into_iter()
             .flat_map(|head| self.for_type(head).to_vec())
             .collect()
@@ -94,7 +94,7 @@ impl ExtendIndex {
     /// Returns every pair of blocks that implement the same type head. Only these pairs can overlap.
     pub fn pairs_per_type(&self) -> Vec<(DefId, DefId)> {
         let mut pairs = Vec::new();
-        for head in self.extended_types() {
+        for head in self.implemented_types() {
             let bucket = self.for_type(head);
             for (index, &first) in bucket.iter().enumerate() {
                 pairs.extend(bucket[index + 1..].iter().map(|&second| (first, second)));
@@ -116,7 +116,7 @@ impl ExtendIndex {
 
 /// A single `impl` block's header: what it extends, what it implements, and the parameters
 /// left open while matching it.
-pub struct ExtendHeader {
+pub struct ImplHeader {
     /// The block itself, which is what a diagnostic about it points at.
     pub def: DefId,
 
@@ -158,7 +158,7 @@ impl<'hir> Typeck<'hir> {
     fn extend_blocks(&self) -> impl Iterator<Item = DefId> + '_ {
         let hir = self.hir;
         hir.def_ids()
-            .filter(|&def| matches!(hir.def(def), OwnerNode::Extend(_)))
+            .filter(|&def| matches!(hir.def(def), OwnerNode::ImplBlock(_)))
     }
 
     // -----------------------------------------------------------------
@@ -166,17 +166,17 @@ impl<'hir> Typeck<'hir> {
     // -----------------------------------------------------------------
 
     /// Reads `block`'s header out of the places its parts live.
-    pub(crate) fn extend_header(&self, block: DefId) -> ExtendHeader {
-        ExtendHeader {
+    pub(crate) fn extend_header(&self, block: DefId) -> ImplHeader {
+        ImplHeader {
             def: block,
-            self_ty: self.extended_type(block),
+            self_ty: self.implemented_type(block),
             generics: self.declared_generics(block).to_vec(),
             trait_: self.extends.trait_of(block).cloned(),
         }
     }
 
     /// Returns the type `block` extends, with its arguments provided in the header.
-    pub(crate) fn extended_type(&self, block: DefId) -> Ty {
+    pub(crate) fn implemented_type(&self, block: DefId) -> Ty {
         self.types
             .ty_of_def(block)
             .expect("collect_extend records every impl block's self type")
@@ -213,7 +213,7 @@ impl<'hir> Typeck<'hir> {
             OwnerNode::Struct(s) => &s.generics,
             OwnerNode::Enum(e) => &e.generics,
             OwnerNode::Trait(t) => &t.generics,
-            OwnerNode::Extend(e) => &e.extend_generics,
+            OwnerNode::ImplBlock(e) => &e.impl_generics,
             OwnerNode::Module(_) | OwnerNode::Closure(_) => &[],
         }
     }
@@ -354,7 +354,7 @@ impl<'hir> Typeck<'hir> {
             .iter()
             .map(|definition| (definition.name.text, definition.ty))
             .collect::<Vec<_>>();
-        let self_ty = self.extended_type(block);
+        let self_ty = self.implemented_type(block);
 
         for (name, default, name_span) in associated_types {
             if let Some((_, ty)) = definitions.iter().find(|(defined, _)| *defined == name) {
@@ -607,7 +607,7 @@ mod tests {
         let checker = indexed(&hir);
 
         assert!(checker.extends.for_type(foo(&checker)).is_empty());
-        assert!(checker.extends.extended_types().is_empty());
+        assert!(checker.extends.implemented_types().is_empty());
     }
 
     fn foo(checker: &Typeck<'_>) -> TypeHead {

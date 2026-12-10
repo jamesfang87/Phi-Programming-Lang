@@ -70,7 +70,7 @@ impl<'a> BodyLowerCtx<'a> {
         dest: Place,
         span: crate::driver::source::SrcSpan,
     ) {
-        self.discover(crate::mir::lower::Task::Ordinary(def_id));
+        self.discover(crate::mir::lower::LoweringTask::Ordinary(def_id));
         let captures = self.collect_closure_captures(def_id);
         let operands = captures
             .iter()

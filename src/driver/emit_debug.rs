@@ -2,16 +2,18 @@ use std::collections::HashMap;
 
 use crate::ast::visit::{self, Visitor as AstVisitor};
 use crate::ast::{
-    Ast, Expr as AstExpr, Extend as AstExtend, Function as AstFunction, Generic as AstGeneric,
-    Ident as AstIdent, Item as AstItem, ItemKind as AstItemKind, Module, NodeId as AstNodeId,
-    Param as AstParam, Pat as AstPat, PatKind as AstPatKind, Path as AstPath,
+    Ast, Expr as AstExpr, Function as AstFunction, Generic as AstGeneric, Ident as AstIdent,
+    ImplBlock as AstImplBlock, Item as AstItem, ItemKind as AstItemKind, Module,
+    NodeId as AstNodeId, Param as AstParam, Pat as AstPat, PatKind as AstPatKind, Path as AstPath,
     SelfParam as AstSelfParam, Symbol, Ty as AstTy,
 };
 use crate::driver::source::{FileOrigin, SrcSpan};
 use crate::hir::{DefId, Hir, HirId, Node, OwnerNode};
 use crate::mir::{Body, Instance};
 use crate::nameres::results::NameResolutions;
-use crate::nameres::{Local as NameResLocal, Res as NameResRes, TyDef, Type as NameResType};
+use crate::nameres::{
+    LocalRes as NameResLocal, Res as NameResRes, TyDefRes as TyDef, TypeRes as NameResType,
+};
 use crate::session::Session;
 use crate::typeck::results::TypeResolutions;
 use crate::typeck::ty::ctx::TyCtx;
@@ -33,7 +35,7 @@ fn def_name(session: &Session, hir: &Hir, def_id: DefId) -> &'static str {
         OwnerNode::Struct(s) => session.resolve(s.name.text),
         OwnerNode::Enum(e) => session.resolve(e.name.text),
         OwnerNode::Trait(t) => session.resolve(t.name.text),
-        OwnerNode::Extend(_) => "<impl>",
+        OwnerNode::ImplBlock(_) => "<impl>",
         OwnerNode::Closure(_) => "<closure>",
     }
 }
@@ -322,7 +324,7 @@ pub fn print_mir(
     }
 }
 
-struct Names<'ast> {
+struct DebugNameTable<'ast> {
     items: HashMap<AstNodeId, &'ast AstItem>,
     functions: HashMap<AstNodeId, &'ast AstFunction>,
     generics: HashMap<AstNodeId, &'ast AstGeneric>,
@@ -333,7 +335,7 @@ struct Names<'ast> {
     current_item: Option<AstNodeId>,
 }
 
-impl<'ast> Names<'ast> {
+impl<'ast> DebugNameTable<'ast> {
     fn new() -> Self {
         Self {
             items: HashMap::new(),
@@ -348,7 +350,7 @@ impl<'ast> Names<'ast> {
     }
 }
 
-impl<'ast> AstVisitor<'ast> for Names<'ast> {
+impl<'ast> AstVisitor<'ast> for DebugNameTable<'ast> {
     fn visit_item(&mut self, item: &'ast AstItem) {
         self.items.insert(item.id, item);
         self.current_item = Some(item.id);
@@ -366,7 +368,7 @@ impl<'ast> AstVisitor<'ast> for Names<'ast> {
         visit::walk_generic(self, g);
     }
 
-    fn visit_extend(&mut self, e: &'ast AstExtend) {
+    fn visit_extend(&mut self, e: &'ast AstImplBlock) {
         let item_id = self
             .current_item
             .expect("visit_extend is reached only through visit_item, which sets current_item");
@@ -419,7 +421,7 @@ fn fmt_named(session: &Session, kind: &str, name: Symbol, span: SrcSpan) -> Stri
     )
 }
 
-fn fmt_ty_def(session: &Session, names: &Names, kind: &str, id: AstNodeId) -> String {
+fn fmt_ty_def(session: &Session, names: &DebugNameTable, kind: &str, id: AstNodeId) -> String {
     let item =
         names.items.get(&id).copied().unwrap_or_else(|| {
             panic!("a `TyDef::{kind}` names an item the AST walk should collect")
@@ -435,7 +437,7 @@ fn fmt_ty_def(session: &Session, names: &Names, kind: &str, id: AstNodeId) -> St
     fmt_named(session, kind, name.text, name.span)
 }
 
-fn fmt_res(session: &Session, names: &Names, _ast: &Ast, res: NameResRes) -> String {
+fn fmt_res(session: &Session, names: &DebugNameTable, _ast: &Ast, res: NameResRes) -> String {
     match res {
         NameResRes::Err => "Err".to_string(),
         NameResRes::Function(id) => {
@@ -485,7 +487,7 @@ fn fmt_res(session: &Session, names: &Names, _ast: &Ast, res: NameResRes) -> Str
     }
 }
 
-fn fmt_res_type(session: &Session, names: &Names, ty: NameResType) -> String {
+fn fmt_res_type(session: &Session, names: &DebugNameTable, ty: NameResType) -> String {
     match ty {
         NameResType::Prim(prim) => format!("{prim:?}"),
         NameResType::Generic(id) => {
@@ -503,7 +505,7 @@ fn fmt_res_type(session: &Session, names: &Names, ty: NameResType) -> String {
 }
 
 pub fn nameres_to_string(session: &Session, ast: &Ast, results: &NameResolutions) -> String {
-    let mut names = Names::new();
+    let mut names = DebugNameTable::new();
     names.visit_module(ast.module(ast.root_id()), ast);
 
     let mut entries: Vec<(SrcSpan, &AstPath, NameResRes)> = names

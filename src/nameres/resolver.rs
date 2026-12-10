@@ -1,14 +1,14 @@
 use crate::ast::visit::{self, Visitor};
 use crate::ast::{
-    AccessArgs, Arm, Ast, Block, Bound, ClosureParam, Enum, Expr, ExprKind, Extend, Function,
-    Generic, Ident, Item, NodeId, Pat, PatKind, Path, Payload, PayloadField, Stmt, StmtKind,
+    AccessArgs, Arm, Ast, Block, Bound, ClosureParam, Enum, Expr, ExprKind, Function, Generic,
+    Ident, ImplBlock, Item, NodeId, Pat, PatKind, Path, Payload, PayloadField, Stmt, StmtKind,
     Struct, Trait, Ty, TyKind,
 };
 use crate::diagnostics::nameres::{
     report_conflict, report_duplicate_bound, report_not_found, report_self_extend,
 };
 use crate::driver::source::SrcSpan;
-use crate::nameres::res::{Local, Res, TyDef, Type};
+use crate::nameres::res::{LocalRes, Res, TyDefRes, TypeRes};
 use crate::nameres::results::NameResolutions;
 use crate::nameres::symbol_table::SymbolTable;
 use crate::session::Session;
@@ -64,7 +64,8 @@ impl<'ast> Resolver<'ast> {
                 report_conflict(self.session, g.name);
                 continue;
             }
-            self.table.insert_generic(g.name.text, Type::Generic(g.id));
+            self.table
+                .insert_generic(g.name.text, TypeRes::Generic(g.id));
             self.resolve_bounds(g);
         }
     }
@@ -137,7 +138,7 @@ impl<'ast> Resolver<'ast> {
                 Some(value) => self.visit_pat(value),
                 None => self
                     .table
-                    .insert_local(field.name, Local::Variable(field.id)),
+                    .insert_local(field.name, LocalRes::Variable(field.id)),
             }
         }
     }
@@ -204,11 +205,11 @@ impl<'ast> Visitor<'ast> for Resolver<'ast> {
         if let Some(self_param) = &f.self_param {
             self.table.insert_local(
                 ident_for_lowercase_self(self.session, self_param.span),
-                Local::SelfParam(self_param.id),
+                LocalRes::SelfParam(self_param.id),
             );
         }
         for p in &f.params {
-            self.table.insert_local(p.name, Local::Param(p.id));
+            self.table.insert_local(p.name, LocalRes::Param(p.id));
         }
         if let Some(block) = &f.block {
             self.visit_block(block);
@@ -222,7 +223,8 @@ impl<'ast> Visitor<'ast> for Resolver<'ast> {
         let item_id = self
             .current_item
             .expect("visit_struct is reached only through visit_item, which sets current_item");
-        self.table.insert_self(Type::Def(TyDef::Struct(item_id)));
+        self.table
+            .insert_self(TypeRes::Def(TyDefRes::Struct(item_id)));
         self.push_generics(&s.generics);
         visit::walk_struct(self, s);
         self.table.pop_generics();
@@ -233,7 +235,8 @@ impl<'ast> Visitor<'ast> for Resolver<'ast> {
         let item_id = self
             .current_item
             .expect("visit_enum is reached only through visit_item, which sets current_item");
-        self.table.insert_self(Type::Def(TyDef::Enum(item_id)));
+        self.table
+            .insert_self(TypeRes::Def(TyDefRes::Enum(item_id)));
         self.push_generics(&e.generics);
         visit::walk_enum(self, e);
         self.table.pop_generics();
@@ -244,19 +247,20 @@ impl<'ast> Visitor<'ast> for Resolver<'ast> {
         let item_id = self
             .current_item
             .expect("visit_trait is reached only through visit_item, which sets current_item");
-        self.table.insert_self(Type::Def(TyDef::Trait(item_id)));
+        self.table
+            .insert_self(TypeRes::Def(TyDefRes::Trait(item_id)));
         self.push_generics(&t.generics);
         visit::walk_trait(self, t);
         self.table.pop_generics();
         self.table.pop_self();
     }
 
-    fn visit_extend(&mut self, e: &'ast Extend) {
+    fn visit_extend(&mut self, e: &'ast ImplBlock) {
         let item_id = self
             .current_item
             .expect("visit_extend is reached only through visit_item, which sets current_item");
 
-        self.push_generics(&e.extend_generics);
+        self.push_generics(&e.impl_generics);
 
         if let Some(trait_path) = &e.trait_path {
             let self_ty_names_itself = match &e.self_ty.kind {
@@ -287,7 +291,7 @@ impl<'ast> Visitor<'ast> for Resolver<'ast> {
         };
 
         let pushed_self = match self_res {
-            Some(Res::Type(ty @ (Type::Def(_) | Type::Prim(_)))) => {
+            Some(Res::Type(ty @ (TypeRes::Def(_) | TypeRes::Prim(_)))) => {
                 self.table.insert_self(ty);
                 true
             }
@@ -469,7 +473,7 @@ impl<'ast> Visitor<'ast> for Resolver<'ast> {
     fn visit_pat(&mut self, pat: &'ast Pat) {
         match &pat.kind {
             PatKind::Binding(name) => {
-                self.table.insert_local(*name, Local::Variable(pat.id));
+                self.table.insert_local(*name, LocalRes::Variable(pat.id));
             }
             PatKind::Variant { payload, .. } => {
                 self.visit_pat_payload(payload);
@@ -492,7 +496,7 @@ impl<'ast> Visitor<'ast> for Resolver<'ast> {
     }
 
     fn visit_closure_param(&mut self, p: &'ast ClosureParam) {
-        self.table.insert_local(p.name, Local::Param(p.id));
+        self.table.insert_local(p.name, LocalRes::Param(p.id));
         visit::walk_closure_param(self, p);
     }
 }

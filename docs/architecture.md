@@ -213,7 +213,7 @@ pub enum ItemKind {
     Struct(Struct),
     Enum(Enum),
     Trait(Trait),
-    Extend(Extend),
+    ImplBlock(ImplBlock),
     Error,
 }
 ```
@@ -459,7 +459,7 @@ The High Intermediate Representation (HIR) is an Intermediate Representation use
 3. Instead of being split between statements, expressions, and items, the HIR is more broadly split between `definitions` and `locals`. Below, we go into more detail about arena-allocation, the two-level ID system, and `definitions` and `locals`.
 4. Paths inside the HIR contain a reference to the `definition` or `local` they name.
 
-`definitions` are any node which can "own" some other value. For example, a function is a `definition` because it can "own" parameters and the statements in its body. Phi defines the following language constructs as `definitions`: Functions, Structs, Enums, Traits, Extend Blocks, Modules, and Closures. All other constructs, such as struct fields, statements, expressions, patterns, etc. are considered `locals`. Being a `definition` enables the node to own an arena, which holds all the `locals` the `definition` owns. Arenas are formatted in the following manner: the first slot holds the owner of the arena (the `definition`) while all slots after hold `locals` the definition owns. For example, a function's arena holds itself in the first slot with its parameters and any statements in its body after. Each `definition` is also assigned an unique `DefId`, which can be used to access its arena. It should be noted that `definitions` are **not** stored into arenas. For example, a module holds `definitions` but these are not stored in the module's arenas, but inside their own arenas. They are stored at the same level as their parent module in the HIR:
+`definitions` are any node which can "own" some other value. For example, a function is a `definition` because it can "own" parameters and the statements in its body. Phi defines the following language constructs as `definitions`: Functions, Structs, Enums, Traits, ImplBlock Blocks, Modules, and Closures. All other constructs, such as struct fields, statements, expressions, patterns, etc. are considered `locals`. Being a `definition` enables the node to own an arena, which holds all the `locals` the `definition` owns. Arenas are formatted in the following manner: the first slot holds the owner of the arena (the `definition`) while all slots after hold `locals` the definition owns. For example, a function's arena holds itself in the first slot with its parameters and any statements in its body after. Each `definition` is also assigned an unique `DefId`, which can be used to access its arena. It should be noted that `definitions` are **not** stored into arenas. For example, a module holds `definitions` but these are not stored in the module's arenas, but inside their own arenas. They are stored at the same level as their parent module in the HIR:
 
 ```rust
 pub struct Hir {
@@ -661,7 +661,7 @@ When we see a call to a method defined by a trait, a bound on a generic (`T: Def
 
 ```mermaid
 flowchart LR
-    Index["index<br>collects every impl block into an<br>ExtendIndex"] --> Overlap
+    Index["index<br>collects every impl block into an<br>ImplIndex"] --> Overlap
     Overlap["overlap<br>can two impl headers both<br>apply to one type? (no diagnostics)"] --> Coherence
     Coherence["coherence<br>whole-program conflict check,<br>which uses overlap"] --> Members
     Members["members<br>checks each impl against its trait:<br>right methods, right signatures"]

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use crate::hir::HirId;
 use crate::typeck::Typeck;
-use crate::typeck::traits::collect::ExtendHeader;
+use crate::typeck::traits::collect::ImplHeader;
 use crate::typeck::ty::Ty;
 use crate::typeck::ty::ctx::TyCtx;
 use crate::typeck::ty::unify::Unifier;
@@ -10,7 +10,7 @@ use crate::typeck::ty::visitor;
 
 impl<'hir> Typeck<'hir> {
     /// Checks whether two headers implement the same type.
-    pub fn overlaps(&mut self, a: &ExtendHeader, b: &ExtendHeader) -> bool {
+    pub fn overlaps(&mut self, a: &ImplHeader, b: &ImplHeader) -> bool {
         if visitor::mentions_error(&self.tcx, a.self_ty)
             || visitor::mentions_error(&self.tcx, b.self_ty)
         {
@@ -29,8 +29,8 @@ impl<'hir> Typeck<'hir> {
     fn check_self_overlaps(
         &mut self,
         unifier: &mut Unifier,
-        a: &ExtendHeader,
-        b: &ExtendHeader,
+        a: &ImplHeader,
+        b: &ImplHeader,
         a_subst: &visitor::Subst,
         b_subst: &visitor::Subst,
     ) -> bool {
@@ -45,8 +45,8 @@ impl<'hir> Typeck<'hir> {
     fn check_trait_arguments_overlap(
         &mut self,
         unifier: &mut Unifier,
-        a: &ExtendHeader,
-        b: &ExtendHeader,
+        a: &ImplHeader,
+        b: &ImplHeader,
         a_subst: &visitor::Subst,
         b_subst: &visitor::Subst,
     ) -> bool {
@@ -68,7 +68,7 @@ impl<'hir> Typeck<'hir> {
     }
 
     /// Returns a substitution mapping an impl block's type parameters to inference variables.
-    fn header_subst(&mut self, header: &ExtendHeader) -> visitor::Subst {
+    fn header_subst(&mut self, header: &ImplHeader) -> visitor::Subst {
         visitor::Subst {
             generics: instantiate(&mut self.tcx, &header.generics),
             self_ty: None,
@@ -105,8 +105,8 @@ mod tests {
         DefId::from_usize(n)
     }
 
-    fn header(generics: Vec<HirId>, self_ty: Ty) -> ExtendHeader {
-        ExtendHeader {
+    fn header(generics: Vec<HirId>, self_ty: Ty) -> ImplHeader {
+        ImplHeader {
             def: def(900),
             generics,
             self_ty,
@@ -114,7 +114,7 @@ mod tests {
         }
     }
 
-    fn with_trait(mut header: ExtendHeader, trait_def: DefId, args: Vec<Ty>) -> ExtendHeader {
+    fn with_trait(mut header: ImplHeader, trait_def: DefId, args: Vec<Ty>) -> ImplHeader {
         header.trait_ = Some(TraitRef {
             def: trait_def,
             args,

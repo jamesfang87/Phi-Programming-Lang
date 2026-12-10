@@ -5,17 +5,17 @@ use crate::diagnostics::display::DisplayCtx;
 use crate::diagnostics::typeck::traits::get_name_of_trait;
 use crate::driver::source::SrcSpan;
 use crate::hir::Hir;
-use crate::typeck::traits::collect::ExtendHeader;
+use crate::typeck::traits::collect::ImplHeader;
 
-fn extend_span(hir: &Hir, header: &ExtendHeader) -> SrcSpan {
+fn extend_span(hir: &Hir, header: &ImplHeader) -> SrcSpan {
     hir.extend(header.def).span
 }
 
 pub fn report_conflicting_extends(
     hir: &Hir,
     cx: DisplayCtx<'_>,
-    first: &ExtendHeader,
-    second: &ExtendHeader,
+    first: &ImplHeader,
+    second: &ImplHeader,
 ) {
     let trait_ref = second
         .trait_
@@ -44,8 +44,8 @@ pub fn report_duplicate_method(
     hir: &Hir,
     cx: DisplayCtx<'_>,
     name: Symbol,
-    first: &ExtendHeader,
-    second: &ExtendHeader,
+    first: &ImplHeader,
+    second: &ImplHeader,
 ) {
     cx.emit(
         Diagnostic::error(

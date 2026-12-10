@@ -29,39 +29,39 @@ pub fn walk_all<V: TypeVisitor<Output = ()>>(visitor: &mut V, tcx: &TyCtx, ty: T
 }
 
 pub fn any_ty(tcx: &TyCtx, ty: Ty, accept: impl FnMut(&TyCtx, Ty) -> bool) -> bool {
-    walk(&mut Search::descending(accept), tcx, ty).is_break()
+    walk(&mut TypeSearch::descending(accept), tcx, ty).is_break()
 }
 
 pub fn any_ty_outside_funs(tcx: &TyCtx, ty: Ty, accept: impl FnMut(&TyCtx, Ty) -> bool) -> bool {
-    walk(&mut Search::shallow(accept), tcx, ty).is_break()
+    walk(&mut TypeSearch::shallow(accept), tcx, ty).is_break()
 }
 
 pub fn mentions_error(tcx: &TyCtx, ty: Ty) -> bool {
     any_ty(tcx, ty, |tcx, ty| matches!(tcx.kind(ty), TyKind::Error))
 }
 
-struct Search<F> {
+struct TypeSearch<F> {
     accept: F,
     enter_funs: bool,
 }
 
-impl<F> Search<F> {
+impl<F> TypeSearch<F> {
     fn descending(accept: F) -> Self {
-        Search {
+        TypeSearch {
             accept,
             enter_funs: true,
         }
     }
 
     fn shallow(accept: F) -> Self {
-        Search {
+        TypeSearch {
             accept,
             enter_funs: false,
         }
     }
 }
 
-impl<F: FnMut(&TyCtx, Ty) -> bool> TypeVisitor for Search<F> {
+impl<F: FnMut(&TyCtx, Ty) -> bool> TypeVisitor for TypeSearch<F> {
     type Output = ();
 
     fn visit(&mut self, tcx: &TyCtx, ty: Ty) -> ControlFlow<()> {

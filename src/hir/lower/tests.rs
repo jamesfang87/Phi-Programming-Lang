@@ -231,7 +231,7 @@ fn extend_methods_and_generics_are_lowered() {
     assert_eq!(m.items.len(), 1);
     let id = m.items[0];
     let e = hir.extend(id);
-    assert_eq!(e.extend_generics.len(), 1);
+    assert_eq!(e.impl_generics.len(), 1);
     assert_eq!(e.trait_generics.len(), 1);
     match &hir.ty(e.self_ty).kind {
         TyKind::Path { path, args } => {
@@ -272,8 +272,8 @@ fn an_extend_blocks_generics_are_lowered_before_its_methods() {
     let hir = lower_to_hir("struct S {} impl<T> S { fun get(self) -> T {} }");
     let extend_id = crate::testing::first_extend(&hir);
     let e = hir.extend(extend_id);
-    assert_eq!(e.extend_generics.len(), 1);
-    hir.generic(e.extend_generics[0]);
+    assert_eq!(e.impl_generics.len(), 1);
+    hir.generic(e.impl_generics[0]);
     assert_eq!(e.methods.len(), 1);
     let method = hir.function(e.methods[0]);
     assert_eq!(text(method.name), "get");

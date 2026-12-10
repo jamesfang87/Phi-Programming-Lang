@@ -201,7 +201,7 @@ pub enum ItemKind {
     Struct(Struct),
     Enum(Enum),
     Trait(Trait),
-    Extend(Extend),
+    ImplBlock(ImplBlock),
     Error,
 }
 
@@ -287,9 +287,9 @@ pub struct AssociatedTypeDef {
 
 /// An `impl` block, such as `impl<T> Foo<T> with Bar<T> { ... }`.
 #[derive(Clone, Debug)]
-pub struct Extend {
+pub struct ImplBlock {
     /// The type parameters the `impl` block itself introduces, from `impl<T>`.
-    pub extend_generics: Vec<Generic>,
+    pub impl_generics: Vec<Generic>,
     /// The extended type itself, from `Foo<T>` (or `(T, U)`, `&T`, `i32`, ...).
     pub self_ty: Ty,
     /// The optional `with`-clause trait's generic arguments, from `with Bar<T>`.

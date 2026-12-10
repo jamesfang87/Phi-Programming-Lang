@@ -36,7 +36,7 @@ pub fn elaborate_drops(
 }
 
 /// A drop plan to splice into a block immediately before the statement at `before`.
-struct Insertion {
+struct DropInsertion {
     before: usize,
     tree: DropNode,
 }
@@ -58,9 +58,9 @@ fn elaborate_body(tcx: &mut TyCtx, body: &mut Body, structural_local: Option<Loc
     }
 
     flags.declare(body);
-    let mut editor = Editor::new(tcx, body, structural_local);
+    let mut drop_editor = DropEditor::new(tcx, body, structural_local);
     for (index, insertions) in insertions.into_iter().enumerate() {
-        editor.rewrite_block(BasicBlock::from_usize(index), insertions, flags.flags());
+        drop_editor.rewrite_block(BasicBlock::from_usize(index), insertions, flags.flags());
     }
 }
 
@@ -70,7 +70,7 @@ fn plan_insertions(
     entry_states: &[MoveState],
     droppable: &[bool],
     flags: &mut FlagLocals,
-) -> Vec<Vec<Insertion>> {
+) -> Vec<Vec<DropInsertion>> {
     let reachable = compute_reachable_blocks(body);
     body.basic_blocks
         .iter()
@@ -93,13 +93,13 @@ fn plan_block_insertions(
     droppable: &[bool],
     flags: &mut FlagLocals,
     block: &BasicBlockData,
-) -> Vec<Insertion> {
+) -> Vec<DropInsertion> {
     let mut state = entry_state.clone();
     let mut insertions = Vec::new();
 
     for (before, statement) in block.statements.iter().enumerate() {
         if let Some(tree) = plan_at_statement(tcx, body, &state, flags, statement) {
-            insertions.push(Insertion { before, tree });
+            insertions.push(DropInsertion { before, tree });
         }
         state.apply_statement(droppable, statement);
     }
@@ -107,7 +107,7 @@ fn plan_block_insertions(
     if matches!(block.terminator.kind, TerminatorKind::Return)
         && let Some(tree) = plan_parameter_drops(tcx, body, &state, flags)
     {
-        insertions.push(Insertion {
+        insertions.push(DropInsertion {
             before: block.statements.len(),
             tree,
         });
@@ -164,7 +164,7 @@ fn plan_parameter_drops(
     (!nodes.is_empty()).then_some(DropNode::Seq(nodes))
 }
 
-struct Editor<'a> {
+struct DropEditor<'a> {
     body: &'a mut Body,
     next_statement_id: usize,
     bool_ty: Ty,
@@ -172,8 +172,8 @@ struct Editor<'a> {
     structural_local: Option<Local>,
 }
 
-impl<'a> Editor<'a> {
-    fn new(tcx: &mut TyCtx, body: &'a mut Body, structural_local: Option<Local>) -> Editor<'a> {
+impl<'a> DropEditor<'a> {
+    fn new(tcx: &mut TyCtx, body: &'a mut Body, structural_local: Option<Local>) -> DropEditor<'a> {
         let next_statement_id = body
             .basic_blocks
             .iter()
@@ -181,7 +181,7 @@ impl<'a> Editor<'a> {
             .map(|statement| statement.id.index() + 1)
             .max()
             .unwrap_or(0);
-        Editor {
+        DropEditor {
             body,
             next_statement_id,
             bool_ty: tcx.mk_prim(PrimTy::Bool),
@@ -326,7 +326,7 @@ impl<'a> Editor<'a> {
     fn rewrite_block(
         &mut self,
         block: BasicBlock,
-        insertions: Vec<Insertion>,
+        insertions: Vec<DropInsertion>,
         flags: &[(Register, Local)],
     ) {
         let data = std::mem::replace(

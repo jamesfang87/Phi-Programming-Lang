@@ -53,7 +53,7 @@ pub(crate) struct Candidate {
 }
 
 #[derive(Clone, Copy)]
-enum UnknownReceiverAction {
+enum OnUnknownReceiver {
     Defer,
     Report,
 }
@@ -242,7 +242,7 @@ impl<'hir> Typeck<'hir> {
             if let Some(parent) = self.hir.parent(def)
                 && matches!(
                     self.hir.def(parent),
-                    OwnerNode::Extend(_) | OwnerNode::Trait(_)
+                    OwnerNode::ImplBlock(_) | OwnerNode::Trait(_)
                 )
             {
                 self.register_bound_obligations(parent, &resolved_extend_args, span, callee.owner);
@@ -265,7 +265,7 @@ impl<'hir> Typeck<'hir> {
     }
 
     fn callee_sig(&mut self, callee: HirId) -> (Ty, Option<CallInstantiation>) {
-        let Some((def, extend_generics, function_generics)) = self.generic_callee(callee) else {
+        let Some((def, impl_generics, function_generics)) = self.generic_callee(callee) else {
             // Anything else, a closure, a field holding a function, or a call to something with
             // no parameters of its own, has nothing to instantiate, so its type is already the
             // signature.
@@ -273,7 +273,7 @@ impl<'hir> Typeck<'hir> {
         };
 
         let sig = self.ty_of(def.owner_id());
-        let extend_args: Vec<Ty> = extend_generics
+        let extend_args: Vec<Ty> = impl_generics
             .iter()
             .map(|_| self.tcx.next_infer_var())
             .collect();
@@ -281,7 +281,7 @@ impl<'hir> Typeck<'hir> {
             .iter()
             .map(|_| self.tcx.next_infer_var())
             .collect();
-        let subst: HashMap<HirId, Ty> = extend_generics
+        let subst: HashMap<HirId, Ty> = impl_generics
             .into_iter()
             .zip(extend_args.iter().copied())
             .chain(
@@ -308,15 +308,15 @@ impl<'hir> Typeck<'hir> {
         let OwnerNode::Function(function) = self.hir.def(def) else {
             return None;
         };
-        let extend_generics = match self.hir.parent(def).map(|parent| self.hir.def(parent)) {
-            Some(OwnerNode::Extend(extend)) => extend.extend_generics.clone(),
+        let impl_generics = match self.hir.parent(def).map(|parent| self.hir.def(parent)) {
+            Some(OwnerNode::ImplBlock(extend)) => extend.impl_generics.clone(),
             Some(OwnerNode::Trait(trait_)) => trait_.generics.clone(),
             _ => Vec::new(),
         };
         let function_generics = function.generics.clone();
-        (!extend_generics.is_empty() || !function_generics.is_empty()).then_some((
+        (!impl_generics.is_empty() || !function_generics.is_empty()).then_some((
             def,
-            extend_generics,
+            impl_generics,
             function_generics,
         ))
     }
@@ -346,7 +346,7 @@ impl<'hir> Typeck<'hir> {
             receiver.into(),
             member,
             args,
-            UnknownReceiverAction::Defer,
+            OnUnknownReceiver::Defer,
         )
     }
 
@@ -356,7 +356,7 @@ impl<'hir> Typeck<'hir> {
         receiver: HirId,
         member: Ident,
         args: &[ExprId],
-        unknown_receiver_action: UnknownReceiverAction,
+        unknown_receiver_action: OnUnknownReceiver,
     ) -> Ty {
         let owner = receiver.owner;
         let receiver_ty = self.ty_of_as_place(receiver);
@@ -366,8 +366,8 @@ impl<'hir> Typeck<'hir> {
         // type that is still open.
         if matches!(self.tcx.kind(receiver_ty), TyKind::Var(_)) {
             return match unknown_receiver_action {
-                UnknownReceiverAction::Defer => self.pending_call_type(),
-                UnknownReceiverAction::Report => {
+                OnUnknownReceiver::Defer => self.pending_call_type(),
+                OnUnknownReceiver::Report => {
                     report_receiver_type_unknown(
                         self.session,
                         member,
@@ -399,7 +399,7 @@ impl<'hir> Typeck<'hir> {
 
         // Step 3: report a missing method if neither lookup found one.
         if candidates.is_empty() {
-            if matches!(unknown_receiver_action, UnknownReceiverAction::Defer)
+            if matches!(unknown_receiver_action, OnUnknownReceiver::Defer)
                 && self.mentions_infer_var(receiver_ty)
             {
                 return self.pending_call_type();
@@ -490,7 +490,7 @@ impl<'hir> Typeck<'hir> {
             call.receiver,
             call.member,
             &call.args,
-            UnknownReceiverAction::Report,
+            OnUnknownReceiver::Report,
         );
 
         if matches!(self.tcx.kind(found), TyKind::Error) {
@@ -555,7 +555,7 @@ impl<'hir> Typeck<'hir> {
                 block_subst.insert(param, arg);
             }
 
-            let self_ty = self.extended_type(*block);
+            let self_ty = self.implemented_type(*block);
             for &param in generics {
                 let unbound = block_subst.get(&param).is_some_and(
                     |&ty| matches!(*self.tcx.kind(ty), TyKind::Generic(id) if id == param),

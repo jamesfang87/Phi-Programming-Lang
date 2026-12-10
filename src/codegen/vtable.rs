@@ -46,8 +46,8 @@ pub fn vtable_for<'ctx>(
                  {concrete:?}"
             ),
         };
-    let mut method_args = Vec::with_capacity(info.extend_generics.len());
-    for &generic in &info.extend_generics {
+    let mut method_args = Vec::with_capacity(info.impl_generics.len());
+    for &generic in &info.impl_generics {
         let argument = match bindings.get(&generic) {
             Some(&argument) => argument,
             None => panic!(

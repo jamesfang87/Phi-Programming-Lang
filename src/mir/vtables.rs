@@ -12,7 +12,7 @@ pub struct VtableInfo {
     pub methods: Vec<Option<DefId>>,
     pub block: DefId,
 
-    pub extend_generics: Vec<HirId>,
+    pub impl_generics: Vec<HirId>,
 }
 
 pub(crate) fn collect_vtables(
@@ -35,7 +35,7 @@ fn vtable_entry(
     types: &TypeResolutions,
     extend_def: DefId,
 ) -> Option<(VtableKey, VtableInfo)> {
-    let OwnerNode::Extend(extend) = hir.def(extend_def) else {
+    let OwnerNode::ImplBlock(extend) = hir.def(extend_def) else {
         return None;
     };
     let trait_def = implemented_trait_def(extend)?;
@@ -47,12 +47,12 @@ fn vtable_entry(
         VtableInfo {
             methods,
             block: extend_def,
-            extend_generics: extend.extend_generics.clone(),
+            impl_generics: extend.impl_generics.clone(),
         },
     ))
 }
 
-fn implemented_trait_def(extend: &crate::hir::Extend) -> Option<DefId> {
+fn implemented_trait_def(extend: &crate::hir::ImplBlock) -> Option<DefId> {
     let trait_path = extend.trait_path.as_ref()?;
     match trait_path.res {
         Res::Type(Type::Def(TyDef::Trait(trait_def))) => Some(trait_def),
@@ -63,7 +63,7 @@ fn implemented_trait_def(extend: &crate::hir::Extend) -> Option<DefId> {
 fn trait_method_impls(
     hir: &Hir,
     trait_def: DefId,
-    extend: &crate::hir::Extend,
+    extend: &crate::hir::ImplBlock,
 ) -> Vec<Option<DefId>> {
     hir.trait_(trait_def)
         .functions
@@ -85,7 +85,7 @@ fn trait_type_arguments(
     hir: &Hir,
     tcx: &mut TyCtx,
     types: &TypeResolutions,
-    extend: &crate::hir::Extend,
+    extend: &crate::hir::ImplBlock,
     self_ty: Ty,
     trait_def: DefId,
 ) -> Vec<Ty> {

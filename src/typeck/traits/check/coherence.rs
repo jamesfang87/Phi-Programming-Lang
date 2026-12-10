@@ -8,7 +8,7 @@ use crate::diagnostics::typeck::traits::coherence::{
 };
 use crate::hir::DefId;
 use crate::typeck::Typeck;
-use crate::typeck::traits::collect::ExtendHeader;
+use crate::typeck::traits::collect::ImplHeader;
 
 impl<'hir> Typeck<'hir> {
     pub fn check_coherence(&mut self) {
@@ -30,7 +30,7 @@ impl<'hir> Typeck<'hir> {
     }
 
     /// Reports two distinct blocks that implement the same trait.
-    fn check_conflicting_extends(&mut self, a: &ExtendHeader, b: &ExtendHeader) {
+    fn check_conflicting_extends(&mut self, a: &ImplHeader, b: &ImplHeader) {
         if let (Some(trait_a), Some(trait_b)) = (&a.trait_, &b.trait_)
             && trait_a.def == trait_b.def
         {
@@ -43,8 +43,8 @@ impl<'hir> Typeck<'hir> {
         &mut self,
         first: DefId,
         second: DefId,
-        a: &ExtendHeader,
-        b: &ExtendHeader,
+        a: &ImplHeader,
+        b: &ImplHeader,
     ) {
         for name in self.shared_method_names(first, second) {
             report_duplicate_method(self.hir, self.display_cx(), name, a, b);
