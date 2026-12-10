@@ -87,6 +87,9 @@ pub enum Rvalue {
 
     /// Borrows the value in initialized storage.
     AssumeInitRef(Place),
+
+    /// Mutably borrows the value in initialized storage.
+    AssumeInitMut(Place),
 }
 
 impl Rvalue {
@@ -115,7 +118,8 @@ impl Rvalue {
             | Rvalue::Len(_)
             | Rvalue::Swap { .. }
             | Rvalue::ReadUninit(_)
-            | Rvalue::AssumeInitRef(_) => Vec::new(),
+            | Rvalue::AssumeInitRef(_)
+            | Rvalue::AssumeInitMut(_) => Vec::new(),
         }
     }
 }

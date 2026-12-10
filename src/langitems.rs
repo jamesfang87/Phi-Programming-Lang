@@ -39,6 +39,10 @@ pub enum LangItem {
     ReadUninit,
     /// `core::llvm::assume_init_ref`, which borrows initialized storage.
     AssumeInitRef,
+    /// `core::llvm::assume_init_mut`, which mutably borrows initialized storage.
+    AssumeInitMut,
+    /// `core::llvm::char_from_u32`, which turns a Unicode scalar value into a `char`.
+    LlvmU32ToChar,
     /// `core::llvm::add`, the LLVM `add` instruction.
     LlvmAdd,
     /// `core::llvm::sub`, the LLVM `sub` instruction.
@@ -111,6 +115,8 @@ impl LangItem {
         LangItem::WriteUninit,
         LangItem::ReadUninit,
         LangItem::AssumeInitRef,
+        LangItem::AssumeInitMut,
+        LangItem::LlvmU32ToChar,
         LangItem::LlvmAdd,
         LangItem::LlvmSub,
         LangItem::LlvmMul,
@@ -149,6 +155,7 @@ impl LangItem {
                     | LangItem::WriteUninit
                     | LangItem::ReadUninit
                     | LangItem::AssumeInitRef
+                    | LangItem::AssumeInitMut
             )
     }
 
@@ -176,6 +183,7 @@ impl LangItem {
                 | LangItem::LlvmF64ToI64
                 | LangItem::LlvmI64ToF64
                 | LangItem::LlvmEncodeUtf8
+                | LangItem::LlvmU32ToChar
         )
     }
 
@@ -200,7 +208,10 @@ impl LangItem {
     pub fn is_untrusted_intrinsic(self) -> bool {
         matches!(
             self,
-            LangItem::WriteUninit | LangItem::ReadUninit | LangItem::AssumeInitRef
+            LangItem::WriteUninit
+                | LangItem::ReadUninit
+                | LangItem::AssumeInitRef
+                | LangItem::AssumeInitMut
         )
     }
 
@@ -230,6 +241,8 @@ impl LangItem {
             LangItem::WriteUninit => &["core", "llvm", "write"],
             LangItem::ReadUninit => &["core", "llvm", "read"],
             LangItem::AssumeInitRef => &["core", "llvm", "assume_init_ref"],
+            LangItem::AssumeInitMut => &["core", "llvm", "assume_init_mut"],
+            LangItem::LlvmU32ToChar => &["core", "llvm", "char_from_u32"],
             LangItem::LlvmAdd => &["core", "llvm", "add"],
             LangItem::LlvmSub => &["core", "llvm", "sub"],
             LangItem::LlvmMul => &["core", "llvm", "mul"],

@@ -119,6 +119,140 @@ fun main() {
 }
 
 #[test]
+fn insert_and_remove_shift_the_tail() {
+    run(
+        "vector_insert_remove",
+        r#"module app;
+import std::vector::Vector;
+fun main() {
+    let mut values: Vector<i32> = Vector::empty();
+    values.push(1);
+    values.push(3);
+    values.insert(1, 2);
+    println(values.len());
+    println(values[0]);
+    println(values[1]);
+    println(values[2]);
+    let middle = values.remove(1);
+    println(middle);
+    println(values[0]);
+    println(values[1]);
+}
+"#,
+        "3\n1\n2\n3\n2\n1\n3\n",
+    );
+}
+
+#[test]
+fn truncate_drops_the_tail() {
+    run(
+        "vector_truncate",
+        r#"module app;
+import std::vector::Vector;
+fun main() {
+    let mut values: Vector<i32> = Vector::empty();
+    values.push(1);
+    values.push(2);
+    values.push(3);
+    values.truncate(1);
+    println(values.len());
+    println(values[0]);
+}
+"#,
+        "1\n1\n",
+    );
+}
+
+#[test]
+fn resize_grows_and_shrinks() {
+    run(
+        "vector_resize",
+        r#"module app;
+import std::vector::Vector;
+fun main() {
+    let mut values: Vector<i32> = Vector::empty();
+    values.resize(3, 7);
+    println(values.len());
+    println(values[2]);
+    values.resize(1, 9);
+    println(values.len());
+    println(values[0]);
+}
+"#,
+        "3\n7\n1\n7\n",
+    );
+}
+
+#[test]
+fn retain_keeps_only_matching_elements() {
+    run(
+        "vector_retain",
+        r#"module app;
+import std::vector::Vector;
+fun main() {
+    let mut values: Vector<i32> = Vector::empty();
+    values.push(1);
+    values.push(2);
+    values.push(3);
+    values.push(4);
+    values.retain(|value| *value % 2 == 0);
+    println(values.len());
+    println(values[0]);
+    println(values[1]);
+}
+"#,
+        "2\n2\n4\n",
+    );
+}
+
+#[test]
+fn drain_yields_removed_elements() {
+    run(
+        "vector_drain",
+        r#"module app;
+import std::vector::Vector;
+fun main() {
+    let mut values: Vector<i32> = Vector::empty();
+    values.push(1);
+    values.push(2);
+    let mut drained = values.drain();
+    println(drained.next().unwrap());
+    println(drained.next().unwrap());
+    let exhausted = drained.next();
+    println(exhausted.is_none());
+    println(values.is_empty());
+}
+"#,
+        "1\n2\ntrue\ntrue\n",
+    );
+}
+
+#[test]
+fn iter_mut_writes_through_each_element() {
+    run(
+        "vector_iter_mut",
+        r#"module app;
+import std::vector::Vector;
+fun main() {
+    let mut values: Vector<i32> = Vector::empty();
+    values.push(1);
+    values.push(2);
+    let mut iter = values.iter_mut();
+    while true {
+        let item = iter.next();
+        if item.is_none() { break; }
+        let entry = item.unwrap();
+        *entry = *entry + 10;
+    }
+    println(values[0]);
+    println(values[1]);
+}
+"#,
+        "11\n12\n",
+    );
+}
+
+#[test]
 fn a_vector_iterator_yields_each_element_and_then_none() {
     run(
         "vector_iter",

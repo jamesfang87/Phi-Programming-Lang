@@ -393,6 +393,7 @@ impl InstantiationCx<'_> {
             },
             Rvalue::ReadUninit(place) => Rvalue::ReadUninit(place),
             Rvalue::AssumeInitRef(place) => Rvalue::AssumeInitRef(place),
+            Rvalue::AssumeInitMut(place) => Rvalue::AssumeInitMut(place),
             Rvalue::Discriminant(place) => Rvalue::Discriminant(place),
             Rvalue::Len(place) => Rvalue::Len(place),
             Rvalue::New(operand) => Rvalue::New(self.subst_operand(operand, substitution)),

@@ -113,6 +113,106 @@ fun main() {
 }
 
 #[test]
+fn bytes_contains_prefixes_and_suffixes() {
+    run(
+        "string_search",
+        r#"module app;
+import std::string::String;
+fun main() {
+    let text = String::from("hello world");
+    println(text.bytes().len());
+    println(text.contains("lo wo"));
+    println(text.contains("missing"));
+    println(text.starts_with("hello"));
+    println(text.ends_with("world"));
+    println("abc".contains("b"));
+}
+"#,
+        "11\ntrue\nfalse\ntrue\ntrue\ntrue\n",
+    );
+}
+
+#[test]
+fn split_yields_owned_pieces() {
+    run(
+        "string_split",
+        r#"module app;
+import std::string::String;
+fun main() {
+    let text = String::from("a,b,c");
+    let mut parts = text.split(",");
+    println(parts.next().unwrap());
+    println(parts.next().unwrap());
+    println(parts.next().unwrap());
+    let exhausted = parts.next();
+    println(exhausted.is_none());
+}
+"#,
+        "a\nb\nc\ntrue\n",
+    );
+}
+
+#[test]
+fn chars_decodes_utf8() {
+    run(
+        "string_chars",
+        r#"module app;
+import std::string::String;
+fun main() {
+    let text = String::from("a😀");
+    let mut chars = text.chars();
+    let first = chars.next().unwrap();
+    let second = chars.next().unwrap();
+    let exhausted = chars.next();
+    println(first as u32);
+    println(second as u32);
+    println(exhausted.is_none());
+}
+"#,
+        "97\n128512\ntrue\n",
+    );
+}
+
+#[test]
+fn slice_copies_a_byte_range() {
+    run(
+        "string_slice",
+        r#"module app;
+import std::string::String;
+fun main() {
+    let text = String::from("abcdef");
+    let part = text.slice(1, 4);
+    println(part.as_str());
+    println("xyz".slice(1, 3));
+    println(text[0]);
+}
+"#,
+        "bcd\nyz\n97\n",
+    );
+}
+
+#[test]
+fn parse_reads_numbers() {
+    run(
+        "string_parse",
+        r#"module app;
+import std::string::String;
+fun main() {
+    println("42".parse().unwrap());
+    println("-7".parse_i64().unwrap());
+    println("12".parse_u64().unwrap());
+    println("1.5".parse_f64().unwrap());
+    let missing = "nope".parse_i64();
+    println(missing.is_none());
+    let nine = String::from("9");
+    println(nine.parse_i64().unwrap());
+}
+"#,
+        "42\n-7\n12\n1.5\ntrue\n9\n",
+    );
+}
+
+#[test]
 fn equality_and_ordering_compare_the_contents() {
     run(
         "string_compare",

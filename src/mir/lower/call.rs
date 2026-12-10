@@ -328,6 +328,7 @@ impl<'a> BodyLowerCtx<'a> {
         let target = [
             (LangItem::LlvmF64ToI64, PrimTy::I64),
             (LangItem::LlvmI64ToF64, PrimTy::F64),
+            (LangItem::LlvmU32ToChar, PrimTy::Char),
         ]
         .into_iter()
         .find_map(|(item, prim)| (self.hir.lang_items().get(item) == Some(def)).then_some(prim));
@@ -386,6 +387,7 @@ impl<'a> BodyLowerCtx<'a> {
             LangItem::WriteUninit,
             LangItem::ReadUninit,
             LangItem::AssumeInitRef,
+            LangItem::AssumeInitMut,
         ]
         .into_iter()
         .find(|item| self.hir.lang_items().get(*item) == Some(def)) else {
@@ -406,15 +408,15 @@ impl<'a> BodyLowerCtx<'a> {
                     value: self.lower_operand(args[1]),
                 }
             }
-            LangItem::ReadUninit | LangItem::AssumeInitRef => {
+            LangItem::ReadUninit | LangItem::AssumeInitRef | LangItem::AssumeInitMut => {
                 let Some(&slot) = args.first() else {
                     return false;
                 };
                 let place = self.deref_operand_place(slot);
-                if item == LangItem::ReadUninit {
-                    Rvalue::ReadUninit(place)
-                } else {
-                    Rvalue::AssumeInitRef(place)
+                match item {
+                    LangItem::ReadUninit => Rvalue::ReadUninit(place),
+                    LangItem::AssumeInitRef => Rvalue::AssumeInitRef(place),
+                    _ => Rvalue::AssumeInitMut(place),
                 }
             }
             _ => unreachable!("the match only selects uninitialized-storage intrinsics"),

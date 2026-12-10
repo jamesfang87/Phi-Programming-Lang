@@ -39,3 +39,7 @@ public fun read<T>(slot: &mut MaybeUninit<T>) -> T;
 public fun write<T>(slot: &mut MaybeUninit<T>, value: T);
 
 public fun assume_init_ref<T>(slot: &MaybeUninit<T>) -> &T;
+
+public fun assume_init_mut<T>(slot: &mut MaybeUninit<T>) -> &mut T;
+
+public fun char_from_u32(value: u32) -> char;

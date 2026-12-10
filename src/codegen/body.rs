@@ -347,7 +347,7 @@ fn lower_rvalue<'ctx>(
                 .build_load(slot_llvm_ty, slot, "assume_init")
                 .unwrap()
         }
-        Rvalue::AssumeInitRef(place) => {
+        Rvalue::AssumeInitRef(place) | Rvalue::AssumeInitMut(place) => {
             let (slot, _) = place::lower_place(cx, tcx, mir, locals, local_decls, place);
             slot.as_basic_value_enum()
         }

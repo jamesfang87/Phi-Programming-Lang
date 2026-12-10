@@ -201,7 +201,8 @@ fn apply_rvalue(dead: &mut DeadRegisters, movable: &Movable, rvalue: &Rvalue) {
         | Rvalue::Len(_)
         | Rvalue::Swap { .. }
         | Rvalue::ReadUninit(_)
-        | Rvalue::AssumeInitRef(_) => {}
+        | Rvalue::AssumeInitRef(_)
+        | Rvalue::AssumeInitMut(_) => {}
     }
 }
 
@@ -340,7 +341,7 @@ fn check_rvalue(
             check_read(session, dead, movable, body, place, span);
             check_operand(session, dead, movable, body, value, span);
         }
-        Rvalue::ReadUninit(place) | Rvalue::AssumeInitRef(place) => {
+        Rvalue::ReadUninit(place) | Rvalue::AssumeInitRef(place) | Rvalue::AssumeInitMut(place) => {
             check_read(session, dead, movable, body, place, span);
         }
         Rvalue::Ref { place, .. } | Rvalue::Discriminant(place) | Rvalue::Len(place) => {

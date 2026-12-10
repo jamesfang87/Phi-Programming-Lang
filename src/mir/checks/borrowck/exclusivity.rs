@@ -224,6 +224,9 @@ fn check_assign_rvalue(
         Rvalue::ReadUninit(place) | Rvalue::AssumeInitRef(place) => {
             check_place_access(session, body, aliases, live, place, AccessKind::Read, span);
         }
+        Rvalue::AssumeInitMut(place) => {
+            check_place_access(session, body, aliases, live, place, AccessKind::Write, span);
+        }
         Rvalue::Discriminant(place) | Rvalue::Len(place) => {
             check_place_access(session, body, aliases, live, place, AccessKind::Read, span);
         }

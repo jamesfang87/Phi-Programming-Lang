@@ -382,7 +382,7 @@ fn mark_rvalue_aliases_used(
             mark_place_alias_used(aliases, held, place, used);
             mark_operand_alias_used(aliases, held, value, used);
         }
-        Rvalue::ReadUninit(place) | Rvalue::AssumeInitRef(place) => {
+        Rvalue::ReadUninit(place) | Rvalue::AssumeInitRef(place) | Rvalue::AssumeInitMut(place) => {
             mark_place_alias_used(aliases, held, place, used);
         }
         Rvalue::Ref { place, .. } | Rvalue::Discriminant(place) | Rvalue::Len(place) => {

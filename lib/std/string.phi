@@ -3,11 +3,14 @@ module std::string;
 import core::libc::memcmp;
 import core::libc::memcpy;
 import core::llvm::encode_utf8;
+import core::llvm::char_from_u32;
 import core::llvm::f64_to_i64;
 import core::llvm::i64_to_f64;
+import core::iter::Iterator;
 import core::ops::Add;
 import core::ops::Eq;
 import core::ops::Comparable;
+import core::ops::Index;
 import std::vector::Vector;
 
 public struct String {
@@ -42,6 +45,59 @@ impl String {
 
     public fun as_str(&self) -> str {
         return &*self.buf;
+    }
+
+    public fun bytes(&self) -> &[u8] {
+        return &*self.buf;
+    }
+
+    public fun chars(&self) -> Chars {
+        return Chars { bytes: &*self.buf, index: 0 };
+    }
+
+    public fun contains(&self, needle: str) -> bool {
+        return bytes_contain(&*self.buf, needle as &[u8]);
+    }
+
+    public fun starts_with(&self, prefix: str) -> bool {
+        return bytes_start_with(&*self.buf, prefix as &[u8]);
+    }
+
+    public fun ends_with(&self, suffix: str) -> bool {
+        return bytes_end_with(&*self.buf, suffix as &[u8]);
+    }
+
+    public fun split(&self, delimiter: str) -> Split {
+        return Split {
+            bytes: &*self.buf,
+            delimiter: delimiter as &[u8],
+            index: 0,
+            done: false,
+        };
+    }
+
+    public fun slice(&self, start: usize, end: usize) -> String {
+        return bytes_to_string(&*self.buf, start, end);
+    }
+
+    public fun parse_i64(&self) -> Option<i64> {
+        return parse_i64_bytes(&*self.buf);
+    }
+
+    public fun parse_u64(&self) -> Option<u64> {
+        return parse_u64_bytes(&*self.buf);
+    }
+
+    public fun parse_f64(&self) -> Option<f64> {
+        return parse_f64_bytes(&*self.buf);
+    }
+
+    public fun parse(&self) -> Option<i64> {
+        return self.parse_i64();
+    }
+
+    public fun from_bytes(bytes: &[u8]) -> String {
+        return bytes_to_string(bytes, 0, bytes.len());
     }
 
     public fun push_str(&mut self, s: str) {
@@ -382,8 +438,138 @@ impl String {
     }
 }
 
-impl String with Eq {
-    fun eq(&self, other: &Self) -> bool {
+public struct Chars {
+    bytes: &[u8],
+    index: usize,
+}
+
+impl Chars with Iterator<char> {
+    fun next(&mut self) -> Option<char> {
+        let n = self.bytes.len();
+        if self.index >= n {
+            return .none;
+        }
+        let i = self.index;
+        let b0 = self.bytes[i];
+        let mut width: usize = 1;
+        let mut value: u32 = b0 as u32;
+        if b0 >= 240 && i + 4 <= n {
+            width = 4;
+            value = ((b0 - 240) as u32) * 262144
+                + ((self.bytes[i + 1] - 128) as u32) * 4096
+                + ((self.bytes[i + 2] - 128) as u32) * 64
+                + ((self.bytes[i + 3] - 128) as u32);
+        } else if b0 >= 224 && i + 3 <= n {
+            width = 3;
+            value = ((b0 - 224) as u32) * 4096
+                + ((self.bytes[i + 1] - 128) as u32) * 64
+                + ((self.bytes[i + 2] - 128) as u32);
+        } else if b0 >= 192 && i + 2 <= n {
+            width = 2;
+            value = ((b0 - 192) as u32) * 64 + ((self.bytes[i + 1] - 128) as u32);
+        }
+        self.index = i + width;
+        return .some(char_from_u32(value));
+    }
+}
+
+public struct Split {
+    bytes: &[u8],
+    delimiter: &[u8],
+    index: usize,
+    done: bool,
+}
+
+impl Split with Iterator<String> {
+    fun next(&mut self) -> Option<String> {
+        if self.done {
+            return .none;
+        }
+        let n = self.bytes.len();
+        let d = self.delimiter.len();
+        if d == 0 {
+            self.done = true;
+            return .some(bytes_to_string(self.bytes, self.index, n));
+        }
+        let mut i = self.index;
+        while i + d <= n {
+            if bytes_equal_at(self.bytes, self.delimiter, i) {
+                let piece = bytes_to_string(self.bytes, self.index, i);
+                self.index = i + d;
+                return .some(piece);
+            }
+            i = i + 1;
+        }
+        self.done = true;
+        return .some(bytes_to_string(self.bytes, self.index, n));
+    }
+}
+
+impl str {
+    public fun bytes(self) -> &[u8] {
+        return self as &[u8];
+    }
+
+    public fun chars(self) -> Chars {
+        return Chars { bytes: self as &[u8], index: 0 };
+    }
+
+    public fun contains(self, needle: str) -> bool {
+        return bytes_contain(self as &[u8], needle as &[u8]);
+    }
+
+    public fun starts_with(self, prefix: str) -> bool {
+        return bytes_start_with(self as &[u8], prefix as &[u8]);
+    }
+
+    public fun ends_with(self, suffix: str) -> bool {
+        return bytes_end_with(self as &[u8], suffix as &[u8]);
+    }
+
+    public fun split(self, delimiter: str) -> Split {
+        return Split {
+            bytes: self as &[u8],
+            delimiter: delimiter as &[u8],
+            index: 0,
+            done: false,
+        };
+    }
+
+    public fun slice(self, start: usize, end: usize) -> String {
+        return bytes_to_string(self as &[u8], start, end);
+    }
+
+    public fun parse_i64(self) -> Option<i64> {
+        return parse_i64_bytes(self as &[u8]);
+    }
+
+    public fun parse_u64(self) -> Option<u64> {
+        return parse_u64_bytes(self as &[u8]);
+    }
+
+    public fun parse_f64(self) -> Option<f64> {
+        return parse_f64_bytes(self as &[u8]);
+    }
+
+    public fun parse(self) -> Option<i64> {
+        return self.parse_i64();
+    }
+}
+
+impl str with Index<usize, u8> {
+    fun index(&self, key: usize) -> &u8 {
+        let bytes = *self as &[u8];
+        return &bytes[key];
+    }
+}
+
+impl String with Index<usize, u8> {
+    fun index(&self, key: usize) -> &u8 {
+        return &self.buf[key];
+    }
+}
+
+impl String with Eq {    fun eq(&self, other: &Self) -> bool {
         if self.len != other.len {
             return false;
         }
@@ -433,8 +619,157 @@ impl str with Add<String> {
     }
 }
 
-fun ascii_digit_u64(digit: u64) -> u8 {
-    return match digit {
+fun bytes_contain(haystack: &[u8], needle: &[u8]) -> bool {
+    let n = haystack.len();
+    let m = needle.len();
+    if m == 0 {
+        return true;
+    }
+    if m > n {
+        return false;
+    }
+    let mut i = 0;
+    while i + m <= n {
+        if bytes_equal_at(haystack, needle, i) {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
+fun bytes_start_with(bytes: &[u8], prefix: &[u8]) -> bool {
+    if prefix.len() > bytes.len() {
+        return false;
+    }
+    return bytes_equal_at(bytes, prefix, 0);
+}
+
+fun bytes_end_with(bytes: &[u8], suffix: &[u8]) -> bool {
+    if suffix.len() > bytes.len() {
+        return false;
+    }
+    return bytes_equal_at(bytes, suffix, bytes.len() - suffix.len());
+}
+
+fun bytes_equal_at(haystack: &[u8], needle: &[u8], at: usize) -> bool {
+    let mut i = 0;
+    while i < needle.len() {
+        if haystack[at + i] != needle[i] {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fun bytes_to_string(bytes: &[u8], start: usize, end: usize) -> String {
+    if start > end || end > bytes.len() {
+        panic("slice out of bounds");
+    }
+    let len = end - start;
+    let mut buf: iso [u8] = new [0_u8; len];
+    let mut i = 0;
+    while i < len {
+        buf[i] = bytes[start + i];
+        i = i + 1;
+    }
+    return String { buf: buf, len: len };
+}
+
+fun parse_i64_bytes(bytes: &[u8]) -> Option<i64> {
+    let n = bytes.len();
+    if n == 0 {
+        return .none;
+    }
+    let mut index = 0;
+    let mut negative = false;
+    if bytes[0] == 45 || bytes[0] == 43 {
+        negative = bytes[0] == 45;
+        index = 1;
+    }
+    if index == n {
+        return .none;
+    }
+    let mut value: i64 = 0;
+    while index < n {
+        let byte = bytes[index];
+        if byte < 48 || byte > 57 {
+            return .none;
+        }
+        value = value * 10 + ((byte - 48) as i64);
+        index = index + 1;
+    }
+    if negative {
+        value = 0 - value;
+    }
+    return .some(value);
+}
+
+fun parse_u64_bytes(bytes: &[u8]) -> Option<u64> {
+    let n = bytes.len();
+    if n == 0 {
+        return .none;
+    }
+    let mut index = 0;
+    if bytes[0] == 43 {
+        index = 1;
+    } else if bytes[0] == 45 {
+        return .none;
+    }
+    if index == n {
+        return .none;
+    }
+    let mut value: u64 = 0;
+    while index < n {
+        let byte = bytes[index];
+        if byte < 48 || byte > 57 {
+            return .none;
+        }
+        value = value * 10 + ((byte - 48) as u64);
+        index = index + 1;
+    }
+    return .some(value);
+}
+
+fun parse_f64_bytes(bytes: &[u8]) -> Option<f64> {
+    let n = bytes.len();
+    if n == 0 {
+        return .none;
+    }
+    let mut index = 0;
+    let mut negative = false;
+    if bytes[0] == 45 || bytes[0] == 43 {
+        negative = bytes[0] == 45;
+        index = 1;
+    }
+    let mut value: f64 = 0.0;
+    let mut digits = 0;
+    while index < n && bytes[index] >= 48 && bytes[index] <= 57 {
+        value = value * 10.0 + ((bytes[index] - 48) as f64);
+        digits = digits + 1;
+        index = index + 1;
+    }
+    if index < n && bytes[index] == 46 {
+        index = index + 1;
+        let mut place = 0.1;
+        while index < n && bytes[index] >= 48 && bytes[index] <= 57 {
+            value = value + ((bytes[index] - 48) as f64) * place;
+            place = place * 0.1;
+            digits = digits + 1;
+            index = index + 1;
+        }
+    }
+    if digits == 0 || index != n {
+        return .none;
+    }
+    if negative {
+        value = 0.0 - value;
+    }
+    return .some(value);
+}
+
+fun ascii_digit_u64(digit: u64) -> u8 {    return match digit {
         0 => 48,
         1 => 49,
         2 => 50,

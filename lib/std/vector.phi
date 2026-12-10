@@ -6,9 +6,11 @@ import core::mem::MaybeUninit;
 import core::libc::malloc;
 import core::libc::realloc;
 import core::llvm::assume_init_ref;
+import core::llvm::assume_init_mut;
 import core::llvm::read;
 import core::llvm::replace;
 import core::llvm::write;
+import core::ops::Copy;
 import core::ops::Drop;
 import core::ops::Index;
 import core::ops::IndexSet;
@@ -49,11 +51,81 @@ impl<T> Vector<T> {
         return .some(read(&mut self.buf[self.len]));
     }
 
+    public fun insert(&mut self, index: usize, value: T) {
+        if index > self.len {
+            panic("index out of bounds");
+        }
+        if self.len == self.cap {
+            self.grow();
+        }
+        let mut i = self.len;
+        while i > index {
+            let moved = read(&mut self.buf[i - 1]);
+            write(&mut self.buf[i], moved);
+            i = i - 1;
+        }
+        write(&mut self.buf[index], value);
+        self.len = self.len + 1;
+    }
+
+    public fun remove(&mut self, index: usize) -> T {
+        if index >= self.len {
+            panic("index out of bounds");
+        }
+        let removed = read(&mut self.buf[index]);
+        let mut i = index;
+        while i + 1 < self.len {
+            let moved = read(&mut self.buf[i + 1]);
+            write(&mut self.buf[i], moved);
+            i = i + 1;
+        }
+        self.len = self.len - 1;
+        return removed;
+    }
+
+    public fun truncate(&mut self, new_len: usize) {
+        while self.len > new_len {
+            self.len = self.len - 1;
+            let _ = read(&mut self.buf[self.len]);
+        }
+    }
+
+    public fun retain(&mut self, predicate: fun(&T) -> bool) {
+        let mut read_index = 0;
+        let mut write_index = 0;
+        while read_index < self.len {
+            let value = read(&mut self.buf[read_index]);
+            if predicate(&value) {
+                write(&mut self.buf[write_index], value);
+                write_index = write_index + 1;
+            }
+            read_index = read_index + 1;
+        }
+        self.len = write_index;
+    }
+
+    public fun drain(&mut self) -> VectorDrain<T> {
+        let end = self.len;
+        self.len = 0;
+        return VectorDrain { vector: self, index: 0, end: end };
+    }
+
+    public fun iter_mut(&mut self) -> VectorIterMut<T> {
+        return VectorIterMut { vector: self, index: 0 };
+    }
+
     public fun get(&self, key: usize) -> Option<&T> {
         if key >= self.len {
             return .none;
         }
         return .some(assume_init_ref(&self.buf[key]));
+    }
+
+    public fun get_mut(&mut self, key: usize) -> Option<&mut T> {
+        if key >= self.len {
+            return .none;
+        }
+        return .some(assume_init_mut(&mut self.buf[key]));
     }
 
     public fun clear(&mut self) {
@@ -71,8 +143,19 @@ impl<T> Vector<T> {
     }
 }
 
-impl<T> Vector<T> with Index<usize, T> {
-    fun index(&self, key: usize) -> &T {
+impl<T: Copy> Vector<T> {
+    public fun resize(&mut self, new_len: usize, value: T) {
+        if new_len < self.len {
+            self.truncate(new_len);
+            return;
+        }
+        while self.len < new_len {
+            self.push(value.copy());
+        }
+    }
+}
+
+impl<T> Vector<T> with Index<usize, T> {    fun index(&self, key: usize) -> &T {
         return assume_init_ref(&self.buf[key]);
     }
 }
@@ -111,6 +194,49 @@ impl<T> VectorIter<T> with Iterator<&T> {
         let index = self.index;
         self.index = self.index + 1;
         return .some(self.vector[index]);
+    }
+}
+
+public struct VectorIterMut<T> {
+    vector: &mut Vector<T>,
+    index: usize,
+}
+
+impl<T> VectorIterMut<T> with Iterator<&mut T> {
+    fun next(&mut self) -> Option<&mut T> {
+        if self.index >= self.vector.len() {
+            return .none;
+        }
+        let index = self.index;
+        self.index = self.index + 1;
+        return .some(assume_init_mut(&mut self.vector.buf[index]));
+    }
+}
+
+public struct VectorDrain<T> {
+    vector: &mut Vector<T>,
+    index: usize,
+    end: usize,
+}
+
+impl<T> VectorDrain<T> with Iterator<T> {
+    fun next(&mut self) -> Option<T> {
+        if self.index >= self.end {
+            return .none;
+        }
+        let index = self.index;
+        self.index = self.index + 1;
+        return .some(read(&mut self.vector.buf[index]));
+    }
+}
+
+impl<T> VectorDrain<T> with Drop {
+    fun drop(self) {
+        let mut index = self.index;
+        while index < self.end {
+            let _ = read(&mut self.vector.buf[index]);
+            index = index + 1;
+        }
     }
 }
 

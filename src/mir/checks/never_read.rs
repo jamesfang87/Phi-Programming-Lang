@@ -259,7 +259,9 @@ fn mark_rvalue_reads(live: &mut LiveLocals, rvalue: &Rvalue) {
             mark_place_read(live, place);
             mark_operand_read(live, value);
         }
-        Rvalue::ReadUninit(place) | Rvalue::AssumeInitRef(place) => mark_place_read(live, place),
+        Rvalue::ReadUninit(place) | Rvalue::AssumeInitRef(place) | Rvalue::AssumeInitMut(place) => {
+            mark_place_read(live, place)
+        }
         Rvalue::Ref { place, .. } | Rvalue::Discriminant(place) | Rvalue::Len(place) => {
             mark_place_read(live, place);
         }
