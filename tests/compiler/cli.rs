@@ -142,6 +142,31 @@ fn a_type_error_fails_the_build() {
 }
 
 #[test]
+fn run_forwards_program_arguments_to_main() {
+    let dir = scratch("run_program_args");
+    write_manifest(&dir, "run_program_args");
+    write_main(
+        &dir,
+        r#"module app;
+fun main(args: &[str]) {
+    println(args.len());
+    println(args[1]);
+    println(args[2]);
+}
+"#,
+    );
+    let output = run(&dir, &["run", "--", "one", "two"]);
+    assert_eq!(
+        code(&output),
+        0,
+        "stdout: {}\nstderr: {}",
+        stdout(&output),
+        stderr(&output)
+    );
+    assert_eq!(stdout(&output), "3\none\ntwo\n");
+}
+
+#[test]
 fn release_mode_builds_and_runs_with_no_note() {
     let dir = scratch("release_mode_runs");
     write_release_manifest(&dir, "release_mode_runs");

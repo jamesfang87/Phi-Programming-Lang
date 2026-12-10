@@ -190,11 +190,13 @@ pub fn build(config: &Config, options: &BuildOptions) -> io::Result<bool> {
     }
 }
 
-pub fn run(config: &Config) -> io::Result<bool> {
+pub fn run(config: &Config, program_args: &[String]) -> io::Result<bool> {
     if !build(config, &BuildOptions::default())? {
         return Ok(false);
     }
-    let status = std::process::Command::new(artifact_path(config)).status()?;
+    let status = std::process::Command::new(artifact_path(config))
+        .args(program_args)
+        .status()?;
     Ok(status.success())
 }
 

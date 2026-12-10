@@ -141,10 +141,8 @@ impl Config {
 pub enum CliArgs {
     Build(BuildOptions),
     Check(BuildOptions),
-    // TODO: `run` accepts no arguments, so a compiled program can never receive argv
-    // (`phi run -- foo` is rejected). Real programs need command-line arguments, so `Run`
-    // must carry trailing args and `pipeline::run` must forward them to the child process.
-    Run,
+    /// `phi run -- <program arguments>`.
+    Run(Vec<String>),
     New(String),
     Init,
     Help,
@@ -169,7 +167,15 @@ impl CliArgs {
         match command.as_str() {
             "build" => Ok(CliArgs::Build(BuildOptions::from_args(rest)?)),
             "check" => Ok(CliArgs::Check(BuildOptions::from_args(rest)?)),
-            "run" => no_args("run", rest).map(|()| CliArgs::Run),
+            "run" => match rest {
+                [] => Ok(CliArgs::Run(Vec::new())),
+                [separator, program_args @ ..] if separator == "--" => {
+                    Ok(CliArgs::Run(program_args.to_vec()))
+                }
+                [extra, ..] => Err(format!(
+                    "'run' accepts no options; pass program arguments after `--`, found '{extra}'"
+                )),
+            },
             "init" => no_args("init", rest).map(|()| CliArgs::Init),
             "new" => match rest {
                 [name] => Ok(CliArgs::New(name.clone())),
@@ -190,7 +196,7 @@ pub fn print_usage() {
     eprintln!(
         "  {prog} check [--ast] [--hir] [--mir] [--llvm] [--emit-debug] [--no-emit-core] [--surface-nameres]"
     );
-    eprintln!("  {prog} run");
+    eprintln!("  {prog} run [-- <program arguments>...]");
     eprintln!("  {prog} new <project_name>");
     eprintln!("  {prog} init");
     eprintln!("  {prog} help");
@@ -215,7 +221,7 @@ pub fn main(args: &[String]) -> i32 {
         CliArgs::Init => exit_code(project::init().map(|()| true)),
         CliArgs::Build(options) => with_config(|config| pipeline::build(config, &options)),
         CliArgs::Check(options) => with_config(|config| pipeline::check(config, &options)),
-        CliArgs::Run => with_config(pipeline::run),
+        CliArgs::Run(args) => with_config(|config| pipeline::run(config, &args)),
     }
 }
 
@@ -358,7 +364,11 @@ mod tests {
         );
         assert_eq!(
             CliArgs::from_args(&args(&["run"])).expect("valid"),
-            CliArgs::Run
+            CliArgs::Run(Vec::new())
+        );
+        assert_eq!(
+            CliArgs::from_args(&args(&["run", "--", "one", "two"])).expect("valid"),
+            CliArgs::Run(vec!["one".into(), "two".into()])
         );
         let err = CliArgs::from_args(&args(&["init", "somewhere"])).expect_err("takes none");
         assert!(err.contains("somewhere"), "{err}");

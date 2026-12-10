@@ -27,10 +27,13 @@ pub fn report_ambiguous_main(session: &Session, hir: &Hir, candidates: &[DefId])
 
 pub fn report_main_takes_parameters(session: &Session, span: SrcSpan, param_count: usize) {
     session.emit(
-        Diagnostic::error("the `main` function cannot take parameters", span)
-            .with_code(codes::MAIN_TAKES_PARAMETERS)
-            .with_label(format!("this `main` takes {param_count} parameter(s)"))
-            .with_help("the entry point is called with no arguments; remove main's parameters"),
+        Diagnostic::error(
+            "the `main` function takes no parameters or one `&[str]` parameter",
+            span,
+        )
+        .with_code(codes::MAIN_TAKES_PARAMETERS)
+        .with_label(format!("this `main` takes {param_count} parameter(s)"))
+        .with_help("write `fun main()` or `fun main(args: &[str])`"),
     );
 }
 

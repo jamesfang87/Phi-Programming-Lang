@@ -2,7 +2,8 @@ use crate::diagnostics::checks::entry_point::{
     report_ambiguous_main, report_main_is_generic, report_main_returns_a_value,
     report_main_takes_parameters, report_missing_main,
 };
-use crate::hir::{DefId, Hir, OwnerNode};
+use crate::hir::{DefId, Hir, OwnerNode, Res, TyKind, Type};
+use crate::nameres::PrimTy;
 use crate::session::Session;
 
 pub fn check(session: &Session, hir: &Hir) -> Option<DefId> {
@@ -25,7 +26,12 @@ pub fn check(session: &Session, hir: &Hir) -> Option<DefId> {
 
 fn check_signature(session: &Session, hir: &Hir, def_id: DefId) {
     let function = hir.function(def_id);
-    if !function.params.is_empty() || function.self_param.is_some() {
+    let has_valid_params = match (&function.self_param, function.params.as_slice()) {
+        (None, []) => true,
+        (None, [args]) => is_args_slice(hir, *args),
+        _ => false,
+    };
+    if !has_valid_params {
         let param_count = function.params.len() + usize::from(function.self_param.is_some());
         report_main_takes_parameters(session, function.span, param_count);
     }
@@ -35,6 +41,25 @@ fn check_signature(session: &Session, hir: &Hir, def_id: DefId) {
     if !function.generics.is_empty() {
         report_main_is_generic(session, function.span);
     }
+}
+
+fn is_args_slice(hir: &Hir, param: crate::hir::HirId) -> bool {
+    let ty = hir.param(param).ty;
+    let TyKind::Ref {
+        base,
+        mutability: crate::ast::Mutability::Immutable,
+    } = &hir.ty(ty).kind
+    else {
+        return false;
+    };
+    let TyKind::Array { elem, len: None } = &hir.ty(*base).kind else {
+        return false;
+    };
+    matches!(
+        &hir.ty(*elem).kind,
+        TyKind::Path { path, args }
+            if args.is_empty() && path.res == Res::Type(Type::Prim(PrimTy::Str))
+    )
 }
 
 pub(crate) fn crate_root_main_candidates(session: &Session, hir: &Hir) -> Vec<DefId> {
@@ -107,7 +132,7 @@ mod tests {
     fn a_main_with_parameters_is_an_error() {
         rejects(
             &["fun main(argc: i32) { let x = argc; }"],
-            "the `main` function cannot take parameters",
+            "the `main` function takes no parameters or one `&[str]` parameter",
         );
     }
 
@@ -117,6 +142,15 @@ mod tests {
             &["fun main() -> i32 { return 1; }"],
             "the `main` function cannot return a value",
         );
+    }
+
+    #[test]
+    fn main_may_take_an_args_slice() {
+        let hir = testing::lower_to_hir("fun main(args: &[str]) { let count = args.len(); }");
+        crate::testing::clear_diagnostics();
+        let main = check(crate::testing::session(), &hir);
+        assert!(crate::testing::messages().is_empty());
+        assert!(main.is_some());
     }
 
     #[test]
