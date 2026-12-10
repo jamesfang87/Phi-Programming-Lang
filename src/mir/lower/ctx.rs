@@ -25,7 +25,6 @@ struct LoopCtx {
     label: Option<Symbol>,
     break_target: BasicBlock,
     continue_target: BasicBlock,
-    result_place: Place,
     scope_depth: usize,
 }
 
@@ -172,13 +171,11 @@ impl<'a> BodyLowerCtx<'a> {
         label: Option<Symbol>,
         break_target: BasicBlock,
         continue_target: BasicBlock,
-        result_place: Place,
     ) {
         self.loop_stack.push(LoopCtx {
             label,
             break_target,
             continue_target,
-            result_place,
             scope_depth: self.block_scopes.len(),
         });
     }
@@ -189,13 +186,9 @@ impl<'a> BodyLowerCtx<'a> {
             .expect("mir::lower: pop_loop with no loop on the stack");
     }
 
-    pub(crate) fn break_target(&self, label: Option<Symbol>) -> Option<(BasicBlock, Place, usize)> {
+    pub(crate) fn break_target(&self, label: Option<Symbol>) -> Option<(BasicBlock, usize)> {
         let loop_ctx = self.loop_for(label)?;
-        Some((
-            loop_ctx.break_target,
-            loop_ctx.result_place.clone(),
-            loop_ctx.scope_depth,
-        ))
+        Some((loop_ctx.break_target, loop_ctx.scope_depth))
     }
 
     pub(crate) fn continue_target(&self, label: Option<Symbol>) -> Option<(BasicBlock, usize)> {

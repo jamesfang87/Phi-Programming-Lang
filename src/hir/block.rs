@@ -32,7 +32,6 @@ pub enum StmtKind {
     },
     Break {
         label: Option<crate::ast::Ident>,
-        value: Option<ExprId>,
     },
     Continue {
         label: Option<crate::ast::Ident>,

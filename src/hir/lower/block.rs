@@ -58,10 +58,7 @@ impl OwnerLowerer<'_, '_> {
                 let loop_expr = low.lower_for(*label, pat, iter, block);
                 StmtKind::Expr(loop_expr)
             }
-            ast::StmtKind::Break { label, value } => StmtKind::Break {
-                label: *label,
-                value: value.as_ref().map(|value| low.lower_expr(value)),
-            },
+            ast::StmtKind::Break { label } => StmtKind::Break { label: *label },
             ast::StmtKind::Continue { label } => StmtKind::Continue { label: *label },
             ast::StmtKind::Return(ret) => {
                 StmtKind::Return(ret.as_ref().map(|ret| low.lower_expr(ret)))

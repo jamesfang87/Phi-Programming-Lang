@@ -29,7 +29,6 @@ impl Descriptor {
             TokenKind::InKw => Descriptor::Spelling("in"),
             TokenKind::IsoKw => Descriptor::Spelling("iso"),
             TokenKind::LetKw => Descriptor::Spelling("let"),
-            TokenKind::LoopKw => Descriptor::Spelling("loop"),
             TokenKind::MatchKw => Descriptor::Spelling("match"),
             TokenKind::ModuleKw => Descriptor::Spelling("module"),
             TokenKind::MutKw => Descriptor::Spelling("mut"),

@@ -61,10 +61,7 @@ impl OwnerLowerer<'_, '_> {
                     let break_arm = low.synth_arm(span, |low, _arm_id| {
                         let pat = low.synth_pat(span, |_, _| PatKind::Wildcard);
                         let block = low.synth_block(span, |low, _bb_id| {
-                            let brk = low.synth_stmt(span, |_, _| StmtKind::Break {
-                                label: None,
-                                value: None,
-                            });
+                            let brk = low.synth_stmt(span, |_, _| StmtKind::Break { label: None });
                             (vec![brk], None)
                         });
                         (pat, None, block)
@@ -103,10 +100,7 @@ impl OwnerLowerer<'_, '_> {
                         operand: low.lower_expr(cond),
                     });
                     let break_block = low.synth_block(span, |low, _bb_id| {
-                        let brk = low.synth_stmt(span, |_, _| StmtKind::Break {
-                            label: None,
-                            value: None,
-                        });
+                        let brk = low.synth_stmt(span, |_, _| StmtKind::Break { label: None });
                         (vec![brk], None)
                     });
                     ExprKind::If {
@@ -242,10 +236,8 @@ impl OwnerLowerer<'_, '_> {
                                     payload: Payload::None,
                                 });
                                 let none_block = low.synth_block(span, |low, _bb_id| {
-                                    let brk = low.synth_stmt(span, |_, _| StmtKind::Break {
-                                        label: None,
-                                        value: None,
-                                    });
+                                    let brk = low
+                                        .synth_stmt(span, |_, _| StmtKind::Break { label: None });
                                     (vec![brk], None)
                                 });
                                 (none_pat, None, none_block)

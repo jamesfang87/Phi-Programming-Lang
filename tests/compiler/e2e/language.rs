@@ -378,44 +378,6 @@ fun main() {
 }
 
 #[test]
-fn loop_break_yields_a_value() {
-    run(
-        "loop_break_value",
-        r#"module app;
-fun main() {
-    let value = 'search: loop {
-        let mut i = 0;
-        while i < 10 {
-            if i == 7 { break 'search 42; }
-            i += 1;
-        }
-    };
-    if value == 42 { core::io::write_bytes(1, "ok" as &[u8]); }
-}
-"#,
-        "ok",
-    );
-}
-
-#[test]
-fn labeled_break_with_value_targets_the_named_loop() {
-    run(
-        "labeled_break_value",
-        r#"module app;
-fun main() {
-    let value = 'outer: loop {
-        loop {
-            break 'outer 9;
-        }
-    };
-    if value == 9 { core::io::write_bytes(1, "ok" as &[u8]); }
-}
-"#,
-        "ok",
-    );
-}
-
-#[test]
 fn early_return_short_circuits() {
     run(
         "early_return",

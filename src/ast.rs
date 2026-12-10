@@ -480,7 +480,6 @@ pub enum StmtKind {
     },
     Break {
         label: Option<Ident>,
-        value: Option<Expr>,
     },
     Continue {
         label: Option<Ident>,
@@ -601,10 +600,6 @@ pub enum ExprKind {
     Match {
         scrutinee: Box<Expr>,
         arms: Vec<Arm>,
-    },
-    Loop {
-        label: Option<Ident>,
-        block: Block,
     },
     /// `spawn { ... }`. Launches the block as a concurrent task and evaluates to a handle for it.
     Spawn(Block),

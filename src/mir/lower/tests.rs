@@ -1133,13 +1133,7 @@ fn continue_target_only_returns_obligations_registered_since_the_loop_was_entere
 
     let break_block = ctx.new_block();
     let continue_block = ctx.new_block();
-    let result_local = ctx.new_temp(unit_ty, span);
-    ctx.push_loop(
-        None,
-        break_block,
-        continue_block,
-        crate::mir::Place::from_local(result_local),
-    );
+    ctx.push_loop(None, break_block, continue_block);
     ctx.push_block_scope();
     let inner_local = ctx.new_temp(unit_ty, span);
 

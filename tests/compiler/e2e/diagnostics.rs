@@ -77,24 +77,6 @@ fn reject_break_to_an_unknown_label() {
 }
 
 #[test]
-fn reject_break_value_in_a_while_loop() {
-    rejects(
-        "reject_break_value_in_while",
-        "module app;\nfun main() { while true { break 5; } }\n",
-        "E0443",
-    );
-}
-
-#[test]
-fn reject_break_value_that_does_not_match_the_loop_type() {
-    rejects(
-        "reject_break_value_mismatch",
-        "module app;\nfun main() { let value: bool = loop { break 5; }; }\n",
-        "E0302",
-    );
-}
-
-#[test]
 fn reject_use_after_move() {
     rejects(
         "reject_use_after_move",

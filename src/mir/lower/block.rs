@@ -60,8 +60,8 @@ impl<'a> BodyLowerCtx<'a> {
                 self.replay_obligations(&obligations);
                 false
             }
-            StmtKind::Break { label, value } => {
-                self.lower_break(label, value, span);
+            StmtKind::Break { label } => {
+                self.lower_break(label, span);
                 true
             }
             StmtKind::Continue { label } => {
@@ -192,19 +192,10 @@ impl<'a> BodyLowerCtx<'a> {
         self.register_exit_obligation(ExitObligation::StorageDead(local));
     }
 
-    fn lower_break(
-        &mut self,
-        label: Option<Ident>,
-        value: Option<crate::hir::ExprId>,
-        span: SrcSpan,
-    ) {
-        let (target, result_place, scope_depth) = self
+    fn lower_break(&mut self, label: Option<Ident>, span: SrcSpan) {
+        let (target, scope_depth) = self
             .break_target(label.map(|label| label.text))
             .expect("typeck accepts `break` only inside a matching loop");
-        match value {
-            Some(value) => self.lower_expr_into(value, result_place),
-            None => self.assign_unit(result_place, span),
-        }
         let obligations = self.obligations_since(scope_depth);
         self.replay_obligations(&obligations);
         self.set_terminator(TerminatorKind::Goto { target }, span);

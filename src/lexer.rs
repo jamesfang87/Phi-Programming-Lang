@@ -1121,11 +1121,12 @@ mod tests {
     #[test]
     fn labels_are_distinct_from_char_literals() {
         assert_eq!(
-            kinds("'outer: loop { break 'outer; }"),
+            kinds("'outer: while true { break 'outer; }"),
             vec![
                 TokenKind::Label,
                 TokenKind::Colon,
-                TokenKind::LoopKw,
+                TokenKind::WhileKw,
+                TokenKind::TrueKw,
                 TokenKind::OpenBrace,
                 TokenKind::BreakKw,
                 TokenKind::Label,

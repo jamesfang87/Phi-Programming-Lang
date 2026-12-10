@@ -63,12 +63,13 @@ impl<'a> BodyLowerCtx<'a> {
         self.set_terminator(TerminatorKind::Goto { target: body_start }, span);
 
         self.switch_to(body_start);
-        self.push_loop(label, break_target, body_start, dest);
+        self.push_loop(label, break_target, body_start);
         self.lower_block(block, None);
         self.pop_loop();
         self.set_terminator(TerminatorKind::Goto { target: body_start }, span);
 
         self.switch_to(break_target);
+        self.assign_unit(dest, span);
     }
 
     pub(crate) fn lower_match_into(

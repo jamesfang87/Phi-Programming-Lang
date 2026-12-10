@@ -28,8 +28,8 @@ use crate::diagnostics::typeck::{
 use crate::driver::source::SrcSpan;
 use crate::hir::BindingMode;
 use crate::hir::{
-    AccessArgs, ArmId, DefId, ExprId, ExprKind, Hir, HirId, Local, LoopSource, OwnerNode, Path,
-    Payload, PayloadField, Res, TyDef, Type,
+    AccessArgs, ArmId, DefId, ExprId, ExprKind, Hir, HirId, Local, OwnerNode, Path, Payload,
+    PayloadField, Res, TyDef, Type,
 };
 use crate::langitems::LangItem;
 use crate::nameres::PrimTy;
@@ -604,37 +604,6 @@ impl<'hir> Typeck<'hir> {
         }
     }
 
-    fn check_loop(
-        &mut self,
-        source: LoopSource,
-        label: Option<Ident>,
-        block: crate::hir::BlockId,
-        expected: Option<Ty>,
-    ) -> Ty {
-        let result = match source {
-            LoopSource::While | LoopSource::For => self.tcx.unit(),
-            LoopSource::Loop => expected.unwrap_or_else(|| self.tcx.next_infer_var()),
-        };
-
-        self.loops.push(crate::typeck::ActiveLoop {
-            label: label.map(|label| label.text),
-            source,
-            result,
-            saw_break: false,
-        });
-        let body_ty = self.check_block(block);
-        let active = self.loops.pop().expect("the loop just pushed is on top");
-
-        if source == LoopSource::Loop && !active.saw_break && expected.is_none() {
-            if matches!(self.tcx.kind(body_ty), TyKind::Error) {
-                return body_ty;
-            }
-            return self.tcx.never();
-        }
-
-        active.result
-    }
-
     pub(crate) fn check_if(
         &mut self,
         cond: impl Into<HirId>,
@@ -1151,11 +1120,10 @@ impl<'hir> Typeck<'hir> {
             ExprKind::Match { scrutinee, arms } => {
                 self.check_match(*scrutinee, arms, expected, expr.span)
             }
-            ExprKind::Loop {
-                source,
-                label,
-                block,
-            } => self.check_loop(*source, *label, *block, expected),
+            ExprKind::Loop { block, .. } => {
+                self.check_block(*block);
+                self.tcx.unit()
+            }
             ExprKind::Spawn(block) | ExprKind::Concurrent(block) => self.check_block(*block),
             ExprKind::Block(block_id) => self.check_block_expecting(*block_id, expected),
             ExprKind::Closure(def) => self.check_closure(*def, expected),

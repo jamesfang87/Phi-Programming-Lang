@@ -271,12 +271,7 @@ pub fn walk_stmt<'ast, V: Visitor<'ast>>(v: &mut V, stmt: &'ast Stmt) {
             v.visit_block(block);
         }
         StmtKind::Expr { expr, .. } => v.visit_expr(expr),
-        StmtKind::Break { value, .. } => {
-            if let Some(value) = value {
-                v.visit_expr(value);
-            }
-        }
-        StmtKind::Continue { .. } | StmtKind::Error => {}
+        StmtKind::Break { .. } | StmtKind::Continue { .. } | StmtKind::Error => {}
     }
 }
 
@@ -380,10 +375,7 @@ pub fn walk_expr<'ast, V: Visitor<'ast>>(v: &mut V, expr: &'ast Expr) {
                 v.visit_arm(arm);
             }
         }
-        ExprKind::Loop { block, .. }
-        | ExprKind::Spawn(block)
-        | ExprKind::Concurrent(block)
-        | ExprKind::Block(block) => {
+        ExprKind::Spawn(block) | ExprKind::Concurrent(block) | ExprKind::Block(block) => {
             v.visit_block(block);
         }
         ExprKind::Closure { params, ret, body } => {

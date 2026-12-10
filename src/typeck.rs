@@ -7,10 +7,10 @@ pub mod ty;
 
 use std::collections::{BTreeMap, HashMap};
 
-use crate::ast::{Symbol, UnaryOp, Visibility};
+use crate::ast::{UnaryOp, Visibility};
 use crate::diagnostics::display::DisplayCtx;
 use crate::diagnostics::typeck::report_recursive_type;
-use crate::hir::{DefId, ExprKind, Hir, HirId, LoopSource, Node, OwnerNode};
+use crate::hir::{DefId, ExprKind, Hir, HirId, Node, OwnerNode};
 use crate::session::Session;
 use crate::typeck::check::expr::DerefTarget;
 use crate::typeck::results::TypeResolutions;
@@ -21,13 +21,6 @@ use crate::typeck::ty::ctx::TyCtx;
 use crate::typeck::ty::unify::Unifier;
 use crate::typeck::ty::{Ty, TyKind};
 
-struct ActiveLoop {
-    label: Option<Symbol>,
-    source: LoopSource,
-    result: Ty,
-    saw_break: bool,
-}
-
 pub struct Typeck<'hir> {
     session: &'hir Session,
     hir: &'hir Hir,
@@ -37,8 +30,6 @@ pub struct Typeck<'hir> {
     unifier: Unifier,
 
     extends: ExtendIndex,
-
-    loops: Vec<ActiveLoop>,
 
     pending_trait_bounds: BTreeMap<DefId, Vec<Obligation>>,
 }
@@ -54,7 +45,6 @@ impl<'hir> Typeck<'hir> {
             types: TypeResolutions::new(),
             unifier: Unifier::new(),
             extends: ExtendIndex::new(),
-            loops: Vec::new(),
             pending_trait_bounds: BTreeMap::new(),
         }
     }

@@ -103,11 +103,6 @@ impl OwnerLowerer<'_, '_> {
                 scrutinee: self.lower_expr(scrutinee),
                 arms: arms.iter().map(|a| self.lower_arm(a)).collect(),
             },
-            ast::ExprKind::Loop { label, block } => ExprKind::Loop {
-                source: crate::hir::LoopSource::Loop,
-                label: *label,
-                block: self.lower_block(block),
-            },
             ast::ExprKind::Spawn(block) => ExprKind::Spawn(self.lower_block(block)),
             ast::ExprKind::Concurrent(block) => ExprKind::Concurrent(self.lower_block(block)),
             ast::ExprKind::Block(block) => ExprKind::Block(self.lower_block(block)),

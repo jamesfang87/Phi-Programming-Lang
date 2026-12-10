@@ -322,12 +322,7 @@ pub fn walk_stmt<'hir, V: Visitor<'hir>>(v: &mut V, id: HirId) {
             }
         }
         StmtKind::Defer(expr) | StmtKind::Expr(expr) => v.visit_expr((*expr).into()),
-        StmtKind::Break { value, .. } => {
-            if let Some(value) = *value {
-                v.visit_expr(value.into());
-            }
-        }
-        StmtKind::Continue { .. } | StmtKind::Error => {}
+        StmtKind::Break { .. } | StmtKind::Continue { .. } | StmtKind::Error => {}
     }
 }
 

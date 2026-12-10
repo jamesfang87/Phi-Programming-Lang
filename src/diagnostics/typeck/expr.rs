@@ -413,17 +413,6 @@ pub fn report_unknown_loop_label(session: &Session, label: Ident) {
     );
 }
 
-pub fn report_break_value_not_allowed(session: &Session, span: SrcSpan) {
-    session.emit(
-        Diagnostic::error(
-            "`break` with a value is only allowed inside a `loop` expression",
-            span,
-        )
-        .with_code(codes::BREAK_VALUE_NOT_ALLOWED)
-        .with_label("`while` and `for` loops cannot yield a value"),
-    );
-}
-
 pub fn report_closure_body_mismatch(cx: DisplayCtx<'_>, err: UnifyError, span: SrcSpan) {
     cx.emit_unify(
         err,

@@ -573,20 +573,7 @@ impl<'a, 's> Grammar<'a, 's> {
     }
 
     fn block_bodied_expr_parser(&self) -> BoxedP<'a, Expr> {
-        let label = self
-            .label_parser()
-            .then_ignore(self.parser.kind(TokenKind::Colon))
-            .or_not();
-
         choice((
-            label
-                .then(self.parser.kind(TokenKind::LoopKw))
-                .then(self.block.clone())
-                .map(|((label, loop_tok), body)| {
-                    let span = loop_tok.span.merge(body.span);
-                    Expr::new(ExprKind::Loop { label, block: body }, span)
-                })
-                .boxed(),
             self.parser
                 .kind(TokenKind::SpawnKw)
                 .then(self.block.clone())
@@ -1281,11 +1268,10 @@ impl<'a, 's> Grammar<'a, 's> {
             .parser
             .kind(TokenKind::BreakKw)
             .then(self.label_parser().or_not())
-            .then(self.expr.clone().or_not())
             .then(self.parser.kind(TokenKind::Semicolon))
-            .map(|(((break_tok, label), value), semi_tok)| {
+            .map(|((break_tok, label), semi_tok)| {
                 let span = break_tok.span.merge(semi_tok.span);
-                Stmt::new(StmtKind::Break { label, value }, span)
+                Stmt::new(StmtKind::Break { label }, span)
             })
             .boxed();
 
