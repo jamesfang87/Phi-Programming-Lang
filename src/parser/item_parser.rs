@@ -112,14 +112,12 @@ impl<'s> Parser<'s> {
             .boxed()
     }
 
-    pub fn item_parser<'a>(&'a self) -> BoxedP<'a, ParsedItem> {
-        let ident = self.ident_parser();
-        let (expr, block) = self.expr_and_block_parsers();
-        let type_p = self.type_parser_with_expr(expr);
-
-        let visibility = self.visibility_parser();
-
-        let generic = ident
+    fn generic_parser<'a>(
+        &'a self,
+        ident: BoxedP<'a, Ident>,
+        type_p: BoxedP<'a, Ty>,
+    ) -> BoxedP<'a, Generic> {
+        ident
             .clone()
             .then(
                 self.kind(TokenKind::Colon)
@@ -149,14 +147,15 @@ impl<'s> Parser<'s> {
                     span,
                 }
             })
-            .boxed();
+            .boxed()
+    }
 
-        let generics = generic
-            .separated_by(self.kind(TokenKind::Comma))
-            .allow_trailing()
-            .collect::<Vec<_>>();
-
-        let param = ident
+    fn param_parser<'a>(
+        &'a self,
+        ident: BoxedP<'a, Ident>,
+        type_p: BoxedP<'a, Ty>,
+    ) -> BoxedP<'a, Param> {
+        ident
             .clone()
             .then_ignore(self.kind(TokenKind::Colon))
             .then(type_p.clone())
@@ -169,15 +168,12 @@ impl<'s> Parser<'s> {
                     span,
                 }
             })
-            .boxed();
+            .boxed()
+    }
 
-        let params = param
-            .separated_by(self.kind(TokenKind::Comma))
-            .allow_trailing()
-            .collect::<Vec<_>>();
-
+    fn self_param_parser<'a>(&'a self) -> BoxedP<'a, SelfParam> {
         // The receiver parameter takes four forms: `self`, `&self`, `&mut self`, or `any self`.
-        let self_param = choice((
+        choice((
             self.kind(TokenKind::Amp)
                 .then(self.kind(TokenKind::MutKw))
                 .then(self.kind(TokenKind::LowerSelfKw))
@@ -206,7 +202,62 @@ impl<'s> Parser<'s> {
                 span: self_tok.span,
             }),
         ))
-        .boxed();
+        .boxed()
+    }
+
+    fn field_parser<'a>(
+        &'a self,
+        ident: BoxedP<'a, Ident>,
+        type_p: BoxedP<'a, Ty>,
+    ) -> BoxedP<'a, Field> {
+        self.kind(TokenKind::PublicKw)
+            .or_not()
+            .then(ident.clone())
+            .then_ignore(self.kind(TokenKind::Colon))
+            .then(type_p.clone())
+            .map(|((pub_tok, name), ty)| {
+                let begin = pub_tok.map_or(name.span, |pub_tok: Token| pub_tok.span);
+                let span = begin.merge(ty.span);
+
+                let visibility = if pub_tok.is_some() {
+                    Visibility::Public
+                } else {
+                    Visibility::Private
+                };
+
+                Field {
+                    id: self.session.next_node_id(),
+                    visibility,
+                    name,
+                    ty,
+                    span,
+                }
+            })
+            .boxed()
+    }
+
+    pub fn item_parser<'a>(&'a self) -> BoxedP<'a, ParsedItem> {
+        let ident = self.ident_parser();
+        let (expr, block) = self.expr_and_block_parsers();
+        let type_p = self.type_parser_with_expr(expr);
+
+        let visibility = self.visibility_parser();
+
+        let generic = self.generic_parser(ident.clone(), type_p.clone());
+
+        let generics = generic
+            .separated_by(self.kind(TokenKind::Comma))
+            .allow_trailing()
+            .collect::<Vec<_>>();
+
+        let param = self.param_parser(ident.clone(), type_p.clone());
+
+        let params = param
+            .separated_by(self.kind(TokenKind::Comma))
+            .allow_trailing()
+            .collect::<Vec<_>>();
+
+        let self_param = self.self_param_parser();
 
         let receiver_and_params = choice((
             self_param
@@ -283,31 +334,7 @@ impl<'s> Parser<'s> {
                 .boxed()
         };
 
-        let field = self
-            .kind(TokenKind::PublicKw)
-            .or_not()
-            .then(ident.clone())
-            .then_ignore(self.kind(TokenKind::Colon))
-            .then(type_p.clone())
-            .map(|((pub_tok, name), ty)| {
-                let begin = pub_tok.map_or(name.span, |pub_tok: Token| pub_tok.span);
-                let span = begin.merge(ty.span);
-
-                let visibility = if pub_tok.is_some() {
-                    Visibility::Public
-                } else {
-                    Visibility::Private
-                };
-
-                Field {
-                    id: self.session.next_node_id(),
-                    visibility,
-                    name,
-                    ty,
-                    span,
-                }
-            })
-            .boxed();
+        let field = self.field_parser(ident.clone(), type_p.clone());
 
         let fields = field
             .clone()
