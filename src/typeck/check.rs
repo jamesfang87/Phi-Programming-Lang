@@ -445,7 +445,7 @@ impl<'hir> Typeck<'hir> {
             StmtKind::With { lends, block } => self.check_with_stmt(lends, *block),
             StmtKind::Return(expr) => self.check_return_stmt(id.owner, *expr, span),
             StmtKind::Defer(expr) | StmtKind::Expr(expr) => {
-                self.ty_of(*expr);
+                self.check_ty(*expr);
             }
             _ => {}
         }
@@ -501,7 +501,7 @@ impl<'hir> Typeck<'hir> {
             return;
         };
 
-        let expr_ty = self.ty_of_expecting(expr, Some(ret));
+        let expr_ty = self.check_ty_expecting(expr, Some(ret));
         if let Err(err) = self.unify_allowing_any(ret, expr_ty)
             && !self.coerce_unsize(ret, expr_ty, expr)
         {
@@ -511,7 +511,7 @@ impl<'hir> Typeck<'hir> {
 
     fn check_binding(&mut self, pat: PatId, ty: Option<TyId>, init: ExprId, span: SrcSpan) {
         let declared = ty.map(|ty_id| self.lower_binding_annotation(ty_id));
-        let init_ty = self.ty_of_expecting(init, declared);
+        let init_ty = self.check_ty_expecting(init, declared);
 
         let bound = match declared {
             Some(declared) => {
@@ -557,13 +557,13 @@ impl<'hir> Typeck<'hir> {
             self.check_stmt(stmt);
             diverges |= match self.hir.stmt(stmt).kind {
                 StmtKind::Return(_) | StmtKind::Break { .. } | StmtKind::Continue { .. } => true,
-                StmtKind::Expr(expr) => self.ty_of(expr) == self.tcx.never(),
+                StmtKind::Expr(expr) => self.check_ty(expr) == self.tcx.never(),
                 _ => false,
             };
         }
 
         let tail_ty = match tail {
-            Some(tail) => self.ty_of_expecting(tail, expected),
+            Some(tail) => self.check_ty_expecting(tail, expected),
             None => self.tcx.unit(),
         };
 
@@ -943,7 +943,7 @@ mod tests {
         let (_stmt_id, expr_id) = find_return(&hir, def);
         let mut checker = checker_with_signatures_collected(&hir);
 
-        let recorded = checker.ty_of(expr_id);
+        let recorded = checker.check_ty(expr_id);
         assert!(matches!(checker.tcx.kind(recorded), TyKind::Var(_)));
 
         let i32_ty = checker.tcx.mk_prim(PrimTy::I32);
@@ -953,7 +953,7 @@ mod tests {
             .expect("an int var unifies with i32");
 
         assert_eq!(checker.types.ty(expr_id), Some(recorded));
-        assert_eq!(checker.ty_of(expr_id), i32_ty);
+        assert_eq!(checker.check_ty(expr_id), i32_ty);
     }
 
     #[test]
@@ -1025,7 +1025,7 @@ mod tests {
         let (_stmt_id, expr_id) = find_return(&hir, def);
         let mut checker = checker_with_signatures_collected(&hir);
 
-        let ty = checker.ty_of(expr_id);
+        let ty = checker.check_ty(expr_id);
         assert_eq!(*checker.tcx.kind(ty), TyKind::Primitive(PrimTy::Bool));
         assert_eq!(checker.types.ty(expr_id), Some(ty));
     }
@@ -1037,7 +1037,7 @@ mod tests {
         let (_stmt_id, expr_id) = find_return(&hir, def);
         let mut checker = checker_with_signatures_collected(&hir);
 
-        let ty = checker.ty_of(expr_id);
+        let ty = checker.check_ty(expr_id);
         assert_eq!(*checker.tcx.kind(ty), TyKind::Primitive(PrimTy::Char));
     }
 
@@ -1048,7 +1048,7 @@ mod tests {
         let (_stmt_id, expr_id) = find_return(&hir, def);
         let mut checker = checker_with_signatures_collected(&hir);
 
-        let ty = checker.ty_of(expr_id);
+        let ty = checker.check_ty(expr_id);
         assert!(matches!(
             checker.tcx.kind(ty),
             TyKind::Var(crate::typeck::ty::InferVar::Int(_))
@@ -1062,7 +1062,7 @@ mod tests {
         let (_stmt_id, expr_id) = find_return(&hir, def);
         let mut checker = checker_with_signatures_collected(&hir);
 
-        let ty = checker.ty_of(expr_id);
+        let ty = checker.check_ty(expr_id);
         assert!(matches!(
             checker.tcx.kind(ty),
             TyKind::Var(crate::typeck::ty::InferVar::Float(_))
@@ -1076,7 +1076,7 @@ mod tests {
         let (_stmt_id, expr_id) = find_return(&hir, def);
         let mut checker = checker_with_signatures_collected(&hir);
 
-        let ty = checker.ty_of(expr_id);
+        let ty = checker.check_ty(expr_id);
         assert_eq!(*checker.tcx.kind(ty), TyKind::Primitive(PrimTy::U8));
     }
 
@@ -1087,7 +1087,7 @@ mod tests {
         let (_stmt_id, expr_id) = find_return(&hir, def);
         let mut checker = checker_with_signatures_collected(&hir);
 
-        let ty = checker.ty_of(expr_id);
+        let ty = checker.check_ty(expr_id);
         assert_eq!(*checker.tcx.kind(ty), TyKind::Primitive(PrimTy::F32));
     }
 
@@ -1098,7 +1098,7 @@ mod tests {
         let (_stmt_id, expr_id) = find_return(&hir, def);
         let mut checker = checker_with_signatures_collected(&hir);
 
-        let ty = checker.ty_of(expr_id);
+        let ty = checker.check_ty(expr_id);
         assert_eq!(*checker.tcx.kind(ty), TyKind::Primitive(PrimTy::F64));
     }
 
@@ -1109,7 +1109,7 @@ mod tests {
         let (_stmt_id, expr_id) = find_return(&hir, def);
         let mut checker = checker_with_signatures_collected(&hir);
 
-        let ty = checker.ty_of(expr_id);
+        let ty = checker.check_ty(expr_id);
         assert_eq!(*checker.tcx.kind(ty), TyKind::Primitive(PrimTy::I64));
     }
 
@@ -1144,7 +1144,7 @@ mod tests {
         let (_stmt_id, expr_id) = find_return(&hir, def);
         let mut checker = checker_with_signatures_collected(&hir);
 
-        let ty = checker.ty_of(expr_id);
+        let ty = checker.check_ty(expr_id);
         let TyKind::Tuple(elems) = checker.tcx.kind(ty) else {
             panic!("a tuple expression checks to TyKind::Tuple, got {ty:?}");
         };
@@ -1168,7 +1168,7 @@ mod tests {
         let (_stmt_id, expr_id) = find_return(&hir, def);
         let mut checker = checker_with_signatures_collected(&hir);
 
-        let ty = checker.ty_of(expr_id);
+        let ty = checker.check_ty(expr_id);
         assert_eq!(*checker.tcx.kind(ty), TyKind::Primitive(PrimTy::I32));
     }
 
@@ -1190,7 +1190,7 @@ mod tests {
         let (_stmt_id, expr_id) = find_return(&hir, f_def);
         let mut checker = checker_with_signatures_collected(&hir);
 
-        let ty = checker.ty_of(expr_id);
+        let ty = checker.check_ty(expr_id);
         let TyKind::Fun { params, ret } = checker.tcx.kind(ty) else {
             panic!("a function path checks to TyKind::Fun, got {ty:?}");
         };
@@ -1211,7 +1211,7 @@ mod tests {
         let (_stmt_id, expr_id) = find_return(&hir, method_def);
         let mut checker = checker_with_signatures_collected(&hir);
 
-        let ty = checker.ty_of(expr_id);
+        let ty = checker.check_ty(expr_id);
         assert_eq!(checker.display_cx().show(ty).to_string(), "&S");
     }
 

@@ -168,8 +168,8 @@ fn lower_worklist(
             task.def_id(),
             task.any_mode(),
         );
-        let body = ctx.lower_item(task);
-        worklist.append(&mut ctx.take_discovered());
+        let crate::mir::lower::ctx::LoweredBody { body, discovered } = ctx.lower_task(task);
+        worklist.extend(discovered);
         bodies.insert(key, body);
     }
 }

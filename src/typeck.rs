@@ -49,20 +49,20 @@ impl<'hir> Typeck<'hir> {
         }
     }
 
-    fn ty_of(&mut self, id: impl Into<HirId>) -> Ty {
-        self.ty_of_expecting(id, None)
+    fn check_ty(&mut self, id: impl Into<HirId>) -> Ty {
+        self.check_ty_expecting(id, None)
     }
 
-    fn ty_of_expecting(&mut self, id: impl Into<HirId>, expected: Option<Ty>) -> Ty {
+    fn check_ty_expecting(&mut self, id: impl Into<HirId>, expected: Option<Ty>) -> Ty {
         let ty = self.annotation_or_check(id.into(), expected);
         self.resolve(ty)
     }
 
-    fn ty_of_as_place(&mut self, id: impl Into<HirId>) -> Ty {
-        self.ty_of_as_place_expecting(id, None)
+    fn check_ty_as_place(&mut self, id: impl Into<HirId>) -> Ty {
+        self.check_ty_as_place_expecting(id, None)
     }
 
-    fn ty_of_as_place_expecting(&mut self, id: impl Into<HirId>, expected: Option<Ty>) -> Ty {
+    fn check_ty_as_place_expecting(&mut self, id: impl Into<HirId>, expected: Option<Ty>) -> Ty {
         let ty = self.place_annotation_or_check(id.into(), expected);
         self.resolve(ty)
     }
@@ -106,7 +106,7 @@ impl<'hir> Typeck<'hir> {
     }
 
     pub(crate) fn signature(&mut self, def: DefId) -> Option<(Vec<Ty>, Option<Ty>)> {
-        let sig = self.ty_of(def.owner_id());
+        let sig = self.check_ty(def.owner_id());
         match self.tcx.kind(sig) {
             TyKind::Fun { params, ret } => Some((params.clone(), *ret)),
             _ => None,

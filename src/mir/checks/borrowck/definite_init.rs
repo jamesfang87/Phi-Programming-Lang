@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::ops::{Deref, DerefMut};
 
 use crate::diagnostics::mir::definite_init::report_use_of_moved_value;
 use crate::driver::source::SrcSpan;
@@ -12,7 +13,28 @@ use crate::typeck::results::CopyFacts;
 use crate::typeck::ty::TyKind;
 use crate::typeck::ty::ctx::TyCtx;
 
-type DeadRegisters = HashSet<Register>;
+#[derive(Clone, Default, PartialEq, Eq)]
+struct DeadRegisters(HashSet<Register>);
+
+impl DeadRegisters {
+    fn new() -> Self {
+        DeadRegisters(HashSet::new())
+    }
+}
+
+impl Deref for DeadRegisters {
+    type Target = HashSet<Register>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl DerefMut for DeadRegisters {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
 type Lattice = lattice::Lattice<BasicBlock, DeadRegisters>;
 
 type Movable = [bool];

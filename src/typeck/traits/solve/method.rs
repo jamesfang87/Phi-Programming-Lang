@@ -160,12 +160,12 @@ impl<'hir> Typeck<'hir> {
     /// Checks an access written with braces, such as `Shape { .. }` or `value { .. }`. The
     /// grammar pins this form to a variant, so a base that names a value is always reported.
     fn check_record_access(&mut self, base: HirId, fields: &[PayloadField]) -> Ty {
-        let base_ty = self.ty_of(base);
+        let base_ty = self.check_ty(base);
         if !matches!(self.tcx.kind(base_ty), TyKind::Error) {
             report_variant_base_not_a_type(self.session, self.hir.expr(base).span);
         }
         for field in fields {
-            self.ty_of(field.value);
+            self.check_ty(field.value);
         }
         self.tcx.error()
     }
@@ -186,7 +186,7 @@ impl<'hir> Typeck<'hir> {
             // Every argument is still checked here, so a mistake inside one of them is reported
             // alongside this diagnostic rather than only once the callee is fixed.
             for &arg in args {
-                self.ty_of(arg);
+                self.check_ty(arg);
             }
             if !matches!(self.tcx.kind(sig), TyKind::Error) {
                 report_not_callable(self.display_cx(), sig, span);
@@ -269,10 +269,10 @@ impl<'hir> Typeck<'hir> {
             // Anything else, a closure, a field holding a function, or a call to something with
             // no parameters of its own, has nothing to instantiate, so its type is already the
             // signature.
-            return (self.ty_of(callee), None);
+            return (self.check_ty(callee), None);
         };
 
-        let sig = self.ty_of(def.owner_id());
+        let sig = self.check_ty(def.owner_id());
         let impl_args: Vec<Ty> = impl_generics
             .iter()
             .map(|_| self.tcx.next_infer_var())
@@ -292,7 +292,7 @@ impl<'hir> Typeck<'hir> {
             .collect();
         let sig = self.subst_ty(sig, &subst);
 
-        // Recorded rather than left to `ty_of`, so the type the table holds for this node is the
+        // Recorded rather than left to `check_ty`, so the type the table holds for this node is the
         // one the call was actually checked against.
         self.types.record(callee, sig);
         (sig, Some((def, impl_args, function_args)))
@@ -359,7 +359,7 @@ impl<'hir> Typeck<'hir> {
         unknown_receiver_action: OnUnknownReceiver,
     ) -> Ty {
         let owner = receiver.owner;
-        let receiver_ty = self.ty_of_as_place(receiver);
+        let receiver_ty = self.check_ty_as_place(receiver);
 
         // Step 1: the receiver's type must already be known. Resolution picks a candidate from
         // what the receiver's type is, so unlike a trait bound it cannot be answered against a
@@ -482,7 +482,7 @@ impl<'hir> Typeck<'hir> {
     }
 
     fn resolve_pending_method_call(&mut self, call: &PendingMethodCall) {
-        let receiver_ty = self.ty_of_as_place(call.receiver);
+        let receiver_ty = self.check_ty_as_place(call.receiver);
         self.commit_numeric_defaults(receiver_ty);
 
         let found = self.method_call(
@@ -1102,7 +1102,7 @@ impl<'hir> Typeck<'hir> {
 
     fn check_field(&mut self, base: HirId, member: Ident) -> Ty {
         let owner = base.owner;
-        let base_ty = self.ty_of_as_place(base);
+        let base_ty = self.check_ty_as_place(base);
 
         if matches!(self.tcx.kind(base_ty), TyKind::Var(_)) {
             report_receiver_type_unknown(self.session, member, self.hir.expr(base).span);
@@ -1183,7 +1183,7 @@ impl<'hir> Typeck<'hir> {
 
         for (index, &arg) in args.iter().enumerate() {
             let Some(&want) = expected.get(index) else {
-                self.ty_of(arg);
+                self.check_ty(arg);
                 continue;
             };
 
@@ -1193,7 +1193,7 @@ impl<'hir> Typeck<'hir> {
             while let TyKind::Any(inner) = *self.tcx.kind(expected_arg) {
                 expected_arg = inner;
             }
-            let got = self.ty_of_expecting(arg, Some(expected_arg));
+            let got = self.check_ty_expecting(arg, Some(expected_arg));
 
             if let Err(err) = self.unify_allowing_any(want, got)
                 && !self.coerce_unsize(want, got, arg)
@@ -1206,7 +1206,7 @@ impl<'hir> Typeck<'hir> {
 
     fn check_unresolved_call_args(&mut self, args: &[ExprId]) -> Ty {
         for &arg in args {
-            self.ty_of(arg);
+            self.check_ty(arg);
         }
         self.tcx.error()
     }

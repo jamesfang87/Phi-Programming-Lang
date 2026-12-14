@@ -340,7 +340,7 @@ impl<'hir> Typeck<'hir> {
             return self.tcx.mk_array(elem, None);
         };
 
-        let len_ty = self.ty_of(len_id);
+        let len_ty = self.check_ty(len_id);
         let usize_ty = self.tcx.mk_prim(PrimTy::Usize);
         if let Err(err) = self.unifier.unify(&self.tcx, usize_ty, len_ty) {
             report_array_len_not_usize(self.display_cx(), err, self.hir.expr(len_id).span);

@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::ops::{Deref, DerefMut};
 
 use crate::ast::Ident;
 use crate::diagnostics::mir::never_read::{report_parameter_never_read, report_value_never_read};
@@ -9,7 +10,28 @@ use crate::mir::{
 };
 use crate::session::Session;
 
-type LiveLocals = HashSet<Local>;
+#[derive(Clone, Default, PartialEq, Eq)]
+struct LiveLocals(HashSet<Local>);
+
+impl Deref for LiveLocals {
+    type Target = HashSet<Local>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl DerefMut for LiveLocals {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl FromIterator<Local> for LiveLocals {
+    fn from_iter<I: IntoIterator<Item = Local>>(iter: I) -> Self {
+        LiveLocals(iter.into_iter().collect())
+    }
+}
 
 type Lattice = lattice::Lattice<BasicBlock, LiveLocals>;
 

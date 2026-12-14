@@ -85,13 +85,13 @@ impl<'hir> Typeck<'hir> {
         if self.check_index_set_assign(id, lhs, rhs, span) {
             return self.tcx.unit();
         }
-        let lhs_ty = self.ty_of_as_place(lhs);
+        let lhs_ty = self.check_ty_as_place(lhs);
 
         if !self.is_place_expr(lhs) {
             report_not_assignable(self.session, self.hir.expr(lhs).span);
         }
 
-        let rhs_ty = self.ty_of_expecting(rhs, Some(lhs_ty));
+        let rhs_ty = self.check_ty_expecting(rhs, Some(lhs_ty));
         if let Err(err) = self.unifier.unify(&self.tcx, lhs_ty, rhs_ty) {
             report_assign_mismatch(self.display_cx(), err, span);
         }
@@ -105,7 +105,7 @@ impl<'hir> Typeck<'hir> {
             return false;
         };
 
-        let base_ty = self.ty_of_as_place(base);
+        let base_ty = self.check_ty_as_place(base);
         let (peeled, _) = self.peel_receiver(base_ty);
         if matches!(
             self.tcx.kind(peeled),
@@ -123,8 +123,8 @@ impl<'hir> Typeck<'hir> {
             .is_empty()
         {
             report_not_indexable(self.display_cx(), peeled, span);
-            self.ty_of(index);
-            self.ty_of(rhs);
+            self.check_ty(index);
+            self.check_ty(rhs);
             return true;
         }
 
@@ -148,14 +148,14 @@ impl<'hir> Typeck<'hir> {
                 _ => reference,
             }
         } else {
-            self.ty_of_as_place(lhs)
+            self.check_ty_as_place(lhs)
         };
 
         if !self.is_place_expr(lhs) {
             report_not_assignable(self.session, self.hir.expr(lhs).span);
         }
 
-        let rhs_ty = self.ty_of_expecting(rhs, Some(lhs_ty));
+        let rhs_ty = self.check_ty_expecting(rhs, Some(lhs_ty));
         if let Err(err) = self.unifier.unify(&self.tcx, lhs_ty, rhs_ty) {
             report_compound_assign_mismatch(self.display_cx(), err, span);
             return self.tcx.unit();
@@ -199,7 +199,7 @@ impl<'hir> Typeck<'hir> {
             } if m == mutability => Some(base),
             _ => None,
         });
-        let ty = self.ty_of_as_place_expecting(operand, inner);
+        let ty = self.check_ty_as_place_expecting(operand, inner);
         self.tcx.mk_ref(ty, mutability)
     }
 
@@ -221,7 +221,7 @@ impl<'hir> Typeck<'hir> {
         ctx: DerefTarget,
     ) -> Ty {
         let (id, operand) = (id.into(), operand.into());
-        let operand_ty = self.ty_of_as_place(operand);
+        let operand_ty = self.check_ty_as_place(operand);
         let resolved = self.unifier.find_deep(&mut self.tcx, operand_ty);
 
         let (base, from_reference) = match *self.tcx.kind(resolved) {
@@ -285,15 +285,15 @@ impl<'hir> Typeck<'hir> {
     ) -> Ty {
         let (id, base, index) = (id.into(), base.into(), index.into());
         let span = self.hir.expr(id).span;
-        let base_ty = self.ty_of_as_place(base);
+        let base_ty = self.check_ty_as_place(base);
 
         if matches!(self.tcx.kind(base_ty), TyKind::Error) {
-            self.ty_of(index);
+            self.check_ty(index);
             return self.tcx.error();
         }
         if matches!(self.tcx.kind(base_ty), TyKind::Var(_)) {
             report_index_base_unknown(self.session, self.hir.expr(base).span);
-            self.ty_of(index);
+            self.check_ty(index);
             return self.tcx.error();
         }
 
@@ -313,15 +313,15 @@ impl<'hir> Typeck<'hir> {
         span: SrcSpan,
     ) -> Ty {
         let (id, base, index) = (id.into(), base.into(), index.into());
-        let base_ty = self.ty_of_as_place(base);
+        let base_ty = self.check_ty_as_place(base);
 
         if matches!(self.tcx.kind(base_ty), TyKind::Error) {
-            self.ty_of(index);
+            self.check_ty(index);
             return self.tcx.error();
         }
         if matches!(self.tcx.kind(base_ty), TyKind::Var(_)) {
             report_index_base_unknown(self.session, self.hir.expr(base).span);
-            self.ty_of(index);
+            self.check_ty(index);
             return self.tcx.error();
         }
 
@@ -352,7 +352,7 @@ impl<'hir> Typeck<'hir> {
 
     fn check_array_index_operand(&mut self, index: HirId, span: SrcSpan) {
         let int = self.tcx.next_int_var();
-        let index_ty = self.ty_of(index);
+        let index_ty = self.check_ty(index);
         if let Err(err) = self.unifier.unify(&self.tcx, int, index_ty) {
             report_index_not_int(self.display_cx(), err, span);
         }
@@ -375,7 +375,7 @@ impl<'hir> Typeck<'hir> {
             .is_empty()
         {
             report_not_indexable(self.display_cx(), peeled, span);
-            self.ty_of(index);
+            self.check_ty(index);
             return self.tcx.error();
         }
         self.check_method_call(id, base, member, &[ExprId::from(index)])
@@ -407,7 +407,7 @@ impl<'hir> Typeck<'hir> {
 
     fn check_fields_only(&mut self, payload: &'hir [PayloadField]) {
         for field in payload {
-            self.ty_of(field.value);
+            self.check_ty(field.value);
         }
     }
 
@@ -438,7 +438,7 @@ impl<'hir> Typeck<'hir> {
                 }
                 None => {
                     report_no_field(self.display_cx(), field.name, self_ty);
-                    self.ty_of(field.value);
+                    self.check_ty(field.value);
                 }
             }
         }
@@ -446,7 +446,7 @@ impl<'hir> Typeck<'hir> {
     }
 
     fn check_field_value(&mut self, value: HirId, want: Ty) {
-        let got = self.ty_of_expecting(value, Some(want));
+        let got = self.check_ty_expecting(value, Some(want));
         if let Err(err) = self.unifier.unify(&self.tcx, want, got) {
             report_field_type_mismatch(self.display_cx(), err, self.hir.expr(value).span);
         }
@@ -581,7 +581,7 @@ impl<'hir> Typeck<'hir> {
     }
 
     fn check_single_payload(&mut self, want: Ty, value: ExprId) {
-        let got = self.ty_of_expecting(value, Some(want));
+        let got = self.check_ty_expecting(value, Some(want));
         if let Err(err) = self.unifier.unify(&self.tcx, want, got) {
             report_variant_payload_mismatch(self.display_cx(), err, self.hir.expr(value).span);
         }
@@ -635,7 +635,7 @@ impl<'hir> Typeck<'hir> {
                 Some(&(_, want)) => self.check_field_value(field.value, want),
                 None => {
                     report_record_field_unknown(self.session, self.hir, field.name, variant);
-                    self.ty_of(field.value);
+                    self.check_ty(field.value);
                 }
             }
         }
@@ -655,12 +655,12 @@ impl<'hir> Typeck<'hir> {
             WrittenPayload::Unit => {}
             WrittenPayload::Positional(args) => {
                 for &arg in args {
-                    self.ty_of(arg);
+                    self.check_ty(arg);
                 }
             }
             WrittenPayload::Record(fields) => {
                 for field in *fields {
-                    self.ty_of(field.value);
+                    self.check_ty(field.value);
                 }
             }
         }
@@ -675,7 +675,7 @@ impl<'hir> Typeck<'hir> {
         span: SrcSpan,
     ) -> Ty {
         let (cond, then_block) = (cond.into(), then_block.into());
-        let cond_ty = self.ty_of(cond);
+        let cond_ty = self.check_ty(cond);
         let bool_ty = self.tcx.mk_prim(PrimTy::Bool);
         if let Err(err) = self.unifier.unify(&self.tcx, bool_ty, cond_ty) {
             report_if_cond_not_bool(self.display_cx(), err, self.hir.expr(cond).span);
@@ -706,7 +706,7 @@ impl<'hir> Typeck<'hir> {
         span: SrcSpan,
     ) -> Ty {
         let scrutinee = scrutinee.into();
-        let scrutinee_ty = self.ty_of(scrutinee);
+        let scrutinee_ty = self.check_ty(scrutinee);
 
         if arms.is_empty() {
             return self.tcx.never();
@@ -742,7 +742,7 @@ impl<'hir> Typeck<'hir> {
             .is_some_and(|ty| matches!(self.tcx.kind(ty), TyKind::Error));
 
         if let Some(guard) = guard {
-            let guard_ty = self.ty_of(guard);
+            let guard_ty = self.check_ty(guard);
             let bool_ty = self.tcx.mk_prim(PrimTy::Bool);
             if let Err(err) = self.unifier.unify(&self.tcx, bool_ty, guard_ty) {
                 report_match_guard_not_bool(self.display_cx(), err, self.hir.expr(guard).span);
@@ -762,7 +762,7 @@ impl<'hir> Typeck<'hir> {
         msg: Option<impl Into<HirId>>,
     ) -> Ty {
         let cond = cond.into();
-        let cond_ty = self.ty_of(cond);
+        let cond_ty = self.check_ty(cond);
         let bool_ty = self.tcx.mk_prim(PrimTy::Bool);
         if let Err(err) = self.unifier.unify(&self.tcx, bool_ty, cond_ty) {
             report_assert_cond_not_bool(self.display_cx(), err, self.hir.expr(cond).span);
@@ -774,7 +774,7 @@ impl<'hir> Typeck<'hir> {
     pub(crate) fn check_panic_message(&mut self, msg: Option<impl Into<HirId>>) -> Ty {
         let msg = msg.map(Into::into);
         if let Some(msg) = msg {
-            let msg_ty = self.ty_of(msg);
+            let msg_ty = self.check_ty(msg);
             let str_ty = self.tcx.mk_prim(PrimTy::Str);
             if let Err(err) = self.unifier.unify(&self.tcx, str_ty, msg_ty) {
                 report_panic_message_not_str(self.display_cx(), err, self.hir.expr(msg).span);
@@ -786,7 +786,7 @@ impl<'hir> Typeck<'hir> {
     pub(crate) fn check_try(&mut self, id: impl Into<HirId>, operand: impl Into<HirId>) -> Ty {
         let (id, operand) = (id.into(), operand.into());
         let (span, owner) = (self.hir.expr(id).span, id.owner);
-        let operand_ty = self.ty_of(operand);
+        let operand_ty = self.check_ty(operand);
 
         if matches!(self.tcx.kind(operand_ty), TyKind::Error) {
             return self.tcx.error();
@@ -864,7 +864,7 @@ impl<'hir> Typeck<'hir> {
     ) -> Ty {
         let (operand, ty) = (operand.into(), ty.into());
         let target_ty = self.lower_ty(ty.into());
-        let operand_ty = self.ty_of(operand);
+        let operand_ty = self.check_ty(operand);
 
         let target_resolved = self.unifier.find_deep(&mut self.tcx, target_ty);
         let operand_resolved = self.unifier.find_deep(&mut self.tcx, operand_ty);
@@ -936,7 +936,7 @@ impl<'hir> Typeck<'hir> {
 
     pub(crate) fn check_new(&mut self, operand: impl Into<HirId>) -> Ty {
         let operand = operand.into();
-        let operand_ty = self.ty_of(operand);
+        let operand_ty = self.check_ty(operand);
         self.check_storable_in_iso(operand_ty, self.hir.expr(operand).span);
         self.tcx.mk_iso(operand_ty)
     }
@@ -949,8 +949,8 @@ impl<'hir> Typeck<'hir> {
     ) -> Ty {
         let (elem, count) = (elem.into(), count.into());
         let expected_elem = expected.and_then(|ty| self.array_elem_of_new(ty));
-        let elem_ty = self.ty_of_expecting(elem, expected_elem);
-        let count_ty = self.ty_of(count);
+        let elem_ty = self.check_ty_expecting(elem, expected_elem);
+        let count_ty = self.check_ty(count);
         let usize_ty = self.tcx.mk_prim(PrimTy::Usize);
         if let Err(err) = self.unifier.unify(&self.tcx, count_ty, usize_ty) {
             report_new_array_count_not_usize(self.display_cx(), err, self.hir.expr(count).span);
@@ -1070,12 +1070,12 @@ impl<'hir> Typeck<'hir> {
         match &expr.kind {
             ExprKind::Literal(lit) => self.check_literal(lit, expr.span),
             ExprKind::Tuple(elems) => {
-                let tys = elems.iter().map(|&elem| self.ty_of(elem)).collect();
+                let tys = elems.iter().map(|&elem| self.check_ty(elem)).collect();
                 self.tcx.mk_tuple(tys)
             }
             ExprKind::Path(path) => match path.res {
-                Res::Local(Local::Param(local) | Local::Variable(local)) => self.ty_of(local),
-                Res::Local(Local::SelfParam(self_param)) => self.ty_of(self_param),
+                Res::Local(Local::Param(local) | Local::Variable(local)) => self.check_ty(local),
+                Res::Local(Local::SelfParam(self_param)) => self.check_ty(self_param),
                 Res::Function(def) => self.check_function_value(id, def, expected),
                 Res::Err => self.tcx.error(),
                 Res::Type(_) | Res::SelfTy(_) => unreachable!(
@@ -1147,7 +1147,7 @@ impl<'hir> Typeck<'hir> {
         if op == UnaryOp::Deref {
             return self.check_deref(id, operand, span);
         }
-        let operand_ty = self.ty_of(operand);
+        let operand_ty = self.check_ty(operand);
         let resolved = self.unifier.find_deep(&mut self.tcx, operand_ty);
 
         let item = match op {
@@ -1173,7 +1173,7 @@ impl<'hir> Typeck<'hir> {
         rhs: ExprId,
         span: SrcSpan,
     ) -> Ty {
-        let (lhs_ty, rhs_ty) = (self.ty_of(lhs), self.ty_of(rhs));
+        let (lhs_ty, rhs_ty) = (self.check_ty(lhs), self.check_ty(rhs));
         if op == BinaryOp::Add {
             if let Err(error) = self.unifier.unify(&self.tcx, lhs_ty, rhs_ty) {
                 let mixed_ok = self.operator_trait_has_generics(LangItem::Add)
@@ -1206,13 +1206,13 @@ impl<'hir> Typeck<'hir> {
     fn check_function_value(&mut self, id: HirId, def: DefId, expected: Option<Ty>) -> Ty {
         let generics = self.declared_generics(def);
         if generics.is_empty() {
-            return self.ty_of(def.owner_id());
+            return self.check_ty(def.owner_id());
         }
 
         let args: Vec<Ty> = generics.iter().map(|_| self.tcx.next_infer_var()).collect();
         let subst: HashMap<HirId, Ty> =
             generics.iter().copied().zip(args.iter().copied()).collect();
-        let declared = self.ty_of(def.owner_id());
+        let declared = self.check_ty(def.owner_id());
         let sig = self.subst_ty(declared, &subst);
 
         if let Some(expected) = expected {
@@ -1419,7 +1419,7 @@ impl<'hir> Typeck<'hir> {
         let mut mutable = false;
         let mut shared = false;
         for &arg in args {
-            let arg_ty = self.ty_of(arg);
+            let arg_ty = self.check_ty(arg);
             match *self.tcx.kind(arg_ty) {
                 TyKind::Ref {
                     mutability: Mutability::Mutable,
