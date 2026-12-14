@@ -137,7 +137,7 @@ impl<'hir> Typeck<'hir> {
             // Recorded so the base is not left as the one expression node in the body without a
             // type. It is the enum the variant is being built on, which is also what the whole
             // access produces.
-            self.types.record(base, self_ty);
+            self.results.types.record(base, self_ty);
             let span = self.hir.expr(id).span;
             return self.check_variant_of(
                 self_ty,
@@ -247,7 +247,7 @@ impl<'hir> Typeck<'hir> {
             {
                 self.register_bound_obligations(parent, &resolved_impl_args, span, callee.owner);
             }
-            self.types.record_method_call(
+            self.results.types.record_method_call(
                 id,
                 def,
                 resolved_function_args,
@@ -260,7 +260,7 @@ impl<'hir> Typeck<'hir> {
         {
             // A named, non-generic function has nothing to instantiate, but MIR lowering still
             // needs a resolved call target to address it by `DefId` directly.
-            self.types.record_call(id, def, Vec::new());
+            self.results.types.record_call(id, def, Vec::new());
         }
     }
 
@@ -294,7 +294,7 @@ impl<'hir> Typeck<'hir> {
 
         // Recorded rather than left to `check_ty`, so the type the table holds for this node is the
         // one the call was actually checked against.
-        self.types.record(callee, sig);
+        self.results.types.record(callee, sig);
         (sig, Some((def, impl_args, function_args)))
     }
 
@@ -449,7 +449,8 @@ impl<'hir> Typeck<'hir> {
             .annotations_of(owner)
             .into_iter()
             .filter_map(|(id, result)| {
-                if self.types.call(id).is_some() || !matches!(self.tcx.kind(result), TyKind::Var(_))
+                if self.results.types.call(id).is_some()
+                    || !matches!(self.tcx.kind(result), TyKind::Var(_))
                 {
                     return None;
                 }
@@ -494,7 +495,7 @@ impl<'hir> Typeck<'hir> {
         );
 
         if matches!(self.tcx.kind(found), TyKind::Error) {
-            self.types.record(call.id, found);
+            self.results.types.record(call.id, found);
         } else {
             let _ = self.unifier.unify(&self.tcx, call.result, found);
         }
@@ -730,7 +731,7 @@ impl<'hir> Typeck<'hir> {
             None => Vec::new(),
         };
 
-        self.types.record_method_call(
+        self.results.types.record_method_call(
             id,
             resolved.method,
             resolved.generics,
@@ -766,7 +767,7 @@ impl<'hir> Typeck<'hir> {
         let Some(head) = self.type_head(base) else {
             return false;
         };
-        for block in self.impls.for_type(head).to_vec() {
+        for block in self.results.impls.for_type(head).to_vec() {
             let Some(candidate) = self.candidate_from_impl_block(block, base, member) else {
                 continue;
             };
@@ -789,7 +790,8 @@ impl<'hir> Typeck<'hir> {
         let Some(head) = self.type_head(base) else {
             return Vec::new();
         };
-        self.impls
+        self.results
+            .impls
             .for_type(head)
             .to_vec()
             .into_iter()
@@ -847,7 +849,7 @@ impl<'hir> Typeck<'hir> {
         let provided = self.method_in_block(block, member);
         let block_origin = Some((block, self.instantiated_generics(generics, &subst)));
 
-        let Some(trait_ref) = self.impls.trait_of(block).cloned() else {
+        let Some(trait_ref) = self.results.impls.trait_of(block).cloned() else {
             return provided.map(|method| Candidate {
                 method,
                 source: CandidateSource::Inherent,
@@ -1166,6 +1168,7 @@ impl<'hir> Typeck<'hir> {
         }
 
         let declared = self
+            .results
             .types
             .ty(field)
             .expect("collect_fields records every field's declared type");

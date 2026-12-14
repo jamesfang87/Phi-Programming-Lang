@@ -12,7 +12,7 @@ use crate::typeck::traits::collect::ImplHeader;
 
 impl<'hir> Typeck<'hir> {
     pub fn check_coherence(&mut self) {
-        for (first, second) in self.impls.pairs_per_type() {
+        for (first, second) in self.results.impls.pairs_per_type() {
             self.check_overlapping_impl_blocks(first, second);
         }
     }
@@ -69,7 +69,7 @@ impl<'hir> Typeck<'hir> {
                 .collect()
         };
 
-        match self.impls.trait_of(block) {
+        match self.results.impls.trait_of(block) {
             Some(trait_ref) => names(&self.hir.trait_(trait_ref.def).functions),
             None => names(&self.hir.impl_block(block).methods),
         }

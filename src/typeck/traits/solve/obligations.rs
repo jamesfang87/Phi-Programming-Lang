@@ -91,7 +91,7 @@ impl<'hir> Typeck<'hir> {
 
     /// Records the bounds every `impl` block's header arguments must satisfy.
     pub fn register_impl_header_bounds(&mut self) {
-        for block in self.impls.all() {
+        for block in self.results.impls.all() {
             self.register_implemented_type_bounds(block);
             self.register_implemented_trait_bounds(block);
         }
@@ -110,7 +110,7 @@ impl<'hir> Typeck<'hir> {
     /// Records the bounds the `with`-clause trait's declaration requires of the arguments it was
     /// applied to.
     fn register_implemented_trait_bounds(&mut self, block: DefId) {
-        let Some(trait_ref) = self.impls.trait_of(block).cloned() else {
+        let Some(trait_ref) = self.results.impls.trait_of(block).cloned() else {
             return;
         };
         let span = self.trait_path_span(block);

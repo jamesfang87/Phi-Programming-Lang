@@ -172,7 +172,8 @@ impl<'hir> Typeck<'hir> {
         head: TypeHead,
         goal: &Goal,
     ) -> Option<(DefId, HashMap<HirId, Ty>)> {
-        self.impls
+        self.results
+            .impls
             .for_type(head)
             .iter()
             .find_map(|&block| Some((block, self.block_proves_goal(block, goal)?)))
@@ -181,7 +182,7 @@ impl<'hir> Typeck<'hir> {
     /// Returns whether `block` implements the goal's trait, and if so what its parameters had to
     /// be.
     fn block_proves_goal(&self, block: DefId, goal: &Goal) -> Option<HashMap<HirId, Ty>> {
-        let trait_ = self.impls.trait_of(block)?;
+        let trait_ = self.results.impls.trait_of(block)?;
         if trait_.def != goal.trait_.def || trait_.args.len() != goal.trait_.args.len() {
             return None;
         }

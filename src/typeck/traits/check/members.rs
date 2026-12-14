@@ -14,14 +14,14 @@ impl<'hir> Typeck<'hir> {
     /// Checks that every impl block with a trait (1) implements every method defined in the trait
     /// (2) we do not implement extra methods (or methods with the wrong signature)
     pub fn check_trait_members(&mut self) {
-        for block in self.impls.all() {
+        for block in self.results.impls.all() {
             self.check_impl_block_against_trait(block);
         }
     }
 
     /// Checks one `impl .. with Trait` block against its trait.
     fn check_impl_block_against_trait(&mut self, block: DefId) {
-        let Some(trait_ref) = self.impls.trait_of(block).cloned() else {
+        let Some(trait_ref) = self.results.impls.trait_of(block).cloned() else {
             return;
         };
         let self_ty = self.implemented_type(block);

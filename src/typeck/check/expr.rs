@@ -235,7 +235,7 @@ impl<'hir> Typeck<'hir> {
         };
 
         let mode = self.deref_mode(base, id.owner);
-        self.types.record_deref(id, mode);
+        self.results.types.record_deref(id, mode);
 
         if ctx == DerefTarget::Value && from_reference && mode == DerefMode::Move {
             report_move_out_of_reference(self.display_cx(), base, span);
@@ -273,7 +273,7 @@ impl<'hir> Typeck<'hir> {
     pub(crate) fn record_copyability(&mut self, ty: Ty, owner: DefId) {
         let resolved = self.unifier.find_deep(&mut self.tcx, ty);
         if self.holds_lang_trait(LangItem::Copy, resolved, owner) {
-            self.copies.mark(resolved);
+            self.results.copies.mark(resolved);
         }
     }
 
@@ -329,7 +329,7 @@ impl<'hir> Typeck<'hir> {
         if let TyKind::Array { elem, .. } = *self.tcx.kind(peeled) {
             self.check_array_index_operand(index, span);
             let reference = self.tcx.mk_ref(elem, Mutability::Mutable);
-            self.types.record(id, reference);
+            self.results.types.record(id, reference);
             return reference;
         }
 
@@ -342,11 +342,11 @@ impl<'hir> Typeck<'hir> {
             .is_empty()
         {
             let reference = self.check_index(id, base, index);
-            self.types.record(id, reference);
+            self.results.types.record(id, reference);
             return reference;
         }
         let reference = self.check_method_call(id, base, member, &[ExprId::from(index)]);
-        self.types.record(id, reference);
+        self.results.types.record(id, reference);
         reference
     }
 
@@ -737,6 +737,7 @@ impl<'hir> Typeck<'hir> {
 
         self.check_pat(pat, scrutinee_ty, BindingMode::Value);
         let pat_failed = self
+            .results
             .types
             .ty(pat.into())
             .is_some_and(|ty| matches!(self.tcx.kind(ty), TyKind::Error));
@@ -989,7 +990,8 @@ impl<'hir> Typeck<'hir> {
         let hint = self.closure_hint(expected, closure.params.len());
         let param_tys = self.check_closure_params(&closure.params, hint.as_ref());
         let ret_var = self.check_closure_return(closure.ret, hint.as_ref());
-        self.types
+        self.results
+            .types
             .record_def(def, self.tcx.mk_fun(param_tys.clone(), Some(ret_var)));
 
         let body = self.check_block_expecting(closure.block, Some(ret_var));
@@ -999,7 +1001,7 @@ impl<'hir> Typeck<'hir> {
 
         let ret = self.closure_return_ty(ret_var, body);
         let sig = self.tcx.mk_fun(param_tys, ret);
-        self.types.record_def(def, sig);
+        self.results.types.record_def(def, sig);
         sig
     }
 
@@ -1040,7 +1042,7 @@ impl<'hir> Typeck<'hir> {
                     None => self.tcx.next_infer_var(),
                 },
             };
-            self.types.record(id, ty);
+            self.results.types.record(id, ty);
             param_tys.push(ty);
         }
         param_tys
@@ -1222,7 +1224,7 @@ impl<'hir> Typeck<'hir> {
         let resolved = self.resolve_all(&args);
         let span = self.hir.expr(id).span;
         self.register_bound_obligations(def, &resolved, span, id.owner);
-        self.types.record_call(id, def, resolved);
+        self.results.types.record_call(id, def, resolved);
         sig
     }
 

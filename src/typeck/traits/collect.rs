@@ -151,7 +151,7 @@ impl<'hir> Typeck<'hir> {
             return;
         };
         let trait_ = self.implemented_trait(block);
-        self.impls.insert(head, block, trait_);
+        self.results.impls.insert(head, block, trait_);
     }
 
     /// Returns every `impl` block in the program.
@@ -171,13 +171,14 @@ impl<'hir> Typeck<'hir> {
             def: block,
             self_ty: self.implemented_type(block),
             generics: self.declared_generics(block).to_vec(),
-            trait_: self.impls.trait_of(block).cloned(),
+            trait_: self.results.impls.trait_of(block).cloned(),
         }
     }
 
     /// Returns the type `block` implements, with its arguments provided in the header.
     pub(crate) fn implemented_type(&self, block: DefId) -> Ty {
-        self.types
+        self.results
+            .types
             .ty_of_def(block)
             .expect("collect_impl_block records every impl block's self type")
     }
@@ -326,15 +327,15 @@ impl<'hir> Typeck<'hir> {
             return None;
         }
 
-        let mut args: Vec<Ty> = node
-            .trait_generics
-            .iter()
-            .map(|&id| {
-                self.types
-                    .ty(id.into())
-                    .expect("collect_impl_block lowers every trait argument an impl block writes")
-            })
-            .collect();
+        let mut args: Vec<Ty> =
+            node.trait_generics
+                .iter()
+                .map(|&id| {
+                    self.results.types.ty(id.into()).expect(
+                        "collect_impl_block lowers every trait argument an impl block writes",
+                    )
+                })
+                .collect();
 
         let associated_types = self
             .hir
@@ -358,10 +359,10 @@ impl<'hir> Typeck<'hir> {
 
         for (name, default, name_span) in associated_types {
             if let Some((_, ty)) = definitions.iter().find(|(defined, _)| *defined == name) {
-                let ty = self
-                    .types
-                    .ty((*ty).into())
-                    .unwrap_or_else(|| panic!("collect_impl_block lowers every associated type"));
+                let ty =
+                    self.results.types.ty((*ty).into()).unwrap_or_else(|| {
+                        panic!("collect_impl_block lowers every associated type")
+                    });
                 args.push(ty);
                 continue;
             }
@@ -408,10 +409,10 @@ mod tests {
         );
         let checker = indexed(&hir);
 
-        assert_eq!(checker.impls.len(), 1);
-        let block = checker.impls.for_type(foo(&checker))[0];
+        assert_eq!(checker.results.impls.len(), 1);
+        let block = checker.results.impls.for_type(foo(&checker))[0];
         assert!(
-            checker.impls.trait_of(block).is_none(),
+            checker.results.impls.trait_of(block).is_none(),
             "an inherent impl has no trait"
         );
         assert_eq!(hir.impl_block(block).methods.len(), 1);
@@ -427,10 +428,10 @@ mod tests {
         let hir = lower_to_hir("impl i32 { fun get(&self) -> i32 { return *self; } }");
         let checker = indexed(&hir);
 
-        assert_eq!(checker.impls.len(), 1);
+        assert_eq!(checker.results.impls.len(), 1);
         let head = TypeHead::Prim(crate::nameres::PrimTy::I32);
-        let block = checker.impls.for_type(head)[0];
-        assert!(checker.impls.trait_of(block).is_none());
+        let block = checker.results.impls.for_type(head)[0];
+        assert!(checker.results.impls.trait_of(block).is_none());
         assert!(
             crate::testing::messages().is_empty(),
             "{:?}",
@@ -447,8 +448,9 @@ mod tests {
         );
         let checker = indexed(&hir);
 
-        let block = checker.impls.for_type(foo(&checker))[0];
+        let block = checker.results.impls.for_type(foo(&checker))[0];
         let trait_ref = checker
+            .results
             .impls
             .trait_of(block)
             .expect("`impl Foo with Show` implements a trait");
@@ -467,7 +469,7 @@ mod tests {
              impl<T> Wrap<T> { fun get(&self) {} }",
         );
         let checker = indexed(&hir);
-        let block = checker.impls.for_type(wrap(&checker))[0];
+        let block = checker.results.impls.for_type(wrap(&checker))[0];
 
         let generics = checker.declared_generics(block);
         assert_eq!(generics.len(), 1);
@@ -479,10 +481,10 @@ mod tests {
         let hir = lower_to_hir("impl (i32, i32) { fun get(&self) {} }");
         let checker = indexed(&hir);
 
-        assert_eq!(checker.impls.len(), 1);
+        assert_eq!(checker.results.impls.len(), 1);
         let head = TypeHead::Tuple(2);
-        let block = checker.impls.for_type(head)[0];
-        assert!(checker.impls.trait_of(block).is_none());
+        let block = checker.results.impls.for_type(head)[0];
+        assert!(checker.results.impls.trait_of(block).is_none());
         assert!(
             crate::testing::messages().is_empty(),
             "{:?}",
@@ -498,7 +500,7 @@ mod tests {
         );
         let checker = indexed(&hir);
 
-        assert!(!checker.impls.is_empty());
+        assert!(!checker.results.impls.is_empty());
         assert!(
             crate::testing::messages().is_empty(),
             "{:?}",
@@ -519,7 +521,7 @@ mod tests {
             ["an impl block cannot target a generic type parameter"]
         );
         assert!(
-            checker.impls.is_empty(),
+            checker.results.impls.is_empty(),
             "a rejected impl must not reach the index"
         );
     }
@@ -537,7 +539,7 @@ mod tests {
             ["an impl block cannot target `any`"]
         );
         assert!(
-            checker.impls.is_empty(),
+            checker.results.impls.is_empty(),
             "a rejected impl must not reach the index"
         );
     }
@@ -555,7 +557,7 @@ mod tests {
             ["an impl block cannot target `dyn Trait`"]
         );
         assert!(
-            checker.impls.is_empty(),
+            checker.results.impls.is_empty(),
             "a rejected impl must not reach the index"
         );
     }
@@ -572,7 +574,7 @@ mod tests {
             crate::testing::messages(),
             ["an impl block cannot target a trait"]
         );
-        assert!(checker.impls.is_empty());
+        assert!(checker.results.impls.is_empty());
     }
 
     #[test]
@@ -585,7 +587,7 @@ mod tests {
             "name resolution already reported the missing name: {:?}",
             crate::testing::messages()
         );
-        assert!(checker.impls.is_empty());
+        assert!(checker.results.impls.is_empty());
     }
 
     #[test]
@@ -598,7 +600,7 @@ mod tests {
         let checker = indexed(&hir);
 
         assert_eq!(crate::testing::messages(), ["`with` must name a trait"]);
-        assert_eq!(checker.impls.len(), 1);
+        assert_eq!(checker.results.impls.len(), 1);
     }
 
     #[test]
@@ -606,8 +608,8 @@ mod tests {
         let hir = lower_to_hir("struct Foo {}");
         let checker = indexed(&hir);
 
-        assert!(checker.impls.for_type(foo(&checker)).is_empty());
-        assert!(checker.impls.implemented_types().is_empty());
+        assert!(checker.results.impls.for_type(foo(&checker)).is_empty());
+        assert!(checker.results.impls.implemented_types().is_empty());
     }
 
     fn foo(checker: &Typeck<'_>) -> TypeHead {

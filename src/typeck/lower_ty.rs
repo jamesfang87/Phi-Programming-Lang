@@ -67,7 +67,7 @@ impl<'hir> Typeck<'hir> {
             HirTyKind::Error => self.tcx.error(),
         };
 
-        self.types.record(id.into(), lowered);
+        self.results.types.record(id.into(), lowered);
         lowered
     }
 
@@ -549,11 +549,11 @@ impl<'hir> Typeck<'hir> {
         let Some(introducer) = self.self_introducer(owner, span) else {
             return self.tcx.error();
         };
-        if let Some(ty) = self.types.ty_of_def(introducer) {
+        if let Some(ty) = self.results.types.ty_of_def(introducer) {
             return ty;
         }
         let self_ty = self.compute_self_ty(introducer, span);
-        self.types.record_def(introducer, self_ty);
+        self.results.types.record_def(introducer, self_ty);
         self_ty
     }
 

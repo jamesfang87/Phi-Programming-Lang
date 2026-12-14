@@ -81,7 +81,7 @@ impl<'hir> Typeck<'hir> {
     fn finalize_annotations(&mut self, owner: DefId) {
         for (id, ty) in self.annotations_of(owner) {
             let finalized = self.resolve_and_default(ty);
-            self.types.record(id, finalized);
+            self.results.types.record(id, finalized);
             self.record_copyability(finalized, owner);
         }
     }
@@ -106,20 +106,23 @@ impl<'hir> Typeck<'hir> {
                 .map(|&arg| self.resolve_and_default(arg))
                 .collect();
             let self_ty = call.self_ty.map(|ty| self.resolve_and_default(ty));
-            self.types
+            self.results
+                .types
                 .record_method_call(id, call.def, args, impl_args, trait_args, self_ty);
         }
     }
 
     pub(crate) fn annotations_of(&self, owner: DefId) -> Vec<(HirId, Ty)> {
-        self.types
+        self.results
+            .types
             .tys_iter()
             .filter(|(id, _)| self.owner_is_lexically_inside(id.owner, owner))
             .collect()
     }
 
     fn calls_of(&self, owner: DefId) -> Vec<(HirId, ResolvedCall)> {
-        self.types
+        self.results
+            .types
             .calls_iter()
             .filter(|(id, _)| self.owner_is_lexically_inside(id.owner, owner))
             .map(|(id, call)| (id, call.clone()))
@@ -291,6 +294,7 @@ impl<'hir> Typeck<'hir> {
     fn array_length_exprs(&self, owner: DefId) -> HashSet<HirId> {
         let mut exprs = HashSet::new();
         for (id, _) in self
+            .results
             .types
             .tys_iter()
             .filter(|(id, _)| self.owner_is_lexically_inside(id.owner, owner))
@@ -349,13 +353,13 @@ impl<'hir> Typeck<'hir> {
             };
             let env = self.bounds_env(expr_id.owner);
             if matches!(self.implements(&goal, &env), Solution::Holds) {
-                self.types.record_unsize(expr_id, expected);
+                self.results.types.record_unsize(expr_id, expected);
                 return true;
             }
         }
 
         if self.slice_unsizing(expected, found) || self.str_unsizing(expected, found) {
-            self.types.record_unsize(expr_id, expected);
+            self.results.types.record_unsize(expr_id, expected);
             return true;
         }
         false
@@ -913,6 +917,7 @@ mod tests {
         checker.check_function(def);
 
         let ty = checker
+            .results
             .types
             .ty(expr_id)
             .expect("checking the body records the binary expression's type");
@@ -954,7 +959,7 @@ mod tests {
             .unify(&checker.tcx, recorded, i32_ty)
             .expect("an int var unifies with i32");
 
-        assert_eq!(checker.types.ty(expr_id), Some(recorded));
+        assert_eq!(checker.results.types.ty(expr_id), Some(recorded));
         assert_eq!(checker.check_ty(expr_id), i32_ty);
     }
 
@@ -968,6 +973,7 @@ mod tests {
         checker.check_function(def);
 
         let recorded = checker
+            .results
             .types
             .ty(expr_id)
             .expect("checking the body records the returned expression's type");
@@ -993,6 +999,7 @@ mod tests {
         };
 
         let ty = checker
+            .results
             .types
             .ty(init.into())
             .expect("finalization records the initializer's type");
@@ -1014,6 +1021,7 @@ mod tests {
         };
 
         let ty = checker
+            .results
             .types
             .ty(init.into())
             .expect("finalization records the initializer's type");
@@ -1029,7 +1037,7 @@ mod tests {
 
         let ty = checker.check_ty(expr_id);
         assert_eq!(*checker.tcx.kind(ty), TyKind::Primitive(PrimTy::Bool));
-        assert_eq!(checker.types.ty(expr_id), Some(ty));
+        assert_eq!(checker.results.types.ty(expr_id), Some(ty));
     }
 
     #[test]
@@ -1389,6 +1397,7 @@ mod tests {
         let checker = checker_with_signatures_collected(&hir);
 
         let ty = checker
+            .results
             .types
             .ty_of_def(def)
             .expect("collect_struct records the struct's own type under its owner node");
@@ -1402,6 +1411,7 @@ mod tests {
         let checker = checker_with_signatures_collected(&hir);
 
         let ty = checker
+            .results
             .types
             .ty_of_def(def)
             .expect("collect_struct records the struct's own type under its owner node");
@@ -1415,6 +1425,7 @@ mod tests {
         let checker = checker_with_signatures_collected(&hir);
 
         let ty = checker
+            .results
             .types
             .ty_of_def(def)
             .expect("collect_trait records the trait's own Self type under its owner node");

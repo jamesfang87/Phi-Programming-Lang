@@ -25,7 +25,7 @@ impl<'hir> Typeck<'hir> {
     }
 
     pub fn check_impl_header_arities(&mut self) {
-        for block in self.impls.all() {
+        for block in self.results.impls.all() {
             self.check_impl_header_arity(block);
         }
     }
@@ -46,7 +46,7 @@ impl<'hir> Typeck<'hir> {
 
     /// Checks that the `with`-clause trait supplies as many arguments as its declaration takes.
     fn check_implemented_trait_arity(&mut self, block: DefId) {
-        let Some(trait_ref) = self.impls.trait_of(block).cloned() else {
+        let Some(trait_ref) = self.results.impls.trait_of(block).cloned() else {
             return;
         };
         let span = self.trait_path_span(block);

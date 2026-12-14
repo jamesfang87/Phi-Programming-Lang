@@ -21,17 +21,19 @@ use crate::typeck::ty::ctx::TyCtx;
 use crate::typeck::ty::unify::Unifier;
 use crate::typeck::ty::{Ty, TyKind};
 
+pub struct TypeckResults {
+    pub types: TypeResolutions,
+    pub copies: CopyFacts,
+    pub impls: ImplIndex,
+}
+
 pub struct Typeck<'hir> {
     session: &'hir Session,
     hir: &'hir Hir,
 
     tcx: TyCtx,
-    types: TypeResolutions,
-    copies: CopyFacts,
     unifier: Unifier,
-
-    impls: ImplIndex,
-
+    results: TypeckResults,
     deferred_obligations: BTreeMap<DefId, Vec<Obligation>>,
 }
 
@@ -41,10 +43,12 @@ impl<'hir> Typeck<'hir> {
             session,
             hir,
             tcx: TyCtx::with_pointer_width(session.pointer_width()),
-            types: TypeResolutions::new(),
-            copies: CopyFacts::new(),
             unifier: Unifier::new(),
-            impls: ImplIndex::new(),
+            results: TypeckResults {
+                types: TypeResolutions::new(),
+                copies: CopyFacts::new(),
+                impls: ImplIndex::new(),
+            },
             deferred_obligations: BTreeMap::new(),
         }
     }
@@ -68,7 +72,7 @@ impl<'hir> Typeck<'hir> {
     }
 
     fn annotation_or_check(&mut self, id: HirId, expected: Option<Ty>) -> Ty {
-        if let Some(ty) = self.types.ty(id) {
+        if let Some(ty) = self.results.types.ty(id) {
             return ty;
         }
 
@@ -79,12 +83,12 @@ impl<'hir> Typeck<'hir> {
         );
 
         let ty = self.check_expr(id, expected);
-        self.types.record(id, ty);
+        self.results.types.record(id, ty);
         ty
     }
 
     fn place_annotation_or_check(&mut self, id: HirId, expected: Option<Ty>) -> Ty {
-        if let Some(ty) = self.types.ty(id) {
+        if let Some(ty) = self.results.types.ty(id) {
             return ty;
         }
         let expr = self.hir.expr(id);
@@ -95,7 +99,7 @@ impl<'hir> Typeck<'hir> {
         {
             let span = expr.span;
             let ty = self.check_deref_as(id, operand, span, DerefTarget::Place);
-            self.types.record(id, ty);
+            self.results.types.record(id, ty);
             return ty;
         }
         self.annotation_or_check(id, expected)
@@ -162,8 +166,8 @@ fn collect_drop_methods(checker: &Typeck<'_>) -> HashMap<DefId, DefId> {
     };
 
     let mut methods = HashMap::new();
-    for block in checker.impls.all() {
-        let Some(trait_ref) = checker.impls.trait_of(block) else {
+    for block in checker.results.impls.all() {
+        let Some(trait_ref) = checker.results.impls.trait_of(block) else {
             continue;
         };
         if trait_ref.def != drop_trait {
@@ -184,7 +188,7 @@ pub fn check(session: &Session, hir: &Hir) -> TypeckOutput {
     let mut checker = Typeck::new(session, hir);
 
     checker.collect_module(hir.root_id());
-    let adts = adt::collect_adt_defs(hir, &checker.types);
+    let adts = adt::collect_adt_defs(hir, &checker.results.types);
     checker.report_recursive_types(hir, &adts);
     checker.tcx.set_adts(adts);
     checker.tcx.set_maybe_uninit(
@@ -202,7 +206,7 @@ pub fn check(session: &Session, hir: &Hir) -> TypeckOutput {
 
     TypeckOutput {
         tcx: checker.tcx,
-        types: checker.types,
-        copies: checker.copies,
+        types: checker.results.types,
+        copies: checker.results.copies,
     }
 }

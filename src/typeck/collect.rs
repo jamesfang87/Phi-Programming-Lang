@@ -34,13 +34,13 @@ impl<'hir> Typeck<'hir> {
         let ret = function_node.ret.map(|ret| self.collect_return(ret));
 
         let sig = self.tcx.mk_fun(params, ret);
-        self.types.record_def(function, sig);
+        self.results.types.record_def(function, sig);
     }
 
     fn collect_param(&mut self, param: HirId) -> Ty {
         let ty_id = self.hir.param(param).ty;
         let ty = self.lower_ty(ty_id);
-        self.types.record(param, ty);
+        self.results.types.record(param, ty);
         self.check_no_dyn(ty, self.hir.ty(ty_id).span);
         ty
     }
@@ -63,7 +63,7 @@ impl<'hir> Typeck<'hir> {
             SelfMode::Move => self_ty,
             SelfMode::Any => self.tcx.mk_any(self_ty),
         };
-        self.types.record(id, ty);
+        self.results.types.record(id, ty);
         ty
     }
 
@@ -102,7 +102,7 @@ impl<'hir> Typeck<'hir> {
     fn collect_payload_type(&mut self, variant: HirId, ty_id: TyId) {
         let span = self.hir.ty(ty_id).span;
         let ty = self.lower_ty(ty_id);
-        self.types.record(variant, ty);
+        self.results.types.record(variant, ty);
         self.check_not_a_reference(ty, span);
         self.check_not_any(ty, span);
         self.check_no_dyn(ty, span);
@@ -162,7 +162,7 @@ impl<'hir> Typeck<'hir> {
     fn collect_generics(&mut self, generics: &[HirId]) {
         for &id in generics {
             let ty = self.tcx.mk_generic(id);
-            self.types.record(id, ty);
+            self.results.types.record(id, ty);
         }
     }
 
@@ -176,7 +176,7 @@ impl<'hir> Typeck<'hir> {
             }
 
             let ty = self.lower_ty(field.ty);
-            self.types.record(id, ty);
+            self.results.types.record(id, ty);
             self.check_not_a_reference(ty, field_span);
             self.check_not_any(ty, field_span);
             self.check_no_dyn(ty, field_span);

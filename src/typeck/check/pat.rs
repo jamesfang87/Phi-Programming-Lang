@@ -56,7 +56,9 @@ impl<'hir> Typeck<'hir> {
         } else {
             (expected, mode, 0)
         };
-        self.types.record_pat_adjust(id, PatAdjust { derefs, mode });
+        self.results
+            .types
+            .record_pat_adjust(id, PatAdjust { derefs, mode });
 
         let ty = match &pat.kind {
             PatKind::Wildcard => expected,
@@ -71,12 +73,13 @@ impl<'hir> Typeck<'hir> {
             PatKind::Error => self.tcx.error(),
         };
 
-        self.types.record(id, ty);
+        self.results.types.record(id, ty);
     }
 
     fn check_failed_pat(&mut self, id: HirId, expected: Ty, mode: BindingMode) {
-        self.types.record(id, expected);
-        self.types
+        self.results.types.record(id, expected);
+        self.results
+            .types
             .record_pat_adjust(id, PatAdjust { derefs: 0, mode });
         for child in self.pat_children(id) {
             self.check_pat(child, expected, mode);
@@ -289,6 +292,7 @@ impl<'hir> Typeck<'hir> {
             VariantPayload::Unit => VariantTys::Unit,
             VariantPayload::Type(_) => {
                 let declared = self
+                    .results
                     .types
                     .ty(id)
                     .expect("collect_enum records a type payload's type on the variant node");
@@ -299,6 +303,7 @@ impl<'hir> Typeck<'hir> {
                     .iter()
                     .map(|&field| {
                         let declared = self
+                            .results
                             .types
                             .ty(field)
                             .expect("collect_fields records every field's declared type");
@@ -535,6 +540,7 @@ impl<'hir> Typeck<'hir> {
             .iter()
             .map(|&field| {
                 let declared = self
+                    .results
                     .types
                     .ty(field)
                     .expect("collect_fields records every field's declared type");
@@ -944,6 +950,7 @@ impl<'hir> Typeck<'hir> {
             PatKind::Literal(_) => false,
             PatKind::Variant { payload, .. } => {
                 let ty = self
+                    .results
                     .types
                     .ty(pat_id)
                     .map(|ty| self.unifier.find_deep(&mut self.tcx, ty))
