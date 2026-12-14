@@ -264,8 +264,10 @@ impl InstantiationCtx<'_> {
                 else {
                     continue;
                 };
-                for &method in info.methods.iter().flatten() {
-                    self.queue_fn_def(method, None, args.clone(), None);
+                for slot in &info.methods {
+                    if let Some(method) = slot.implementation {
+                        self.queue_fn_def(method, None, args.clone(), None);
+                    }
                 }
             }
         }
@@ -620,7 +622,7 @@ fn redirect_trait_default(
     let self_ty = self_ty?;
     let (trait_owner, index) = trait_method?;
     let (info, binds) = find_matching_vtable(program, tcx, trait_owner, self_ty, trait_args)?;
-    let impl_method = info.methods[index as usize]?;
+    let impl_method = info.methods[index as usize].implementation?;
     let mut redirected: Vec<Ty> = info
         .impl_generics
         .iter()

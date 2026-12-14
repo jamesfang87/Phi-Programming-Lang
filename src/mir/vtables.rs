@@ -8,8 +8,13 @@ use crate::typeck::ty::{Ty, TyKind};
 
 pub type VtableKey = (Ty, DefId, Vec<Ty>);
 
+pub struct VtableSlot {
+    pub trait_method: DefId,
+    pub implementation: Option<DefId>,
+}
+
 pub struct VtableInfo {
-    pub methods: Vec<Option<DefId>>,
+    pub methods: Vec<VtableSlot>,
     pub block: DefId,
 
     pub impl_generics: Vec<HirId>,
@@ -64,17 +69,21 @@ fn trait_method_impls(
     hir: &Hir,
     trait_def: DefId,
     impl_block: &crate::hir::ImplBlock,
-) -> Vec<Option<DefId>> {
+) -> Vec<VtableSlot> {
     hir.trait_(trait_def)
         .functions
         .iter()
         .map(|&trait_method| {
             let method_name = hir.function(trait_method).name.text;
-            impl_block
+            let implementation = impl_block
                 .methods
                 .iter()
                 .copied()
-                .find(|&method| hir.function(method).name.text == method_name)
+                .find(|&method| hir.function(method).name.text == method_name);
+            VtableSlot {
+                trait_method,
+                implementation,
+            }
         })
         .collect()
 }
@@ -292,7 +301,10 @@ fun f() {}";
             .get(&(point_ty, trait_def, Vec::new()))
             .expect("Point implements Greet");
         assert_eq!(info.methods.len(), 1);
-        assert!(info.methods[0].is_some(), "greet is implemented");
+        assert!(
+            info.methods[0].implementation.is_some(),
+            "greet is implemented"
+        );
     }
 
     #[test]
@@ -319,7 +331,7 @@ fun f() {}";
             .expect("W implements Conv<i32>");
 
         assert_ne!(
-            bool_impl.methods[0], int_impl.methods[0],
+            bool_impl.methods[0].implementation, int_impl.methods[0].implementation,
             "Conv<bool> and Conv<i32> keep separate method implementations"
         );
     }

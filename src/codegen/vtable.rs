@@ -94,14 +94,17 @@ fn vtable_header_fields<'ctx>(
 fn collect_vtable_method_fields<'ctx>(
     cx: &mut CodegenCtx<'ctx>,
     tcx: &TyCtx,
-    methods: &[Option<DefId>],
+    methods: &[crate::mir::vtables::VtableSlot],
     args: &[Ty],
 ) -> Vec<BasicValueEnum<'ctx>> {
     let mut fields = Vec::with_capacity(methods.len());
-    for (index, &impl_method) in methods.iter().enumerate() {
-        let impl_method = match impl_method {
+    for (index, slot) in methods.iter().enumerate() {
+        let impl_method = match slot.implementation {
             Some(impl_method) => impl_method,
-            None => panic!("vtable_for: this impl block never defines trait method index {index}"),
+            None => panic!(
+                "vtable_for: this impl block never defines trait method index {index} ({:?})",
+                slot.trait_method
+            ),
         };
         let instance = Instance {
             def: impl_method,
@@ -309,6 +312,7 @@ fun f() {}";
             "expected size 8, align 4, and a null drop-glue slot in that order:\n{ir}"
         );
         let impl_method = mir.vtables[&(point_ty, trait_def, Vec::new())].methods[0]
+            .implementation
             .expect("Point implements greet");
         let greet_name = crate::codegen::mangle::mangle(
             &hir,
@@ -443,8 +447,10 @@ fun f() {}",
 
         let show_index = 0;
         let impl_for_i32 = mir.vtables[&(wrap_i32, trait_def, Vec::new())].methods[show_index]
+            .implementation
             .expect("Wrap<i32> implements show");
         let impl_for_bool = mir.vtables[&(wrap_bool, trait_def, Vec::new())].methods[show_index]
+            .implementation
             .expect("Wrap<bool> implements show");
 
         assert_ne!(
