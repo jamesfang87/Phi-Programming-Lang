@@ -35,23 +35,23 @@ pub fn lower_body<'ctx>(
 
     let return_strategy = ReturnStrategy::from_abi(ty::classify_abi(tcx, body.local_decls[0].ty));
     let locals = alloca_locals(cx, mir, tcx, body, function, return_strategy);
-    unpack_params(cx, mir, tcx, body, function, &locals, return_strategy);
-
-    let blocks = create_basic_blocks(cx, function, body);
-    cx.builder.build_unconditional_branch(blocks[0]).unwrap();
+    let mut ctx = BodyCodegenCtx {
+        cx,
+        mir,
+        tcx,
+        locals: &locals,
+        local_decls: &body.local_decls,
+    };
+    ctx.unpack_params(body, function, return_strategy);
+    let blocks = create_basic_blocks(ctx.cx, function, body);
+    ctx.cx
+        .builder
+        .build_unconditional_branch(blocks[0])
+        .unwrap();
 
     for (i, basic_block) in body.basic_blocks.iter().enumerate() {
-        cx.builder.position_at_end(blocks[i]);
-        lower_basic_block(
-            cx,
-            mir,
-            tcx,
-            &locals,
-            &body.local_decls,
-            &blocks,
-            basic_block,
-            return_strategy,
-        );
+        ctx.cx.builder.position_at_end(blocks[i]);
+        ctx.lower_basic_block(&blocks, basic_block, return_strategy);
     }
 }
 
@@ -65,32 +65,6 @@ fn create_basic_blocks<'ctx>(
         .enumerate()
         .map(|(i, _)| cx.llvm.append_basic_block(function, &format!("bb{i}")))
         .collect()
-}
-
-#[allow(clippy::too_many_arguments)]
-fn lower_basic_block<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    mir: &Mir,
-    tcx: &mut TyCtx,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    blocks: &[BasicBlock<'ctx>],
-    basic_block: &crate::mir::BasicBlockData,
-    return_strategy: ReturnStrategy,
-) {
-    for stmt in &basic_block.statements {
-        lower_statement(cx, mir, tcx, locals, local_decls, stmt);
-    }
-    lower_terminator(
-        cx,
-        mir,
-        tcx,
-        locals,
-        local_decls,
-        blocks,
-        &basic_block.terminator,
-        return_strategy,
-    );
 }
 
 fn alloca_locals<'ctx>(
@@ -117,291 +91,6 @@ fn alloca_locals<'ctx>(
         locals.insert(Local::from_usize(i), alloca);
     }
     locals
-}
-
-fn unpack_params<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    mir: &Mir,
-    tcx: &mut TyCtx,
-    body: &Body,
-    function: FunctionValue<'ctx>,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    return_strategy: ReturnStrategy,
-) {
-    let mut llvm_idx = usize::from(return_strategy.has_return_slot());
-    for local_idx in 1..=body.param_count {
-        let decl = &body.local_decls[local_idx];
-        let dest = locals[&Local::from_usize(local_idx)];
-        llvm_idx += unpack_param(cx, mir, tcx, function, decl.ty, dest, llvm_idx);
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn unpack_param<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    mir: &Mir,
-    tcx: &mut TyCtx,
-    function: FunctionValue<'ctx>,
-    ty: Ty,
-    dest: PointerValue<'ctx>,
-    llvm_idx: usize,
-) -> usize {
-    match ty::classify_abi(tcx, ty) {
-        ty::AbiClass::Fat => {
-            let word0 = function.get_nth_param(llvm_idx as u32).unwrap();
-            let word1 = function.get_nth_param((llvm_idx + 1) as u32).unwrap();
-            let struct_ty = ty::llvm_type(cx, tcx, mir, ty).into_struct_type();
-            let field0 = cx
-                .builder
-                .build_struct_gep(struct_ty, dest, 0, "p0")
-                .unwrap();
-            cx.builder.build_store(field0, word0).unwrap();
-            let field1 = cx
-                .builder
-                .build_struct_gep(struct_ty, dest, 1, "p1")
-                .unwrap();
-            cx.builder.build_store(field1, word1).unwrap();
-            2
-        }
-        ty::AbiClass::Indirect => {
-            let src = function
-                .get_nth_param(llvm_idx as u32)
-                .unwrap()
-                .into_pointer_value();
-            let size = layout::layout_of(tcx, mir, ty).size;
-            cx.builder
-                .build_memcpy(dest, 8, src, 8, cx.llvm.i64_type().const_int(size, false))
-                .unwrap();
-            1
-        }
-        ty::AbiClass::Scalar => {
-            let param = function.get_nth_param(llvm_idx as u32).unwrap();
-            cx.builder.build_store(dest, param).unwrap();
-            1
-        }
-        ty::AbiClass::Void => 0,
-    }
-}
-
-pub fn lower_operand<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    tcx: &mut TyCtx,
-    mir: &Mir,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    operand: &Operand,
-) -> BasicValueEnum<'ctx> {
-    match operand {
-        Operand::Constant(constant) => konst::lower_constant(cx, tcx, constant),
-        Operand::Copy(place_) | Operand::Move(place_) => {
-            let (ptr, place_ty) = place::lower_place(cx, tcx, mir, locals, local_decls, place_);
-            let llvm_ty = ty::llvm_type(cx, tcx, mir, place_ty);
-            cx.builder.build_load(llvm_ty, ptr, "load").unwrap()
-        }
-    }
-}
-
-fn lower_statement<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    mir: &Mir,
-    tcx: &mut TyCtx,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    stmt: &Statement,
-) {
-    match &stmt.kind {
-        StatementKind::Assign(place_, rvalue) => {
-            let (ptr, dest_ty) = place::lower_place(cx, tcx, mir, locals, local_decls, place_);
-            let value = lower_rvalue(cx, mir, tcx, locals, local_decls, dest_ty, rvalue);
-            cx.builder.build_store(ptr, value).unwrap();
-        }
-        StatementKind::SetDiscriminant {
-            place: place_,
-            variant,
-        } => {
-            let (ptr, enum_ty) = place::lower_place(cx, tcx, mir, locals, local_decls, place_);
-            let enum_llvm_ty = ty::llvm_type(cx, tcx, mir, enum_ty).into_struct_type();
-            let tag_ptr = cx
-                .builder
-                .build_struct_gep(enum_llvm_ty, ptr, 0, "tag")
-                .unwrap();
-            let tag_llvm_ty = enum_llvm_ty
-                .get_field_type_at_index(0)
-                .unwrap()
-                .into_int_type();
-            let tag_val = tag_llvm_ty.const_int(variant.index() as u64, false);
-            cx.builder.build_store(tag_ptr, tag_val).unwrap();
-        }
-        StatementKind::StorageLive(_)
-        | StatementKind::StorageDead(_)
-        | StatementKind::PlaceMention(_)
-        | StatementKind::WithLend(_) => {}
-    }
-}
-
-fn lower_rvalue<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    mir: &Mir,
-    tcx: &mut TyCtx,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    dest_ty: Ty,
-    rvalue: &Rvalue,
-) -> BasicValueEnum<'ctx> {
-    match rvalue {
-        Rvalue::Use(operand) => lower_operand(cx, tcx, mir, locals, local_decls, operand),
-        Rvalue::Ref { place: place_, .. } => {
-            lower_ref_rvalue(cx, tcx, mir, locals, local_decls, place_)
-        }
-        Rvalue::BinaryOp(op, lhs, rhs) => {
-            let operand_ty = operand_ty(tcx, local_decls, lhs);
-            let lhs_val = lower_operand(cx, tcx, mir, locals, local_decls, lhs);
-            let rhs_val = lower_operand(cx, tcx, mir, locals, local_decls, rhs);
-            lower_binary_op(cx, tcx, *op, operand_ty, lhs_val, rhs_val)
-        }
-        Rvalue::UnaryOp(op, operand) => {
-            let operand_ty = operand_ty(tcx, local_decls, operand);
-            let val = lower_operand(cx, tcx, mir, locals, local_decls, operand);
-            lower_unary_op(cx, tcx, *op, operand_ty, val)
-        }
-        Rvalue::Aggregate(kind, operands)
-            if matches!(**kind, crate::mir::AggregateKind::Tuple) && operands.is_empty() =>
-        {
-            cx.llvm.struct_type(&[], false).const_zero().into()
-        }
-        Rvalue::Aggregate(kind, operands) => {
-            lower_aggregate(cx, mir, tcx, locals, local_decls, dest_ty, kind, operands)
-        }
-        Rvalue::CheckedBinaryOp(op, lhs, rhs) => {
-            let operand_ty = operand_ty(tcx, local_decls, lhs);
-            let lhs_val = lower_operand(cx, tcx, mir, locals, local_decls, lhs);
-            let rhs_val = lower_operand(cx, tcx, mir, locals, local_decls, rhs);
-            lower_checked_binary_op(cx, tcx, *op, operand_ty, lhs_val, rhs_val)
-        }
-        Rvalue::Cast {
-            operand,
-            ty: cast_ty,
-            kind,
-        } => {
-            let val = lower_operand(cx, tcx, mir, locals, local_decls, operand);
-            match kind {
-                CastKind::ReifyFunPointer => val,
-                CastKind::Primitive => {
-                    let src_ty = operand_ty(tcx, local_decls, operand);
-                    lower_primitive_cast(cx, tcx, mir, src_ty, *cast_ty, val)
-                }
-                CastKind::UnsizeSlice => {
-                    let src_ty = operand_ty(tcx, local_decls, operand);
-                    lower_unsize_slice(cx, tcx, src_ty, val)
-                }
-            }
-        }
-        Rvalue::Unsize { operand, trait_ } => {
-            let val = lower_operand(cx, tcx, mir, locals, local_decls, operand);
-            let concrete = operand_ty(tcx, local_decls, operand);
-            let (concrete, _) = peel_indirections(tcx, concrete);
-            let trait_args = crate::mir::vtables::trait_args_of_unsized_ty(tcx, dest_ty);
-            super::vtable::unsize(
-                cx,
-                tcx,
-                mir,
-                val.into_pointer_value(),
-                concrete,
-                *trait_,
-                &trait_args,
-            )
-        }
-        Rvalue::Discriminant(place_) => {
-            lower_discriminant_rvalue(cx, tcx, mir, locals, local_decls, place_, dest_ty)
-        }
-        Rvalue::Len(place_) => lower_len(cx, tcx, mir, locals, local_decls, place_),
-        Rvalue::Replace { place, value } => {
-            lower_replace(cx, tcx, mir, locals, local_decls, place, value)
-        }
-        Rvalue::Swap { left, right } => {
-            lower_swap(cx, tcx, mir, locals, local_decls, left, right);
-            cx.llvm.struct_type(&[], false).const_zero().into()
-        }
-        Rvalue::LibcCall { function, args } => {
-            lower_libc_call(cx, tcx, mir, locals, local_decls, dest_ty, *function, args)
-        }
-        Rvalue::SizeOf(ty) => lower_type_info(cx, tcx, mir, *ty, LayoutField::Size),
-        Rvalue::AlignOf(ty) => lower_type_info(cx, tcx, mir, *ty, LayoutField::Align),
-        Rvalue::EncodeUtf8 { value, buffer } => {
-            lower_encode_utf8(cx, tcx, mir, locals, local_decls, value, buffer)
-        }
-        Rvalue::StrEq { left, right } => {
-            lower_str_eq(cx, tcx, mir, locals, local_decls, left, right)
-        }
-        Rvalue::WriteUninit { place, value } => {
-            let (slot, _) = place::lower_place(cx, tcx, mir, locals, local_decls, place);
-            let new = lower_operand(cx, tcx, mir, locals, local_decls, value);
-            cx.builder.build_store(slot, new).unwrap();
-            cx.llvm.struct_type(&[], false).const_zero().into()
-        }
-        Rvalue::ReadUninit(place) => {
-            let (slot, slot_ty) = place::lower_place(cx, tcx, mir, locals, local_decls, place);
-            let slot_llvm_ty = ty::llvm_type(cx, tcx, mir, slot_ty);
-            cx.builder
-                .build_load(slot_llvm_ty, slot, "assume_init")
-                .unwrap()
-        }
-        Rvalue::AssumeInitRef(place) | Rvalue::AssumeInitMut(place) => {
-            let (slot, _) = place::lower_place(cx, tcx, mir, locals, local_decls, place);
-            slot.as_basic_value_enum()
-        }
-        Rvalue::New(operand) => lower_new(cx, tcx, mir, locals, local_decls, operand),
-        Rvalue::NewArray { elem, count } => {
-            lower_new_array(cx, tcx, mir, locals, local_decls, elem, count)
-        }
-    }
-}
-
-/// Returns a reference to `place_`, as a thin pointer or a fat pointer when the referent is
-/// unsized.
-fn lower_ref_rvalue<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    tcx: &mut TyCtx,
-    mir: &Mir,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    place_: &Place,
-) -> BasicValueEnum<'ctx> {
-    let ref_place_ty = crate::mir::place_ty(tcx, local_decls, place_);
-    if layout::is_unsized(tcx, ref_place_ty) {
-        lower_fat_ref(cx, tcx, mir, locals, local_decls, place_)
-    } else {
-        let (ptr, _) = place::lower_place(cx, tcx, mir, locals, local_decls, place_);
-        ptr.as_basic_value_enum()
-    }
-}
-
-/// Returns an enum's tag widened to `dest_ty`'s own integer type.
-fn lower_discriminant_rvalue<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    tcx: &mut TyCtx,
-    mir: &Mir,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    place_: &Place,
-    dest_ty: Ty,
-) -> BasicValueEnum<'ctx> {
-    let (ptr, place_ty) = place::lower_place(cx, tcx, mir, locals, local_decls, place_);
-    let enum_llvm_ty = ty::llvm_type(cx, tcx, mir, place_ty).into_struct_type();
-    let tag_ptr = cx
-        .builder
-        .build_struct_gep(enum_llvm_ty, ptr, 0, "tag")
-        .unwrap();
-    let tag_llvm_ty = enum_llvm_ty.get_field_type_at_index(0).unwrap();
-    let tag = cx
-        .builder
-        .build_load(tag_llvm_ty, tag_ptr, "discr")
-        .unwrap();
-    let discr_llvm_ty = ty::llvm_type(cx, tcx, mir, dest_ty).into_int_type();
-    cx.builder
-        .build_int_z_extend_or_bit_cast(tag.into_int_value(), discr_llvm_ty, "discr.widen")
-        .unwrap()
-        .into()
 }
 
 fn operand_ty(tcx: &mut TyCtx, local_decls: &[LocalDecl], operand: &Operand) -> Ty {
@@ -444,65 +133,12 @@ fn build_fat_pointer<'ctx>(
     agg.into()
 }
 
-/// Returns the address of the fat pointer stored for `place_`, whether `place_` is a fat value
-/// itself or an unsized value reached by dereferencing one.
-fn lower_fat_place_addr<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    tcx: &mut TyCtx,
-    mir: &Mir,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    place_: &Place,
-) -> PointerValue<'ctx> {
-    let ty = crate::mir::place_ty(tcx, local_decls, place_);
-    if is_fat_value(tcx, ty) {
-        return place::lower_place(cx, tcx, mir, locals, local_decls, place_).0;
-    }
-
-    if layout::is_unsized(tcx, ty)
-        && let Some((last, prefix)) = place_.projections.split_last()
-        && matches!(last, Projection::Deref)
-    {
-        let prefix = Place {
-            local: place_.local,
-            projections: prefix.to_vec(),
-        };
-        return place::lower_place(cx, tcx, mir, locals, local_decls, &prefix).0;
-    }
-
-    panic!("lower_fat_place_addr: {ty:?} at {place_:?} has no fat pointer");
-}
-
 fn is_fat_value(tcx: &TyCtx, ty: Ty) -> bool {
     match tcx.kind(ty) {
         TyKind::Primitive(PrimTy::Str) | TyKind::Dyn { .. } | TyKind::Fun { .. } => true,
         TyKind::Ref { base, .. } | TyKind::Iso(base) => layout::is_unsized(tcx, *base),
         _ => false,
     }
-}
-
-/// Lowers one of the C library calls.
-#[allow(clippy::too_many_arguments)]
-fn lower_libc_call<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    tcx: &mut TyCtx,
-    mir: &Mir,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    dest_ty: Ty,
-    function: LibcFunction,
-    args: &[Operand],
-) -> BasicValueEnum<'ctx> {
-    let mut call = LibcCall {
-        cx,
-        tcx,
-        mir,
-        locals,
-        local_decls,
-        dest_ty,
-        args,
-    };
-    call.lower(function)
 }
 
 struct LibcCall<'a, 'ctx> {
@@ -689,26 +325,6 @@ impl<'ctx> LibcCall<'_, 'ctx> {
     }
 }
 
-fn lower_encode_utf8<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    tcx: &mut TyCtx,
-    mir: &Mir,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    value: &Operand,
-    buffer: &Operand,
-) -> BasicValueEnum<'ctx> {
-    let code_point = lower_operand(cx, tcx, mir, locals, local_decls, value).into_int_value();
-    let buffer_value = lower_operand(cx, tcx, mir, locals, local_decls, buffer);
-    let data = fat_pointer_data(cx, buffer_value);
-    let (bytes, count) = encode_utf8_bytes(cx, code_point);
-    write_utf8_bytes(cx, data, bytes);
-    cx.builder
-        .build_int_z_extend(count, cx.llvm.i64_type(), "utf8_len")
-        .unwrap()
-        .into()
-}
-
 fn encode_utf8_bytes<'ctx>(
     cx: &CodegenCtx<'ctx>,
     code_point: inkwell::values::IntValue<'ctx>,
@@ -884,61 +500,6 @@ fn write_utf8_bytes<'ctx>(
     }
 }
 
-fn lower_str_eq<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    tcx: &mut TyCtx,
-    mir: &Mir,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    left: &Operand,
-    right: &Operand,
-) -> BasicValueEnum<'ctx> {
-    let left_value = lower_operand(cx, tcx, mir, locals, local_decls, left);
-    let right_value = lower_operand(cx, tcx, mir, locals, local_decls, right);
-    let left_data = fat_pointer_data(cx, left_value);
-    let right_data = fat_pointer_data(cx, right_value);
-    let left_len = fat_pointer_len(cx, left_value);
-    let right_len = fat_pointer_len(cx, right_value);
-
-    let len_eq = cx
-        .builder
-        .build_int_compare(IntPredicate::EQ, left_len, right_len, "str_len_eq")
-        .unwrap();
-    let len_lt = cx
-        .builder
-        .build_int_compare(IntPredicate::ULT, left_len, right_len, "str_len_lt")
-        .unwrap();
-    let min_len = cx
-        .builder
-        .build_select(len_lt, left_len, right_len, "str_min_len")
-        .unwrap()
-        .into_int_value();
-    let compared = cx
-        .builder
-        .build_call(
-            cx.libc.memcmp,
-            &[left_data.into(), right_data.into(), min_len.into()],
-            "str_memcmp",
-        )
-        .unwrap()
-        .try_as_basic_value()
-        .unwrap_basic()
-        .into_int_value();
-    let bytes_eq = cx
-        .builder
-        .build_int_compare(
-            IntPredicate::EQ,
-            compared,
-            cx.llvm.i32_type().const_int(0, false),
-            "str_bytes_eq",
-        )
-        .unwrap();
-    cx.builder
-        .build_and(len_eq, bytes_eq, "str_eq")
-        .unwrap()
-        .into()
-}
-
 fn fat_pointer_len<'ctx>(
     cx: &CodegenCtx<'ctx>,
     value: BasicValueEnum<'ctx>,
@@ -1050,135 +611,6 @@ fn peel_indirections(tcx: &mut TyCtx, ty: Ty) -> (Ty, u32) {
     }
 }
 
-fn dyn_method_fn_type<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    tcx: &mut TyCtx,
-    mir: &Mir,
-    sig_ty: Ty,
-) -> inkwell::types::FunctionType<'ctx> {
-    let TyKind::Fun { params, ret } = tcx.kind(sig_ty).clone() else {
-        panic!("codegen: a dyn call operand's type {sig_ty:?} is not a function signature");
-    };
-    let ptr_ty = cx.llvm.ptr_type(Default::default());
-    let mut param_llvm: Vec<BasicMetadataTypeEnum<'ctx>> = Vec::new();
-    param_llvm.push(ptr_ty.into());
-    for param in params.iter().skip(1) {
-        ty::push_param_types(cx, tcx, mir, *param, &mut param_llvm);
-    }
-    let ret_ty = ret.unwrap_or_else(|| tcx.unit());
-    match ty::classify_abi(tcx, ret_ty) {
-        ty::AbiClass::Void => cx.llvm.void_type().fn_type(&param_llvm, false),
-        ty::AbiClass::Indirect => {
-            let mut params = vec![ptr_ty.into()];
-            params.extend(param_llvm);
-            cx.llvm.void_type().fn_type(&params, false)
-        }
-        _ => ty::llvm_type(cx, tcx, mir, ret_ty).fn_type(&param_llvm, false),
-    }
-}
-
-fn lower_fat_ref<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    tcx: &mut TyCtx,
-    mir: &Mir,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    place_: &Place,
-) -> BasicValueEnum<'ctx> {
-    let fat_addr = lower_fat_place_addr(cx, tcx, mir, locals, local_decls, place_);
-    let fat_pointer_ty = fat_pointer_type(cx);
-    let ptr_field = cx
-        .builder
-        .build_struct_gep(fat_pointer_ty, fat_addr, 0, "data_ptr_slot")
-        .unwrap();
-    let data_ptr = cx
-        .builder
-        .build_load(cx.llvm.ptr_type(Default::default()), ptr_field, "data_ptr")
-        .unwrap();
-    let len_field = cx
-        .builder
-        .build_struct_gep(fat_pointer_ty, fat_addr, 1, "len_slot")
-        .unwrap();
-    let len = cx
-        .builder
-        .build_load(cx.llvm.i64_type(), len_field, "len")
-        .unwrap()
-        .into_int_value();
-    build_fat_pointer(cx, data_ptr.into_pointer_value(), len)
-}
-
-/// Stores `value` into `place`, yielding the value the place held.
-fn lower_replace<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    tcx: &mut TyCtx,
-    mir: &Mir,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    place: &Place,
-    value: &Operand,
-) -> BasicValueEnum<'ctx> {
-    let (slot, slot_ty) = place::lower_place(cx, tcx, mir, locals, local_decls, place);
-    let slot_llvm_ty = ty::llvm_type(cx, tcx, mir, slot_ty);
-    let old = cx
-        .builder
-        .build_load(slot_llvm_ty, slot, "replace_old")
-        .unwrap();
-    let new = lower_operand(cx, tcx, mir, locals, local_decls, value);
-    cx.builder.build_store(slot, new).unwrap();
-    old
-}
-
-/// Exchanges the values the two places hold.
-fn lower_swap<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    tcx: &mut TyCtx,
-    mir: &Mir,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    left: &Place,
-    right: &Place,
-) {
-    let (left_ptr, left_ty) = place::lower_place(cx, tcx, mir, locals, local_decls, left);
-    let (right_ptr, right_ty) = place::lower_place(cx, tcx, mir, locals, local_decls, right);
-    let left_llvm_ty = ty::llvm_type(cx, tcx, mir, left_ty);
-    let right_llvm_ty = ty::llvm_type(cx, tcx, mir, right_ty);
-    let left_value = cx
-        .builder
-        .build_load(left_llvm_ty, left_ptr, "swap_left")
-        .unwrap();
-    let right_value = cx
-        .builder
-        .build_load(right_llvm_ty, right_ptr, "swap_right")
-        .unwrap();
-    cx.builder.build_store(left_ptr, right_value).unwrap();
-    cx.builder.build_store(right_ptr, left_value).unwrap();
-}
-
-fn lower_len<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    tcx: &mut TyCtx,
-    mir: &Mir,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    place_: &Place,
-) -> BasicValueEnum<'ctx> {
-    if place_.projections.is_empty()
-        && let TyKind::Array { len: Some(n), .. } =
-            tcx.kind(local_decls[place_.local.index()].ty).clone()
-    {
-        return cx.llvm.i64_type().const_int(n, false).into();
-    }
-    let fat_addr = lower_fat_place_addr(cx, tcx, mir, locals, local_decls, place_);
-    let fat_pointer_ty = fat_pointer_type(cx);
-    let len_field = cx
-        .builder
-        .build_struct_gep(fat_pointer_ty, fat_addr, 1, "len_slot")
-        .unwrap();
-    cx.builder
-        .build_load(cx.llvm.i64_type(), len_field, "len")
-        .unwrap()
-}
-
 fn is_str_or_byte_slice_ref(tcx: &TyCtx, ty: Ty) -> bool {
     match tcx.kind(ty) {
         TyKind::Primitive(PrimTy::Str) => true,
@@ -1215,37 +647,6 @@ fn numeric_kind(tcx: &TyCtx, ty: Ty) -> NumKind {
             ),
         },
         other => unreachable!("Cast{{kind: Primitive}} operand/destination has type {other:?}"),
-    }
-}
-
-fn lower_primitive_cast<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    tcx: &mut TyCtx,
-    mir: &Mir,
-    src_ty: Ty,
-    dst_ty: Ty,
-    val: BasicValueEnum<'ctx>,
-) -> BasicValueEnum<'ctx> {
-    if is_str_or_byte_slice_ref(tcx, src_ty) && is_str_or_byte_slice_ref(tcx, dst_ty) {
-        return val;
-    }
-    let dst_llvm = ty::llvm_type(cx, tcx, mir, dst_ty);
-    match (numeric_kind(tcx, src_ty), numeric_kind(tcx, dst_ty)) {
-        (NumKind::Float, NumKind::Float) => lower_float_widen(cx, val, dst_llvm),
-        (NumKind::Float, NumKind::Signed) => {
-            lower_float_to_int(cx, val, dst_llvm, IntegerSignedness::Signed)
-        }
-        (NumKind::Float, NumKind::Unsigned) => {
-            lower_float_to_int(cx, val, dst_llvm, IntegerSignedness::Unsigned)
-        }
-        (NumKind::Signed, NumKind::Float) => {
-            lower_int_to_float(cx, val, dst_llvm, IntegerSignedness::Signed)
-        }
-        (NumKind::Unsigned, NumKind::Float) => {
-            lower_int_to_float(cx, val, dst_llvm, IntegerSignedness::Unsigned)
-        }
-        (NumKind::Signed, _) => lower_int_cast(cx, val, dst_llvm, IntegerSignedness::Signed),
-        (NumKind::Unsigned, _) => lower_int_cast(cx, val, dst_llvm, IntegerSignedness::Unsigned),
     }
 }
 
@@ -1319,344 +720,6 @@ fn lower_int_cast<'ctx>(
         .into()
 }
 
-fn lower_checked_binary_op<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    tcx: &mut TyCtx,
-    op: BinaryOp,
-    ty: Ty,
-    lhs: BasicValueEnum<'ctx>,
-    rhs: BasicValueEnum<'ctx>,
-) -> BasicValueEnum<'ctx> {
-    let signed = is_signed(tcx, ty);
-    let name = match (op, signed) {
-        (BinaryOp::Add, true) => "llvm.sadd.with.overflow",
-        (BinaryOp::Add, false) => "llvm.uadd.with.overflow",
-        (BinaryOp::Sub, true) => "llvm.ssub.with.overflow",
-        (BinaryOp::Sub, false) => "llvm.usub.with.overflow",
-        (BinaryOp::Mul, true) => "llvm.smul.with.overflow",
-        (BinaryOp::Mul, false) => "llvm.umul.with.overflow",
-        _ => unreachable!("CheckedBinaryOp only ever carries Add/Sub/Mul, got {op:?}"),
-    };
-    let int_ty = lhs.into_int_value().get_type();
-    let intrinsic =
-        Intrinsic::find(name).unwrap_or_else(|| panic!("no such LLVM intrinsic {name}"));
-    let function = intrinsic
-        .get_declaration(&cx.module, &[int_ty.into()])
-        .unwrap_or_else(|| panic!("failed to declare intrinsic {name}"));
-    let call = cx
-        .builder
-        .build_call(function, &[lhs.into(), rhs.into()], "checked")
-        .unwrap();
-    call.try_as_basic_value().unwrap_basic()
-}
-
-#[allow(clippy::too_many_arguments)]
-fn lower_aggregate<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    mir: &Mir,
-    tcx: &mut TyCtx,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    dest_ty: Ty,
-    kind: &AggregateKind,
-    operands: &[Operand],
-) -> BasicValueEnum<'ctx> {
-    match kind {
-        AggregateKind::Tuple | AggregateKind::Array => {
-            let agg_llvm_ty = ty::llvm_type(cx, tcx, mir, dest_ty);
-            let mut agg: BasicValueEnum<'ctx> = match agg_llvm_ty {
-                BasicTypeEnum::StructType(t) => t.get_undef().into(),
-                BasicTypeEnum::ArrayType(t) => t.get_undef().into(),
-                other => {
-                    unreachable!("Tuple/Array aggregate has non-aggregate LLVM type {other:?}")
-                }
-            };
-            for (i, operand) in operands.iter().enumerate() {
-                let val = lower_operand(cx, tcx, mir, locals, local_decls, operand);
-                agg = insert_aggregate_field(cx, agg, val, i as u32);
-            }
-            agg
-        }
-        AggregateKind::Adt { def, variant } => lower_adt_aggregate(
-            cx,
-            mir,
-            tcx,
-            locals,
-            local_decls,
-            dest_ty,
-            *def,
-            *variant,
-            operands,
-        ),
-        AggregateKind::Closure { def, args, self_ty } => {
-            let captures: Vec<(BasicValueEnum<'ctx>, Ty)> = operands
-                .iter()
-                .map(|operand| {
-                    let ty = operand_ty(tcx, local_decls, operand);
-                    let value = lower_operand(cx, tcx, mir, locals, local_decls, operand);
-                    (value, ty)
-                })
-                .collect();
-            super::closure::build_closure_value(cx, tcx, mir, *def, args, *self_ty, &captures)
-        }
-    }
-}
-
-fn insert_aggregate_field<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    agg: BasicValueEnum<'ctx>,
-    val: BasicValueEnum<'ctx>,
-    index: u32,
-) -> BasicValueEnum<'ctx> {
-    match agg {
-        BasicValueEnum::StructValue(s) => cx
-            .builder
-            .build_insert_value(s, val, index, "field")
-            .unwrap()
-            .into_struct_value()
-            .into(),
-        BasicValueEnum::ArrayValue(a) => cx
-            .builder
-            .build_insert_value(a, val, index, "elem")
-            .unwrap()
-            .into_array_value()
-            .into(),
-        other => unreachable!("Tuple/Array aggregate produced a non-aggregate value {other:?}"),
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn lower_adt_aggregate<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    mir: &Mir,
-    tcx: &mut TyCtx,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    dest_ty: Ty,
-    def: DefId,
-    variant: VariantIdx,
-    operands: &[Operand],
-) -> BasicValueEnum<'ctx> {
-    match tcx.enum_variant_count(def) {
-        None => lower_struct_aggregate(cx, mir, tcx, locals, local_decls, dest_ty, operands),
-        Some(_) => lower_enum_aggregate(
-            cx,
-            mir,
-            tcx,
-            locals,
-            local_decls,
-            dest_ty,
-            variant,
-            operands,
-        ),
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn lower_struct_aggregate<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    mir: &Mir,
-    tcx: &mut TyCtx,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    dest_ty: Ty,
-    operands: &[Operand],
-) -> BasicValueEnum<'ctx> {
-    let struct_llvm_ty = ty::llvm_type(cx, tcx, mir, dest_ty).into_struct_type();
-    let mut agg = struct_llvm_ty.get_undef();
-    for (i, operand) in operands.iter().enumerate() {
-        let val = lower_operand(cx, tcx, mir, locals, local_decls, operand);
-        agg = cx
-            .builder
-            .build_insert_value(agg, val, i as u32, "field")
-            .unwrap()
-            .into_struct_value();
-    }
-    agg.into()
-}
-
-#[allow(clippy::too_many_arguments)]
-fn lower_enum_aggregate<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    mir: &Mir,
-    tcx: &mut TyCtx,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    dest_ty: Ty,
-    variant: VariantIdx,
-    operands: &[Operand],
-) -> BasicValueEnum<'ctx> {
-    let enum_layout = layout::layout_of(tcx, mir, dest_ty);
-    let tag_llvm_ty = ty::tag_llvm_type(
-        cx,
-        enum_layout
-            .tag_ty
-            .expect("an enum's own layout always has a tag"),
-    );
-    let tag_size = tag_llvm_ty.get_bit_width() as u64 / 8;
-    let pad_bytes = enum_layout.payload_offset - tag_size;
-    let tag_val = tag_llvm_ty.const_int(variant.index() as u64, false);
-
-    let payload = build_variant_payload(cx, tcx, mir, locals, local_decls, operands);
-    let payload_ty = payload.get_type();
-    let pad_ty = cx.llvm.i8_type().array_type(pad_bytes as u32);
-
-    let outer_ty = cx.llvm.struct_type(
-        &[tag_llvm_ty.into(), pad_ty.into(), payload_ty.into()],
-        false,
-    );
-    let mut outer = outer_ty.get_undef();
-    outer = cx
-        .builder
-        .build_insert_value(outer, tag_val, 0, "tag")
-        .unwrap()
-        .into_struct_value();
-    outer = cx
-        .builder
-        .build_insert_value(outer, payload, 2, "payload")
-        .unwrap()
-        .into_struct_value();
-    outer.into()
-}
-
-/// Returns a variant's payload as an LLVM struct, one field per operand.
-fn build_variant_payload<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    tcx: &mut TyCtx,
-    mir: &Mir,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    operands: &[Operand],
-) -> inkwell::values::StructValue<'ctx> {
-    let field_vals: Vec<BasicValueEnum<'ctx>> = operands
-        .iter()
-        .map(|op| lower_operand(cx, tcx, mir, locals, local_decls, op))
-        .collect();
-    let field_types: Vec<BasicTypeEnum<'ctx>> =
-        field_vals.iter().map(BasicValueEnum::get_type).collect();
-    let payload_ty = cx.llvm.struct_type(&field_types, false);
-    let mut payload = payload_ty.get_undef();
-    for (i, val) in field_vals.into_iter().enumerate() {
-        payload = cx
-            .builder
-            .build_insert_value(payload, val, i as u32, "payload_field")
-            .unwrap()
-            .into_struct_value();
-    }
-    payload
-}
-
-fn lower_new<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    tcx: &mut TyCtx,
-    mir: &Mir,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    operand: &Operand,
-) -> BasicValueEnum<'ctx> {
-    let elem_ty = operand_ty(tcx, local_decls, operand);
-    let val = lower_operand(cx, tcx, mir, locals, local_decls, operand);
-    let elem_llvm_ty = ty::llvm_type(cx, tcx, mir, elem_ty);
-    let size = elem_llvm_ty
-        .size_of()
-        .expect("a value's own type is always sized");
-    let call = cx
-        .builder
-        .build_call(cx.libc.malloc, &[size.into()], "new")
-        .unwrap();
-    let ptr = call
-        .try_as_basic_value()
-        .unwrap_basic()
-        .into_pointer_value();
-    cx.builder.build_store(ptr, val).unwrap();
-    ptr.as_basic_value_enum()
-}
-
-fn lower_new_array<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    tcx: &mut TyCtx,
-    mir: &Mir,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    elem: &Operand,
-    count: &Operand,
-) -> BasicValueEnum<'ctx> {
-    let elem_ty = operand_ty(tcx, local_decls, elem);
-    let elem_val = lower_operand(cx, tcx, mir, locals, local_decls, elem);
-    let elem_llvm_ty = ty::llvm_type(cx, tcx, mir, elem_ty);
-    let elem_size = elem_llvm_ty
-        .size_of()
-        .expect("a value's own type is always sized");
-    let count_val = lower_operand(cx, tcx, mir, locals, local_decls, count).into_int_value();
-    let total_size = cx
-        .builder
-        .build_int_mul(elem_size, count_val, "size")
-        .unwrap();
-
-    let call = cx
-        .builder
-        .build_call(cx.libc.malloc, &[total_size.into()], "newarray")
-        .unwrap();
-    let data_ptr = call
-        .try_as_basic_value()
-        .unwrap_basic()
-        .into_pointer_value();
-
-    build_fill_loop(cx, data_ptr, elem_llvm_ty, count_val, elem_val);
-
-    build_fat_pointer(cx, data_ptr, count_val)
-}
-
-fn build_fill_loop<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    data_ptr: PointerValue<'ctx>,
-    elem_llvm_ty: BasicTypeEnum<'ctx>,
-    count: inkwell::values::IntValue<'ctx>,
-    elem_val: BasicValueEnum<'ctx>,
-) {
-    let function = cx.builder.get_insert_block().unwrap().get_parent().unwrap();
-    let header = cx.llvm.append_basic_block(function, "newarray.header");
-    let body = cx.llvm.append_basic_block(function, "newarray.body");
-    let exit = cx.llvm.append_basic_block(function, "newarray.exit");
-
-    let i64_ty = cx.llvm.i64_type();
-    let index_alloca = cx.builder.build_alloca(i64_ty, "newarray.i").unwrap();
-    cx.builder
-        .build_store(index_alloca, i64_ty.const_zero())
-        .unwrap();
-    cx.builder.build_unconditional_branch(header).unwrap();
-
-    cx.builder.position_at_end(header);
-    let i = cx
-        .builder
-        .build_load(i64_ty, index_alloca, "i")
-        .unwrap()
-        .into_int_value();
-    let cond = cx
-        .builder
-        .build_int_compare(IntPredicate::ULT, i, count, "cond")
-        .unwrap();
-    cx.builder
-        .build_conditional_branch(cond, body, exit)
-        .unwrap();
-
-    cx.builder.position_at_end(body);
-    let elem_ptr = unsafe {
-        cx.builder
-            .build_gep(elem_llvm_ty, data_ptr, &[i], "elem_ptr")
-            .unwrap()
-    };
-    cx.builder.build_store(elem_ptr, elem_val).unwrap();
-    let next = cx
-        .builder
-        .build_int_add(i, i64_ty.const_int(1, false), "next")
-        .unwrap();
-    cx.builder.build_store(index_alloca, next).unwrap();
-    cx.builder.build_unconditional_branch(header).unwrap();
-
-    cx.builder.position_at_end(exit);
-}
-
 fn is_float(tcx: &TyCtx, ty: Ty) -> bool {
     matches!(tcx.kind(ty), TyKind::Primitive(p) if p.is_float())
 }
@@ -1671,33 +734,6 @@ fn is_signed(tcx: &TyCtx, ty: Ty) -> bool {
             unreachable!("BinaryOp/UnaryOp operand has non-arithmetic type {other:?}")
         }
         other => unreachable!("BinaryOp/UnaryOp operand has non-primitive type {other:?}"),
-    }
-}
-
-fn lower_binary_op<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    tcx: &mut TyCtx,
-    op: BinaryOp,
-    ty: Ty,
-    lhs: BasicValueEnum<'ctx>,
-    rhs: BasicValueEnum<'ctx>,
-) -> BasicValueEnum<'ctx> {
-    let b = &cx.builder;
-    if is_float(tcx, ty) {
-        lower_float_binary(b, op, lhs.into_float_value(), rhs.into_float_value())
-    } else {
-        let signedness = if is_signed(tcx, ty) {
-            IntegerSignedness::Signed
-        } else {
-            IntegerSignedness::Unsigned
-        };
-        lower_int_binary(
-            b,
-            op,
-            signedness,
-            lhs.into_int_value(),
-            rhs.into_int_value(),
-        )
     }
 }
 
@@ -1804,312 +840,6 @@ fn lower_int_binary<'ctx>(
     }
 }
 
-fn lower_unary_op<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    tcx: &mut TyCtx,
-    op: UnaryOp,
-    ty: Ty,
-    val: BasicValueEnum<'ctx>,
-) -> BasicValueEnum<'ctx> {
-    match op {
-        UnaryOp::Neg if is_float(tcx, ty) => cx
-            .builder
-            .build_float_neg(val.into_float_value(), "neg")
-            .unwrap()
-            .into(),
-        UnaryOp::Neg => cx
-            .builder
-            .build_int_neg(val.into_int_value(), "neg")
-            .unwrap()
-            .into(),
-        UnaryOp::Not => cx
-            .builder
-            .build_not(val.into_int_value(), "not")
-            .unwrap()
-            .into(),
-        UnaryOp::Deref => unreachable!("Rvalue::UnaryOp never carries Deref; see Place::Deref"),
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn lower_terminator<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    mir: &Mir,
-    tcx: &mut TyCtx,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    blocks: &[inkwell::basic_block::BasicBlock<'ctx>],
-    terminator: &Terminator,
-    return_strategy: ReturnStrategy,
-) {
-    match &terminator.kind {
-        TerminatorKind::Goto { target } => branch_to_target(cx, blocks, Some(*target)),
-        TerminatorKind::Return => lower_return(cx, mir, tcx, locals, local_decls, return_strategy),
-        TerminatorKind::SwitchInt { discr, targets } => {
-            lower_switch_int(cx, mir, tcx, locals, local_decls, blocks, discr, targets);
-        }
-        TerminatorKind::Call {
-            func,
-            args,
-            destination,
-            target,
-        } => {
-            lower_call(
-                cx,
-                mir,
-                tcx,
-                locals,
-                local_decls,
-                blocks,
-                func,
-                args,
-                destination,
-                *target,
-            );
-        }
-        TerminatorKind::Assert {
-            cond,
-            expected,
-            msg,
-            target,
-        } => {
-            lower_assert_terminator(
-                cx,
-                mir,
-                tcx,
-                locals,
-                local_decls,
-                blocks,
-                cond,
-                *expected,
-                msg,
-                *target,
-            );
-        }
-        TerminatorKind::Unreachable => {
-            cx.builder.build_unreachable().unwrap();
-        }
-        TerminatorKind::Drop {
-            place,
-            target,
-            structural,
-        } => {
-            lower_drop_terminator(
-                cx,
-                mir,
-                tcx,
-                locals,
-                local_decls,
-                blocks,
-                place,
-                *target,
-                false,
-                *structural,
-            );
-        }
-        TerminatorKind::DropIso { place, target } => {
-            lower_drop_terminator(
-                cx,
-                mir,
-                tcx,
-                locals,
-                local_decls,
-                blocks,
-                place,
-                *target,
-                true,
-                false,
-            );
-        }
-    }
-}
-
-fn lower_return<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    mir: &Mir,
-    tcx: &mut TyCtx,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    return_strategy: ReturnStrategy,
-) {
-    if return_strategy.has_return_slot()
-        || matches!(ty::classify_abi(tcx, local_decls[0].ty), ty::AbiClass::Void)
-    {
-        cx.builder.build_return(None).unwrap();
-        return;
-    }
-    let llvm_ty = ty::llvm_type(cx, tcx, mir, local_decls[0].ty);
-    let val = cx
-        .builder
-        .build_load(llvm_ty, locals[&Local::RETURN_PLACE], "ret")
-        .unwrap();
-    cx.builder.build_return(Some(&val)).unwrap();
-}
-
-#[allow(clippy::too_many_arguments)]
-fn lower_switch_int<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    mir: &Mir,
-    tcx: &mut TyCtx,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    blocks: &[inkwell::basic_block::BasicBlock<'ctx>],
-    discr: &Operand,
-    targets: &crate::mir::SwitchTargets,
-) {
-    let discr_val = lower_operand(cx, tcx, mir, locals, local_decls, discr).into_int_value();
-    let int_ty = discr_val.get_type();
-    let cases: Vec<_> = targets
-        .values
-        .iter()
-        .map(|&(v, target)| (int_ty.const_int(v as u64, false), blocks[target.index()]))
-        .collect();
-    cx.builder
-        .build_switch(discr_val, blocks[targets.otherwise.index()], &cases)
-        .unwrap();
-}
-
-#[allow(clippy::too_many_arguments)]
-fn lower_assert_terminator<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    mir: &Mir,
-    tcx: &mut TyCtx,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    blocks: &[inkwell::basic_block::BasicBlock<'ctx>],
-    cond: &Operand,
-    expected: bool,
-    msg: &AssertMessage,
-    target: crate::mir::BasicBlock,
-) {
-    let cond_val = lower_operand(cx, tcx, mir, locals, local_decls, cond).into_int_value();
-    let function = cx.builder.get_insert_block().unwrap().get_parent().unwrap();
-    let ok_block = blocks[target.index()];
-    let fail_block = cx.llvm.append_basic_block(function, "assert.fail");
-    let (then_block, else_block) = if expected {
-        (ok_block, fail_block)
-    } else {
-        (fail_block, ok_block)
-    };
-    cx.builder
-        .build_conditional_branch(cond_val, then_block, else_block)
-        .unwrap();
-
-    cx.builder.position_at_end(fail_block);
-    lower_assert_failure(cx, tcx, mir, locals, local_decls, msg);
-}
-
-#[allow(clippy::too_many_arguments)]
-fn lower_drop_terminator<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    mir: &Mir,
-    tcx: &mut TyCtx,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    blocks: &[inkwell::basic_block::BasicBlock<'ctx>],
-    place: &Place,
-    target: crate::mir::BasicBlock,
-    iso: bool,
-    structural: bool,
-) {
-    let (place_ptr, place_ty) = place::lower_place(cx, tcx, mir, locals, local_decls, place);
-    if iso {
-        super::drop::free_iso_shallow(cx, tcx, place_ptr, place_ty);
-    } else if structural {
-        super::drop::emit_structural_drop_glue(cx, tcx, mir, place_ptr, place_ty);
-    } else {
-        super::drop::emit_drop_glue(cx, tcx, mir, place_ptr, place_ty);
-    }
-    branch_to_target(cx, blocks, Some(target));
-}
-
-#[allow(clippy::too_many_arguments)]
-fn lower_call<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    mir: &Mir,
-    tcx: &mut TyCtx,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    blocks: &[inkwell::basic_block::BasicBlock<'ctx>],
-    func: &Operand,
-    args: &[Operand],
-    destination: &Place,
-    target: Option<crate::mir::BasicBlock>,
-) {
-    let (dest_ptr, dest_ty) = place::lower_place(cx, tcx, mir, locals, local_decls, destination);
-    let indirect_return = matches!(ty::classify_abi(tcx, dest_ty), ty::AbiClass::Indirect);
-    let dyn_dispatch = is_dyn_dispatch(tcx, func);
-
-    let dyn_receiver = dyn_dispatch
-        .then(|| lower_operand(cx, tcx, mir, locals, local_decls, &args[0]).into_struct_value());
-
-    let mut arg_vals = collect_call_arguments(
-        cx,
-        mir,
-        tcx,
-        locals,
-        local_decls,
-        args,
-        dyn_dispatch,
-        indirect_return,
-        dest_ptr,
-    );
-
-    let call_site = emit_call_site(
-        cx,
-        mir,
-        tcx,
-        locals,
-        local_decls,
-        func,
-        dyn_dispatch,
-        dyn_receiver,
-        indirect_return,
-        &mut arg_vals,
-    );
-
-    if !indirect_return && let Some(ret_val) = call_site.try_as_basic_value().basic() {
-        cx.builder.build_store(dest_ptr, ret_val).unwrap();
-    }
-
-    branch_to_target(cx, blocks, target);
-}
-
-/// Returns the LLVM arguments for a call: the indirect-return slot first when `indirect_return`,
-/// then each written argument (skipping the receiver when `dyn_dispatch` lowers it separately).
-#[allow(clippy::too_many_arguments)]
-fn collect_call_arguments<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    mir: &Mir,
-    tcx: &mut TyCtx,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    args: &[Operand],
-    dyn_dispatch: bool,
-    indirect_return: bool,
-    dest_ptr: PointerValue<'ctx>,
-) -> Vec<BasicMetadataValueEnum<'ctx>> {
-    let mut arg_vals: Vec<BasicMetadataValueEnum<'ctx>> = Vec::new();
-    if indirect_return {
-        arg_vals.push(dest_ptr.into());
-    }
-    let written_args = if dyn_dispatch { &args[1..] } else { args };
-    for arg in written_args {
-        let arg_ty = operand_ty(tcx, local_decls, arg);
-        push_call_arg(
-            cx,
-            mir,
-            tcx,
-            locals,
-            local_decls,
-            arg,
-            arg_ty,
-            &mut arg_vals,
-        );
-    }
-    arg_vals
-}
-
 fn is_dyn_dispatch(tcx: &TyCtx, func: &Operand) -> bool {
     matches!(
         func,
@@ -2121,118 +851,6 @@ fn is_dyn_dispatch(tcx: &TyCtx, func: &Operand) -> bool {
             ..
         }) if matches!(tcx.kind(*self_ty).clone(), TyKind::Dyn { .. })
     )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn emit_call_site<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    mir: &Mir,
-    tcx: &mut TyCtx,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    func: &Operand,
-    dyn_dispatch: bool,
-    dyn_receiver: Option<inkwell::values::StructValue<'ctx>>,
-    indirect_return: bool,
-    arg_vals: &mut Vec<BasicMetadataValueEnum<'ctx>>,
-) -> inkwell::values::CallSiteValue<'ctx> {
-    if dyn_dispatch {
-        return emit_dyn_call(cx, mir, tcx, func, dyn_receiver, indirect_return, arg_vals);
-    }
-    if let Operand::Constant(Constant {
-        kind: ConstKind::FunDef(fun),
-        ..
-    }) = func
-    {
-        return emit_direct_call(cx, tcx, fun, arg_vals);
-    }
-    emit_indirect_call(
-        cx,
-        mir,
-        tcx,
-        locals,
-        local_decls,
-        func,
-        indirect_return,
-        arg_vals,
-    )
-}
-
-fn emit_dyn_call<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    mir: &Mir,
-    tcx: &mut TyCtx,
-    func: &Operand,
-    dyn_receiver: Option<inkwell::values::StructValue<'ctx>>,
-    indirect_return: bool,
-    arg_vals: &mut [BasicMetadataValueEnum<'ctx>],
-) -> inkwell::values::CallSiteValue<'ctx> {
-    let Operand::Constant(Constant {
-        kind: ConstKind::FunDef(fun),
-        ty: sig_ty,
-        ..
-    }) = func
-    else {
-        unreachable!("dyn dispatch is only decided on a FunDef constant");
-    };
-    let receiver = dyn_receiver.expect("a dyn call carries its fat receiver");
-    let fn_type = dyn_method_fn_type(cx, tcx, mir, *sig_ty);
-    let (_, index) = fun.trait_method.unwrap_or_else(|| {
-        panic!(
-            "codegen: {:?} is not a trait method with a vtable slot",
-            fun.def
-        )
-    });
-    let (leading, rest) = arg_vals.split_at(usize::from(indirect_return));
-    super::vtable::call_dyn_method(
-        cx,
-        receiver.into(),
-        usize::try_from(index).expect("a vtable slot fits a usize"),
-        fn_type,
-        leading,
-        rest,
-    )
-}
-
-fn emit_direct_call<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    tcx: &TyCtx,
-    fun: &FunRef,
-    arg_vals: &[BasicMetadataValueEnum<'ctx>],
-) -> inkwell::values::CallSiteValue<'ctx> {
-    let instance = Instance {
-        def: fun.def,
-        any_mode: fun.any_mode,
-        args: fun.args.clone(),
-        self_ty: fun.self_ty,
-    };
-    let name = cx.mangle(tcx, &instance);
-    let function = *cx
-        .functions
-        .get(&name)
-        .unwrap_or_else(|| panic!("no codegen instance named `{name}` for {instance:?}"));
-    cx.builder.build_call(function, arg_vals, "call").unwrap()
-}
-
-#[allow(clippy::too_many_arguments)]
-fn emit_indirect_call<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    mir: &Mir,
-    tcx: &mut TyCtx,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    func: &Operand,
-    indirect_return: bool,
-    arg_vals: &mut Vec<BasicMetadataValueEnum<'ctx>>,
-) -> inkwell::values::CallSiteValue<'ctx> {
-    let callee = lower_operand(cx, tcx, mir, locals, local_decls, func).into_struct_value();
-    let (code, env) = super::closure::unpack(cx, callee);
-    arg_vals.insert(usize::from(indirect_return), env.into());
-    let func_ty = operand_ty(tcx, local_decls, func);
-    let fn_type = indirect_fn_type(cx, tcx, mir, func_ty);
-    cx.builder
-        .build_indirect_call(fn_type, code, arg_vals, "call")
-        .unwrap()
 }
 
 fn branch_to_target<'ctx>(
@@ -2252,152 +870,6 @@ fn branch_to_target<'ctx>(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn push_call_arg<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    mir: &Mir,
-    tcx: &mut TyCtx,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    operand: &Operand,
-    arg_ty: Ty,
-    out: &mut Vec<BasicMetadataValueEnum<'ctx>>,
-) {
-    match ty::classify_abi(tcx, arg_ty) {
-        ty::AbiClass::Void => {}
-        ty::AbiClass::Fat => {
-            let val = lower_operand(cx, tcx, mir, locals, local_decls, operand).into_struct_value();
-            let word0 = cx.builder.build_extract_value(val, 0, "arg0").unwrap();
-            let word1 = cx.builder.build_extract_value(val, 1, "arg1").unwrap();
-            out.push(word0.into());
-            out.push(word1.into());
-        }
-        ty::AbiClass::Indirect => match operand {
-            Operand::Copy(place_) | Operand::Move(place_) => {
-                let (ptr, _) = place::lower_place(cx, tcx, mir, locals, local_decls, place_);
-                out.push(ptr.into());
-            }
-            Operand::Constant(_) => panic!(
-                "an Indirect-classed Call argument is always a place in current MIR lowering, \
-                 never a bare Constant"
-            ),
-        },
-        ty::AbiClass::Scalar => {
-            let val = lower_operand(cx, tcx, mir, locals, local_decls, operand);
-            out.push(val.into());
-        }
-    }
-}
-
-fn indirect_fn_type<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    tcx: &mut TyCtx,
-    mir: &Mir,
-    fn_ty: Ty,
-) -> FunctionType<'ctx> {
-    let (params, ret) = match tcx.kind(fn_ty).clone() {
-        TyKind::Fun { params, ret } => (params, ret),
-        other => panic!("indirect call target has non-function type {other:?}"),
-    };
-    let ret_ty = ret.unwrap_or_else(|| tcx.unit());
-
-    let mut param_llvm: Vec<BasicMetadataTypeEnum<'ctx>> =
-        vec![cx.llvm.ptr_type(Default::default()).into()];
-    for &param in &params {
-        push_call_param_type(cx, tcx, mir, param, &mut param_llvm);
-    }
-
-    match ty::classify_abi(tcx, ret_ty) {
-        ty::AbiClass::Void => cx.llvm.void_type().fn_type(&param_llvm, false),
-        ty::AbiClass::Indirect => {
-            let mut params_llvm = vec![cx.llvm.ptr_type(Default::default()).into()];
-            params_llvm.extend(param_llvm);
-            cx.llvm.void_type().fn_type(&params_llvm, false)
-        }
-        _ => ty::llvm_type(cx, tcx, mir, ret_ty).fn_type(&param_llvm, false),
-    }
-}
-
-fn push_call_param_type<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    tcx: &mut TyCtx,
-    mir: &Mir,
-    ty: Ty,
-    out: &mut Vec<BasicMetadataTypeEnum<'ctx>>,
-) {
-    match ty::classify_abi(tcx, ty) {
-        ty::AbiClass::Void => {}
-        ty::AbiClass::Fat => {
-            out.push(cx.llvm.ptr_type(Default::default()).into());
-            out.push(cx.llvm.i64_type().into());
-        }
-        ty::AbiClass::Indirect => out.push(cx.llvm.ptr_type(Default::default()).into()),
-        ty::AbiClass::Scalar => out.push(ty::llvm_type(cx, tcx, mir, ty).into()),
-    }
-}
-
-fn lower_assert_failure<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    tcx: &mut TyCtx,
-    mir: &Mir,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    msg: &AssertMessage,
-) {
-    match msg.user_message() {
-        Some(operand) => write_user_assert_message(cx, tcx, mir, locals, local_decls, operand),
-        None => write_static_assert_message(cx, msg),
-    }
-    cx.builder.build_call(cx.libc.abort, &[], "abort").unwrap();
-    cx.builder.build_unreachable().unwrap();
-}
-
-/// Writes the message carried by the assertion's own operand to standard error.
-fn write_user_assert_message<'ctx>(
-    cx: &mut CodegenCtx<'ctx>,
-    tcx: &mut TyCtx,
-    mir: &Mir,
-    locals: &HashMap<Local, PointerValue<'ctx>>,
-    local_decls: &[LocalDecl],
-    operand: &Operand,
-) {
-    let fd = cx.llvm.i32_type().const_int(2, false);
-    let value = lower_operand(cx, tcx, mir, locals, local_decls, operand).into_struct_value();
-    let ptr = cx
-        .builder
-        .build_extract_value(value, 0, "msg.ptr")
-        .unwrap()
-        .into_pointer_value();
-    let len = cx
-        .builder
-        .build_extract_value(value, 1, "msg.len")
-        .unwrap()
-        .into_int_value();
-    cx.builder
-        .build_call(cx.libc.write, &[fd.into(), ptr.into(), len.into()], "write")
-        .unwrap();
-}
-
-/// Writes the default message for `msg` to standard error, interning it as a private global.
-fn write_static_assert_message<'ctx>(cx: &mut CodegenCtx<'ctx>, msg: &AssertMessage) {
-    let fd = cx.llvm.i32_type().const_int(2, false);
-    let text = assert_message_text(msg);
-    let bytes = text.as_bytes();
-    let global = cx.module.add_global(
-        cx.llvm.i8_type().array_type(bytes.len() as u32),
-        None,
-        "assert.msg",
-    );
-    global.set_initializer(&cx.llvm.const_string(bytes, false));
-    global.set_linkage(inkwell::module::Linkage::Private);
-    global.set_constant(true);
-    let ptr = global.as_pointer_value();
-    let len = cx.llvm.i64_type().const_int(bytes.len() as u64, false);
-    cx.builder
-        .build_call(cx.libc.write, &[fd.into(), ptr.into(), len.into()], "write")
-        .unwrap();
-}
-
 fn assert_message_text(msg: &AssertMessage) -> &'static str {
     match msg {
         AssertMessage::Overflow(..) => "arithmetic overflow\n",
@@ -2409,6 +881,1423 @@ fn assert_message_text(msg: &AssertMessage) -> &'static str {
         AssertMessage::Assert(_) => "assertion failed\n",
         AssertMessage::Panic(_) => "explicit panic\n",
         AssertMessage::Unreachable(_) => "internal error: entered unreachable code\n",
+    }
+}
+
+pub fn lower_operand<'ctx>(
+    cx: &mut CodegenCtx<'ctx>,
+    tcx: &mut TyCtx,
+    mir: &Mir,
+    locals: &HashMap<Local, PointerValue<'ctx>>,
+    local_decls: &[LocalDecl],
+    operand: &Operand,
+) -> BasicValueEnum<'ctx> {
+    let mut ctx = BodyCodegenCtx {
+        cx,
+        mir,
+        tcx,
+        locals,
+        local_decls,
+    };
+    ctx.lower_operand(operand)
+}
+
+struct BodyCodegenCtx<'a, 'ctx> {
+    cx: &'a mut CodegenCtx<'ctx>,
+    mir: &'a Mir,
+    tcx: &'a mut TyCtx,
+    locals: &'a HashMap<Local, PointerValue<'ctx>>,
+    local_decls: &'a [LocalDecl],
+}
+
+impl<'ctx> BodyCodegenCtx<'_, 'ctx> {
+    #[allow(clippy::too_many_arguments)]
+    fn lower_basic_block(
+        &mut self,
+        blocks: &[BasicBlock<'ctx>],
+        basic_block: &crate::mir::BasicBlockData,
+        return_strategy: ReturnStrategy,
+    ) {
+        for stmt in &basic_block.statements {
+            self.lower_statement(stmt);
+        }
+        self.lower_terminator(blocks, &basic_block.terminator, return_strategy);
+    }
+
+    fn unpack_params(
+        &mut self,
+        body: &Body,
+        function: FunctionValue<'ctx>,
+        return_strategy: ReturnStrategy,
+    ) {
+        let mut llvm_idx = usize::from(return_strategy.has_return_slot());
+        for local_idx in 1..=body.param_count {
+            let decl = &body.local_decls[local_idx];
+            let dest = self.locals[&Local::from_usize(local_idx)];
+            llvm_idx += self.unpack_param(function, decl.ty, dest, llvm_idx);
+        }
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn unpack_param(
+        &mut self,
+        function: FunctionValue<'ctx>,
+        ty: Ty,
+        dest: PointerValue<'ctx>,
+        llvm_idx: usize,
+    ) -> usize {
+        match ty::classify_abi(self.tcx, ty) {
+            ty::AbiClass::Fat => {
+                let word0 = function.get_nth_param(llvm_idx as u32).unwrap();
+                let word1 = function.get_nth_param((llvm_idx + 1) as u32).unwrap();
+                let struct_ty = ty::llvm_type(self.cx, self.tcx, self.mir, ty).into_struct_type();
+                let field0 = self
+                    .cx
+                    .builder
+                    .build_struct_gep(struct_ty, dest, 0, "p0")
+                    .unwrap();
+                self.cx.builder.build_store(field0, word0).unwrap();
+                let field1 = self
+                    .cx
+                    .builder
+                    .build_struct_gep(struct_ty, dest, 1, "p1")
+                    .unwrap();
+                self.cx.builder.build_store(field1, word1).unwrap();
+                2
+            }
+            ty::AbiClass::Indirect => {
+                let src = function
+                    .get_nth_param(llvm_idx as u32)
+                    .unwrap()
+                    .into_pointer_value();
+                let size = layout::layout_of(self.tcx, self.mir, ty).size;
+                self.cx
+                    .builder
+                    .build_memcpy(
+                        dest,
+                        8,
+                        src,
+                        8,
+                        self.cx.llvm.i64_type().const_int(size, false),
+                    )
+                    .unwrap();
+                1
+            }
+            ty::AbiClass::Scalar => {
+                let param = function.get_nth_param(llvm_idx as u32).unwrap();
+                self.cx.builder.build_store(dest, param).unwrap();
+                1
+            }
+            ty::AbiClass::Void => 0,
+        }
+    }
+
+    pub fn lower_operand(&mut self, operand: &Operand) -> BasicValueEnum<'ctx> {
+        match operand {
+            Operand::Constant(constant) => konst::lower_constant(self.cx, self.tcx, constant),
+            Operand::Copy(place_) | Operand::Move(place_) => {
+                let (ptr, place_ty) = place::lower_place(
+                    self.cx,
+                    self.tcx,
+                    self.mir,
+                    self.locals,
+                    self.local_decls,
+                    place_,
+                );
+                let llvm_ty = ty::llvm_type(self.cx, self.tcx, self.mir, place_ty);
+                self.cx.builder.build_load(llvm_ty, ptr, "load").unwrap()
+            }
+        }
+    }
+
+    fn lower_statement(&mut self, stmt: &Statement) {
+        match &stmt.kind {
+            StatementKind::Assign(place_, rvalue) => {
+                let (ptr, dest_ty) = place::lower_place(
+                    self.cx,
+                    self.tcx,
+                    self.mir,
+                    self.locals,
+                    self.local_decls,
+                    place_,
+                );
+                let value = self.lower_rvalue(dest_ty, rvalue);
+                self.cx.builder.build_store(ptr, value).unwrap();
+            }
+            StatementKind::SetDiscriminant {
+                place: place_,
+                variant,
+            } => {
+                let (ptr, enum_ty) = place::lower_place(
+                    self.cx,
+                    self.tcx,
+                    self.mir,
+                    self.locals,
+                    self.local_decls,
+                    place_,
+                );
+                let enum_llvm_ty =
+                    ty::llvm_type(self.cx, self.tcx, self.mir, enum_ty).into_struct_type();
+                let tag_ptr = self
+                    .cx
+                    .builder
+                    .build_struct_gep(enum_llvm_ty, ptr, 0, "tag")
+                    .unwrap();
+                let tag_llvm_ty = enum_llvm_ty
+                    .get_field_type_at_index(0)
+                    .unwrap()
+                    .into_int_type();
+                let tag_val = tag_llvm_ty.const_int(variant.index() as u64, false);
+                self.cx.builder.build_store(tag_ptr, tag_val).unwrap();
+            }
+            StatementKind::StorageLive(_)
+            | StatementKind::StorageDead(_)
+            | StatementKind::PlaceMention(_)
+            | StatementKind::WithLend(_) => {}
+        }
+    }
+
+    fn lower_rvalue(&mut self, dest_ty: Ty, rvalue: &Rvalue) -> BasicValueEnum<'ctx> {
+        match rvalue {
+            Rvalue::Use(operand) => self.lower_operand(operand),
+            Rvalue::Ref { place: place_, .. } => self.lower_ref_rvalue(place_),
+            Rvalue::BinaryOp(op, lhs, rhs) => {
+                let operand_ty = operand_ty(self.tcx, self.local_decls, lhs);
+                let lhs_val = self.lower_operand(lhs);
+                let rhs_val = self.lower_operand(rhs);
+                self.lower_binary_op(*op, operand_ty, lhs_val, rhs_val)
+            }
+            Rvalue::UnaryOp(op, operand) => {
+                let operand_ty = operand_ty(self.tcx, self.local_decls, operand);
+                let val = self.lower_operand(operand);
+                self.lower_unary_op(*op, operand_ty, val)
+            }
+            Rvalue::Aggregate(kind, operands)
+                if matches!(**kind, crate::mir::AggregateKind::Tuple) && operands.is_empty() =>
+            {
+                self.cx.llvm.struct_type(&[], false).const_zero().into()
+            }
+            Rvalue::Aggregate(kind, operands) => self.lower_aggregate(dest_ty, kind, operands),
+            Rvalue::CheckedBinaryOp(op, lhs, rhs) => {
+                let operand_ty = operand_ty(self.tcx, self.local_decls, lhs);
+                let lhs_val = self.lower_operand(lhs);
+                let rhs_val = self.lower_operand(rhs);
+                self.lower_checked_binary_op(*op, operand_ty, lhs_val, rhs_val)
+            }
+            Rvalue::Cast {
+                operand,
+                ty: cast_ty,
+                kind,
+            } => {
+                let val = self.lower_operand(operand);
+                match kind {
+                    CastKind::ReifyFunPointer => val,
+                    CastKind::Primitive => {
+                        let src_ty = operand_ty(self.tcx, self.local_decls, operand);
+                        self.lower_primitive_cast(src_ty, *cast_ty, val)
+                    }
+                    CastKind::UnsizeSlice => {
+                        let src_ty = operand_ty(self.tcx, self.local_decls, operand);
+                        lower_unsize_slice(self.cx, self.tcx, src_ty, val)
+                    }
+                }
+            }
+            Rvalue::Unsize { operand, trait_ } => {
+                let val = self.lower_operand(operand);
+                let concrete = operand_ty(self.tcx, self.local_decls, operand);
+                let (concrete, _) = peel_indirections(self.tcx, concrete);
+                let trait_args = crate::mir::vtables::trait_args_of_unsized_ty(self.tcx, dest_ty);
+                super::vtable::unsize(
+                    self.cx,
+                    self.tcx,
+                    self.mir,
+                    val.into_pointer_value(),
+                    concrete,
+                    *trait_,
+                    &trait_args,
+                )
+            }
+            Rvalue::Discriminant(place_) => self.lower_discriminant_rvalue(place_, dest_ty),
+            Rvalue::Len(place_) => self.lower_len(place_),
+            Rvalue::Replace { place, value } => self.lower_replace(place, value),
+            Rvalue::Swap { left, right } => {
+                self.lower_swap(left, right);
+                self.cx.llvm.struct_type(&[], false).const_zero().into()
+            }
+            Rvalue::LibcCall { function, args } => self.lower_libc_call(dest_ty, *function, args),
+            Rvalue::SizeOf(ty) => {
+                lower_type_info(self.cx, self.tcx, self.mir, *ty, LayoutField::Size)
+            }
+            Rvalue::AlignOf(ty) => {
+                lower_type_info(self.cx, self.tcx, self.mir, *ty, LayoutField::Align)
+            }
+            Rvalue::EncodeUtf8 { value, buffer } => self.lower_encode_utf8(value, buffer),
+            Rvalue::StrEq { left, right } => self.lower_str_eq(left, right),
+            Rvalue::WriteUninit { place, value } => {
+                let (slot, _) = place::lower_place(
+                    self.cx,
+                    self.tcx,
+                    self.mir,
+                    self.locals,
+                    self.local_decls,
+                    place,
+                );
+                let new = self.lower_operand(value);
+                self.cx.builder.build_store(slot, new).unwrap();
+                self.cx.llvm.struct_type(&[], false).const_zero().into()
+            }
+            Rvalue::ReadUninit(place) => {
+                let (slot, slot_ty) = place::lower_place(
+                    self.cx,
+                    self.tcx,
+                    self.mir,
+                    self.locals,
+                    self.local_decls,
+                    place,
+                );
+                let slot_llvm_ty = ty::llvm_type(self.cx, self.tcx, self.mir, slot_ty);
+                self.cx
+                    .builder
+                    .build_load(slot_llvm_ty, slot, "assume_init")
+                    .unwrap()
+            }
+            Rvalue::AssumeInitRef(place) | Rvalue::AssumeInitMut(place) => {
+                let (slot, _) = place::lower_place(
+                    self.cx,
+                    self.tcx,
+                    self.mir,
+                    self.locals,
+                    self.local_decls,
+                    place,
+                );
+                slot.as_basic_value_enum()
+            }
+            Rvalue::New(operand) => self.lower_new(operand),
+            Rvalue::NewArray { elem, count } => self.lower_new_array(elem, count),
+        }
+    }
+    /// Returns a reference to `place_`, as a thin pointer or a fat pointer when the referent is
+    /// unsized.
+    fn lower_ref_rvalue(&mut self, place_: &Place) -> BasicValueEnum<'ctx> {
+        let ref_place_ty = crate::mir::place_ty(self.tcx, self.local_decls, place_);
+        if layout::is_unsized(self.tcx, ref_place_ty) {
+            self.lower_fat_ref(place_)
+        } else {
+            let (ptr, _) = place::lower_place(
+                self.cx,
+                self.tcx,
+                self.mir,
+                self.locals,
+                self.local_decls,
+                place_,
+            );
+            ptr.as_basic_value_enum()
+        }
+    }
+    /// Returns an enum's tag widened to `dest_ty`'s own integer type.
+    fn lower_discriminant_rvalue(&mut self, place_: &Place, dest_ty: Ty) -> BasicValueEnum<'ctx> {
+        let (ptr, place_ty) = place::lower_place(
+            self.cx,
+            self.tcx,
+            self.mir,
+            self.locals,
+            self.local_decls,
+            place_,
+        );
+        let enum_llvm_ty = ty::llvm_type(self.cx, self.tcx, self.mir, place_ty).into_struct_type();
+        let tag_ptr = self
+            .cx
+            .builder
+            .build_struct_gep(enum_llvm_ty, ptr, 0, "tag")
+            .unwrap();
+        let tag_llvm_ty = enum_llvm_ty.get_field_type_at_index(0).unwrap();
+        let tag = self
+            .cx
+            .builder
+            .build_load(tag_llvm_ty, tag_ptr, "discr")
+            .unwrap();
+        let discr_llvm_ty = ty::llvm_type(self.cx, self.tcx, self.mir, dest_ty).into_int_type();
+        self.cx
+            .builder
+            .build_int_z_extend_or_bit_cast(tag.into_int_value(), discr_llvm_ty, "discr.widen")
+            .unwrap()
+            .into()
+    }
+    /// Returns the address of the fat pointer stored for `place_`, whether `place_` is a fat value
+    /// itself or an unsized value reached by dereferencing one.
+    fn lower_fat_place_addr(&mut self, place_: &Place) -> PointerValue<'ctx> {
+        let ty = crate::mir::place_ty(self.tcx, self.local_decls, place_);
+        if is_fat_value(self.tcx, ty) {
+            return place::lower_place(
+                self.cx,
+                self.tcx,
+                self.mir,
+                self.locals,
+                self.local_decls,
+                place_,
+            )
+            .0;
+        }
+
+        if layout::is_unsized(self.tcx, ty)
+            && let Some((last, prefix)) = place_.projections.split_last()
+            && matches!(last, Projection::Deref)
+        {
+            let prefix = Place {
+                local: place_.local,
+                projections: prefix.to_vec(),
+            };
+            return place::lower_place(
+                self.cx,
+                self.tcx,
+                self.mir,
+                self.locals,
+                self.local_decls,
+                &prefix,
+            )
+            .0;
+        }
+
+        panic!("lower_fat_place_addr: {ty:?} at {place_:?} has no fat pointer");
+    }
+    /// Lowers one of the C library calls.
+    #[allow(clippy::too_many_arguments)]
+    fn lower_libc_call(
+        &mut self,
+        dest_ty: Ty,
+        function: LibcFunction,
+        args: &[Operand],
+    ) -> BasicValueEnum<'ctx> {
+        let mut call = LibcCall {
+            cx: self.cx,
+            tcx: self.tcx,
+            mir: self.mir,
+            locals: self.locals,
+            local_decls: self.local_decls,
+            dest_ty,
+            args,
+        };
+        call.lower(function)
+    }
+
+    fn lower_encode_utf8(&mut self, value: &Operand, buffer: &Operand) -> BasicValueEnum<'ctx> {
+        let code_point = self.lower_operand(value).into_int_value();
+        let buffer_value = self.lower_operand(buffer);
+        let data = fat_pointer_data(self.cx, buffer_value);
+        let (bytes, count) = encode_utf8_bytes(self.cx, code_point);
+        write_utf8_bytes(self.cx, data, bytes);
+        self.cx
+            .builder
+            .build_int_z_extend(count, self.cx.llvm.i64_type(), "utf8_len")
+            .unwrap()
+            .into()
+    }
+
+    fn lower_str_eq(&mut self, left: &Operand, right: &Operand) -> BasicValueEnum<'ctx> {
+        let left_value = self.lower_operand(left);
+        let right_value = self.lower_operand(right);
+        let left_data = fat_pointer_data(self.cx, left_value);
+        let right_data = fat_pointer_data(self.cx, right_value);
+        let left_len = fat_pointer_len(self.cx, left_value);
+        let right_len = fat_pointer_len(self.cx, right_value);
+
+        let len_eq = self
+            .cx
+            .builder
+            .build_int_compare(IntPredicate::EQ, left_len, right_len, "str_len_eq")
+            .unwrap();
+        let len_lt = self
+            .cx
+            .builder
+            .build_int_compare(IntPredicate::ULT, left_len, right_len, "str_len_lt")
+            .unwrap();
+        let min_len = self
+            .cx
+            .builder
+            .build_select(len_lt, left_len, right_len, "str_min_len")
+            .unwrap()
+            .into_int_value();
+        let compared = self
+            .cx
+            .builder
+            .build_call(
+                self.cx.libc.memcmp,
+                &[left_data.into(), right_data.into(), min_len.into()],
+                "str_memcmp",
+            )
+            .unwrap()
+            .try_as_basic_value()
+            .unwrap_basic()
+            .into_int_value();
+        let bytes_eq = self
+            .cx
+            .builder
+            .build_int_compare(
+                IntPredicate::EQ,
+                compared,
+                self.cx.llvm.i32_type().const_int(0, false),
+                "str_bytes_eq",
+            )
+            .unwrap();
+        self.cx
+            .builder
+            .build_and(len_eq, bytes_eq, "str_eq")
+            .unwrap()
+            .into()
+    }
+
+    fn dyn_method_fn_type(&mut self, sig_ty: Ty) -> inkwell::types::FunctionType<'ctx> {
+        let TyKind::Fun { params, ret } = self.tcx.kind(sig_ty).clone() else {
+            panic!("codegen: a dyn call operand's type {sig_ty:?} is not a function signature");
+        };
+        let ptr_ty = self.cx.llvm.ptr_type(Default::default());
+        let mut param_llvm: Vec<BasicMetadataTypeEnum<'ctx>> = Vec::new();
+        param_llvm.push(ptr_ty.into());
+        for param in params.iter().skip(1) {
+            ty::push_param_types(self.cx, self.tcx, self.mir, *param, &mut param_llvm);
+        }
+        let ret_ty = ret.unwrap_or_else(|| self.tcx.unit());
+        match ty::classify_abi(self.tcx, ret_ty) {
+            ty::AbiClass::Void => self.cx.llvm.void_type().fn_type(&param_llvm, false),
+            ty::AbiClass::Indirect => {
+                let mut params = vec![ptr_ty.into()];
+                params.extend(param_llvm);
+                self.cx.llvm.void_type().fn_type(&params, false)
+            }
+            _ => ty::llvm_type(self.cx, self.tcx, self.mir, ret_ty).fn_type(&param_llvm, false),
+        }
+    }
+
+    fn lower_fat_ref(&mut self, place_: &Place) -> BasicValueEnum<'ctx> {
+        let fat_addr = self.lower_fat_place_addr(place_);
+        let fat_pointer_ty = fat_pointer_type(self.cx);
+        let ptr_field = self
+            .cx
+            .builder
+            .build_struct_gep(fat_pointer_ty, fat_addr, 0, "data_ptr_slot")
+            .unwrap();
+        let data_ptr = self
+            .cx
+            .builder
+            .build_load(
+                self.cx.llvm.ptr_type(Default::default()),
+                ptr_field,
+                "data_ptr",
+            )
+            .unwrap();
+        let len_field = self
+            .cx
+            .builder
+            .build_struct_gep(fat_pointer_ty, fat_addr, 1, "len_slot")
+            .unwrap();
+        let len = self
+            .cx
+            .builder
+            .build_load(self.cx.llvm.i64_type(), len_field, "len")
+            .unwrap()
+            .into_int_value();
+        build_fat_pointer(self.cx, data_ptr.into_pointer_value(), len)
+    }
+    /// Stores `value` into `place`, yielding the value the place held.
+    fn lower_replace(&mut self, place: &Place, value: &Operand) -> BasicValueEnum<'ctx> {
+        let (slot, slot_ty) = place::lower_place(
+            self.cx,
+            self.tcx,
+            self.mir,
+            self.locals,
+            self.local_decls,
+            place,
+        );
+        let slot_llvm_ty = ty::llvm_type(self.cx, self.tcx, self.mir, slot_ty);
+        let old = self
+            .cx
+            .builder
+            .build_load(slot_llvm_ty, slot, "replace_old")
+            .unwrap();
+        let new = self.lower_operand(value);
+        self.cx.builder.build_store(slot, new).unwrap();
+        old
+    }
+    /// Exchanges the values the two places hold.
+    fn lower_swap(&mut self, left: &Place, right: &Place) {
+        let (left_ptr, left_ty) = place::lower_place(
+            self.cx,
+            self.tcx,
+            self.mir,
+            self.locals,
+            self.local_decls,
+            left,
+        );
+        let (right_ptr, right_ty) = place::lower_place(
+            self.cx,
+            self.tcx,
+            self.mir,
+            self.locals,
+            self.local_decls,
+            right,
+        );
+        let left_llvm_ty = ty::llvm_type(self.cx, self.tcx, self.mir, left_ty);
+        let right_llvm_ty = ty::llvm_type(self.cx, self.tcx, self.mir, right_ty);
+        let left_value = self
+            .cx
+            .builder
+            .build_load(left_llvm_ty, left_ptr, "swap_left")
+            .unwrap();
+        let right_value = self
+            .cx
+            .builder
+            .build_load(right_llvm_ty, right_ptr, "swap_right")
+            .unwrap();
+        self.cx.builder.build_store(left_ptr, right_value).unwrap();
+        self.cx.builder.build_store(right_ptr, left_value).unwrap();
+    }
+
+    fn lower_len(&mut self, place_: &Place) -> BasicValueEnum<'ctx> {
+        if place_.projections.is_empty()
+            && let TyKind::Array { len: Some(n), .. } = self
+                .tcx
+                .kind(self.local_decls[place_.local.index()].ty)
+                .clone()
+        {
+            return self.cx.llvm.i64_type().const_int(n, false).into();
+        }
+        let fat_addr = self.lower_fat_place_addr(place_);
+        let fat_pointer_ty = fat_pointer_type(self.cx);
+        let len_field = self
+            .cx
+            .builder
+            .build_struct_gep(fat_pointer_ty, fat_addr, 1, "len_slot")
+            .unwrap();
+        self.cx
+            .builder
+            .build_load(self.cx.llvm.i64_type(), len_field, "len")
+            .unwrap()
+    }
+
+    fn lower_primitive_cast(
+        &mut self,
+        src_ty: Ty,
+        dst_ty: Ty,
+        val: BasicValueEnum<'ctx>,
+    ) -> BasicValueEnum<'ctx> {
+        if is_str_or_byte_slice_ref(self.tcx, src_ty) && is_str_or_byte_slice_ref(self.tcx, dst_ty)
+        {
+            return val;
+        }
+        let dst_llvm = ty::llvm_type(self.cx, self.tcx, self.mir, dst_ty);
+        match (
+            numeric_kind(self.tcx, src_ty),
+            numeric_kind(self.tcx, dst_ty),
+        ) {
+            (NumKind::Float, NumKind::Float) => lower_float_widen(self.cx, val, dst_llvm),
+            (NumKind::Float, NumKind::Signed) => {
+                lower_float_to_int(self.cx, val, dst_llvm, IntegerSignedness::Signed)
+            }
+            (NumKind::Float, NumKind::Unsigned) => {
+                lower_float_to_int(self.cx, val, dst_llvm, IntegerSignedness::Unsigned)
+            }
+            (NumKind::Signed, NumKind::Float) => {
+                lower_int_to_float(self.cx, val, dst_llvm, IntegerSignedness::Signed)
+            }
+            (NumKind::Unsigned, NumKind::Float) => {
+                lower_int_to_float(self.cx, val, dst_llvm, IntegerSignedness::Unsigned)
+            }
+            (NumKind::Signed, _) => {
+                lower_int_cast(self.cx, val, dst_llvm, IntegerSignedness::Signed)
+            }
+            (NumKind::Unsigned, _) => {
+                lower_int_cast(self.cx, val, dst_llvm, IntegerSignedness::Unsigned)
+            }
+        }
+    }
+
+    fn lower_checked_binary_op(
+        &mut self,
+        op: BinaryOp,
+        ty: Ty,
+        lhs: BasicValueEnum<'ctx>,
+        rhs: BasicValueEnum<'ctx>,
+    ) -> BasicValueEnum<'ctx> {
+        let signed = is_signed(self.tcx, ty);
+        let name = match (op, signed) {
+            (BinaryOp::Add, true) => "llvm.sadd.with.overflow",
+            (BinaryOp::Add, false) => "llvm.uadd.with.overflow",
+            (BinaryOp::Sub, true) => "llvm.ssub.with.overflow",
+            (BinaryOp::Sub, false) => "llvm.usub.with.overflow",
+            (BinaryOp::Mul, true) => "llvm.smul.with.overflow",
+            (BinaryOp::Mul, false) => "llvm.umul.with.overflow",
+            _ => unreachable!("CheckedBinaryOp only ever carries Add/Sub/Mul, got {op:?}"),
+        };
+        let int_ty = lhs.into_int_value().get_type();
+        let intrinsic =
+            Intrinsic::find(name).unwrap_or_else(|| panic!("no such LLVM intrinsic {name}"));
+        let function = intrinsic
+            .get_declaration(&self.cx.module, &[int_ty.into()])
+            .unwrap_or_else(|| panic!("failed to declare intrinsic {name}"));
+        let call = self
+            .cx
+            .builder
+            .build_call(function, &[lhs.into(), rhs.into()], "checked")
+            .unwrap();
+        call.try_as_basic_value().unwrap_basic()
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn lower_aggregate(
+        &mut self,
+        dest_ty: Ty,
+        kind: &AggregateKind,
+        operands: &[Operand],
+    ) -> BasicValueEnum<'ctx> {
+        match kind {
+            AggregateKind::Tuple | AggregateKind::Array => {
+                let agg_llvm_ty = ty::llvm_type(self.cx, self.tcx, self.mir, dest_ty);
+                let mut agg: BasicValueEnum<'ctx> = match agg_llvm_ty {
+                    BasicTypeEnum::StructType(t) => t.get_undef().into(),
+                    BasicTypeEnum::ArrayType(t) => t.get_undef().into(),
+                    other => {
+                        unreachable!("Tuple/Array aggregate has non-aggregate LLVM type {other:?}")
+                    }
+                };
+                for (i, operand) in operands.iter().enumerate() {
+                    let val = self.lower_operand(operand);
+                    agg = self.insert_aggregate_field(agg, val, i as u32);
+                }
+                agg
+            }
+            AggregateKind::Adt { def, variant } => {
+                self.lower_adt_aggregate(dest_ty, *def, *variant, operands)
+            }
+            AggregateKind::Closure { def, args, self_ty } => {
+                let captures: Vec<(BasicValueEnum<'ctx>, Ty)> = operands
+                    .iter()
+                    .map(|operand| {
+                        let ty = operand_ty(self.tcx, self.local_decls, operand);
+                        let value = self.lower_operand(operand);
+                        (value, ty)
+                    })
+                    .collect();
+                super::closure::build_closure_value(
+                    self.cx, self.tcx, self.mir, *def, args, *self_ty, &captures,
+                )
+            }
+        }
+    }
+
+    fn insert_aggregate_field(
+        &mut self,
+        agg: BasicValueEnum<'ctx>,
+        val: BasicValueEnum<'ctx>,
+        index: u32,
+    ) -> BasicValueEnum<'ctx> {
+        match agg {
+            BasicValueEnum::StructValue(s) => self
+                .cx
+                .builder
+                .build_insert_value(s, val, index, "field")
+                .unwrap()
+                .into_struct_value()
+                .into(),
+            BasicValueEnum::ArrayValue(a) => self
+                .cx
+                .builder
+                .build_insert_value(a, val, index, "elem")
+                .unwrap()
+                .into_array_value()
+                .into(),
+            other => unreachable!("Tuple/Array aggregate produced a non-aggregate value {other:?}"),
+        }
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn lower_adt_aggregate(
+        &mut self,
+        dest_ty: Ty,
+        def: DefId,
+        variant: VariantIdx,
+        operands: &[Operand],
+    ) -> BasicValueEnum<'ctx> {
+        match self.tcx.enum_variant_count(def) {
+            None => self.lower_struct_aggregate(dest_ty, operands),
+            Some(_) => self.lower_enum_aggregate(dest_ty, variant, operands),
+        }
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn lower_struct_aggregate(
+        &mut self,
+        dest_ty: Ty,
+        operands: &[Operand],
+    ) -> BasicValueEnum<'ctx> {
+        let struct_llvm_ty = ty::llvm_type(self.cx, self.tcx, self.mir, dest_ty).into_struct_type();
+        let mut agg = struct_llvm_ty.get_undef();
+        for (i, operand) in operands.iter().enumerate() {
+            let val = self.lower_operand(operand);
+            agg = self
+                .cx
+                .builder
+                .build_insert_value(agg, val, i as u32, "field")
+                .unwrap()
+                .into_struct_value();
+        }
+        agg.into()
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn lower_enum_aggregate(
+        &mut self,
+        dest_ty: Ty,
+        variant: VariantIdx,
+        operands: &[Operand],
+    ) -> BasicValueEnum<'ctx> {
+        let enum_layout = layout::layout_of(self.tcx, self.mir, dest_ty);
+        let tag_llvm_ty = ty::tag_llvm_type(
+            self.cx,
+            enum_layout
+                .tag_ty
+                .expect("an enum's own layout always has a tag"),
+        );
+        let tag_size = tag_llvm_ty.get_bit_width() as u64 / 8;
+        let pad_bytes = enum_layout.payload_offset - tag_size;
+        let tag_val = tag_llvm_ty.const_int(variant.index() as u64, false);
+
+        let payload = self.build_variant_payload(operands);
+        let payload_ty = payload.get_type();
+        let pad_ty = self.cx.llvm.i8_type().array_type(pad_bytes as u32);
+
+        let outer_ty = self.cx.llvm.struct_type(
+            &[tag_llvm_ty.into(), pad_ty.into(), payload_ty.into()],
+            false,
+        );
+        let mut outer = outer_ty.get_undef();
+        outer = self
+            .cx
+            .builder
+            .build_insert_value(outer, tag_val, 0, "tag")
+            .unwrap()
+            .into_struct_value();
+        outer = self
+            .cx
+            .builder
+            .build_insert_value(outer, payload, 2, "payload")
+            .unwrap()
+            .into_struct_value();
+        outer.into()
+    }
+    /// Returns a variant's payload as an LLVM struct, one field per operand.
+    fn build_variant_payload(
+        &mut self,
+        operands: &[Operand],
+    ) -> inkwell::values::StructValue<'ctx> {
+        let field_vals: Vec<BasicValueEnum<'ctx>> =
+            operands.iter().map(|op| self.lower_operand(op)).collect();
+        let field_types: Vec<BasicTypeEnum<'ctx>> =
+            field_vals.iter().map(BasicValueEnum::get_type).collect();
+        let payload_ty = self.cx.llvm.struct_type(&field_types, false);
+        let mut payload = payload_ty.get_undef();
+        for (i, val) in field_vals.into_iter().enumerate() {
+            payload = self
+                .cx
+                .builder
+                .build_insert_value(payload, val, i as u32, "payload_field")
+                .unwrap()
+                .into_struct_value();
+        }
+        payload
+    }
+
+    fn lower_new(&mut self, operand: &Operand) -> BasicValueEnum<'ctx> {
+        let elem_ty = operand_ty(self.tcx, self.local_decls, operand);
+        let val = self.lower_operand(operand);
+        let elem_llvm_ty = ty::llvm_type(self.cx, self.tcx, self.mir, elem_ty);
+        let size = elem_llvm_ty
+            .size_of()
+            .expect("a value's own type is always sized");
+        let call = self
+            .cx
+            .builder
+            .build_call(self.cx.libc.malloc, &[size.into()], "new")
+            .unwrap();
+        let ptr = call
+            .try_as_basic_value()
+            .unwrap_basic()
+            .into_pointer_value();
+        self.cx.builder.build_store(ptr, val).unwrap();
+        ptr.as_basic_value_enum()
+    }
+
+    fn lower_new_array(&mut self, elem: &Operand, count: &Operand) -> BasicValueEnum<'ctx> {
+        let elem_ty = operand_ty(self.tcx, self.local_decls, elem);
+        let elem_val = self.lower_operand(elem);
+        let elem_llvm_ty = ty::llvm_type(self.cx, self.tcx, self.mir, elem_ty);
+        let elem_size = elem_llvm_ty
+            .size_of()
+            .expect("a value's own type is always sized");
+        let count_val = self.lower_operand(count).into_int_value();
+        let total_size = self
+            .cx
+            .builder
+            .build_int_mul(elem_size, count_val, "size")
+            .unwrap();
+
+        let call = self
+            .cx
+            .builder
+            .build_call(self.cx.libc.malloc, &[total_size.into()], "newarray")
+            .unwrap();
+        let data_ptr = call
+            .try_as_basic_value()
+            .unwrap_basic()
+            .into_pointer_value();
+
+        self.build_fill_loop(data_ptr, elem_llvm_ty, count_val, elem_val);
+
+        build_fat_pointer(self.cx, data_ptr, count_val)
+    }
+
+    fn build_fill_loop(
+        &mut self,
+        data_ptr: PointerValue<'ctx>,
+        elem_llvm_ty: BasicTypeEnum<'ctx>,
+        count: inkwell::values::IntValue<'ctx>,
+        elem_val: BasicValueEnum<'ctx>,
+    ) {
+        let function = self
+            .cx
+            .builder
+            .get_insert_block()
+            .unwrap()
+            .get_parent()
+            .unwrap();
+        let header = self.cx.llvm.append_basic_block(function, "newarray.header");
+        let body = self.cx.llvm.append_basic_block(function, "newarray.body");
+        let exit = self.cx.llvm.append_basic_block(function, "newarray.exit");
+
+        let i64_ty = self.cx.llvm.i64_type();
+        let index_alloca = self.cx.builder.build_alloca(i64_ty, "newarray.i").unwrap();
+        self.cx
+            .builder
+            .build_store(index_alloca, i64_ty.const_zero())
+            .unwrap();
+        self.cx.builder.build_unconditional_branch(header).unwrap();
+
+        self.cx.builder.position_at_end(header);
+        let i = self
+            .cx
+            .builder
+            .build_load(i64_ty, index_alloca, "i")
+            .unwrap()
+            .into_int_value();
+        let cond = self
+            .cx
+            .builder
+            .build_int_compare(IntPredicate::ULT, i, count, "cond")
+            .unwrap();
+        self.cx
+            .builder
+            .build_conditional_branch(cond, body, exit)
+            .unwrap();
+
+        self.cx.builder.position_at_end(body);
+        let elem_ptr = unsafe {
+            self.cx
+                .builder
+                .build_gep(elem_llvm_ty, data_ptr, &[i], "elem_ptr")
+                .unwrap()
+        };
+        self.cx.builder.build_store(elem_ptr, elem_val).unwrap();
+        let next = self
+            .cx
+            .builder
+            .build_int_add(i, i64_ty.const_int(1, false), "next")
+            .unwrap();
+        self.cx.builder.build_store(index_alloca, next).unwrap();
+        self.cx.builder.build_unconditional_branch(header).unwrap();
+
+        self.cx.builder.position_at_end(exit);
+    }
+
+    fn lower_binary_op(
+        &mut self,
+        op: BinaryOp,
+        ty: Ty,
+        lhs: BasicValueEnum<'ctx>,
+        rhs: BasicValueEnum<'ctx>,
+    ) -> BasicValueEnum<'ctx> {
+        let b = &self.cx.builder;
+        if is_float(self.tcx, ty) {
+            lower_float_binary(b, op, lhs.into_float_value(), rhs.into_float_value())
+        } else {
+            let signedness = if is_signed(self.tcx, ty) {
+                IntegerSignedness::Signed
+            } else {
+                IntegerSignedness::Unsigned
+            };
+            lower_int_binary(
+                b,
+                op,
+                signedness,
+                lhs.into_int_value(),
+                rhs.into_int_value(),
+            )
+        }
+    }
+
+    fn lower_unary_op(
+        &mut self,
+        op: UnaryOp,
+        ty: Ty,
+        val: BasicValueEnum<'ctx>,
+    ) -> BasicValueEnum<'ctx> {
+        match op {
+            UnaryOp::Neg if is_float(self.tcx, ty) => self
+                .cx
+                .builder
+                .build_float_neg(val.into_float_value(), "neg")
+                .unwrap()
+                .into(),
+            UnaryOp::Neg => self
+                .cx
+                .builder
+                .build_int_neg(val.into_int_value(), "neg")
+                .unwrap()
+                .into(),
+            UnaryOp::Not => self
+                .cx
+                .builder
+                .build_not(val.into_int_value(), "not")
+                .unwrap()
+                .into(),
+            UnaryOp::Deref => unreachable!("Rvalue::UnaryOp never carries Deref; see Place::Deref"),
+        }
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn lower_terminator(
+        &mut self,
+        blocks: &[inkwell::basic_block::BasicBlock<'ctx>],
+        terminator: &Terminator,
+        return_strategy: ReturnStrategy,
+    ) {
+        match &terminator.kind {
+            TerminatorKind::Goto { target } => branch_to_target(self.cx, blocks, Some(*target)),
+            TerminatorKind::Return => self.lower_return(return_strategy),
+            TerminatorKind::SwitchInt { discr, targets } => {
+                self.lower_switch_int(blocks, discr, targets);
+            }
+            TerminatorKind::Call {
+                func,
+                args,
+                destination,
+                target,
+            } => {
+                self.lower_call(blocks, func, args, destination, *target);
+            }
+            TerminatorKind::Assert {
+                cond,
+                expected,
+                msg,
+                target,
+            } => {
+                self.lower_assert_terminator(blocks, cond, *expected, msg, *target);
+            }
+            TerminatorKind::Unreachable => {
+                self.cx.builder.build_unreachable().unwrap();
+            }
+            TerminatorKind::Drop {
+                place,
+                target,
+                structural,
+            } => {
+                self.lower_drop_terminator(blocks, place, *target, false, *structural);
+            }
+            TerminatorKind::DropIso { place, target } => {
+                self.lower_drop_terminator(blocks, place, *target, true, false);
+            }
+        }
+    }
+
+    fn lower_return(&mut self, return_strategy: ReturnStrategy) {
+        if return_strategy.has_return_slot()
+            || matches!(
+                ty::classify_abi(self.tcx, self.local_decls[0].ty),
+                ty::AbiClass::Void
+            )
+        {
+            self.cx.builder.build_return(None).unwrap();
+            return;
+        }
+        let llvm_ty = ty::llvm_type(self.cx, self.tcx, self.mir, self.local_decls[0].ty);
+        let val = self
+            .cx
+            .builder
+            .build_load(llvm_ty, self.locals[&Local::RETURN_PLACE], "ret")
+            .unwrap();
+        self.cx.builder.build_return(Some(&val)).unwrap();
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn lower_switch_int(
+        &mut self,
+        blocks: &[inkwell::basic_block::BasicBlock<'ctx>],
+        discr: &Operand,
+        targets: &crate::mir::SwitchTargets,
+    ) {
+        let discr_val = self.lower_operand(discr).into_int_value();
+        let int_ty = discr_val.get_type();
+        let cases: Vec<_> = targets
+            .values
+            .iter()
+            .map(|&(v, target)| (int_ty.const_int(v as u64, false), blocks[target.index()]))
+            .collect();
+        self.cx
+            .builder
+            .build_switch(discr_val, blocks[targets.otherwise.index()], &cases)
+            .unwrap();
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn lower_assert_terminator(
+        &mut self,
+        blocks: &[inkwell::basic_block::BasicBlock<'ctx>],
+        cond: &Operand,
+        expected: bool,
+        msg: &AssertMessage,
+        target: crate::mir::BasicBlock,
+    ) {
+        let cond_val = self.lower_operand(cond).into_int_value();
+        let function = self
+            .cx
+            .builder
+            .get_insert_block()
+            .unwrap()
+            .get_parent()
+            .unwrap();
+        let ok_block = blocks[target.index()];
+        let fail_block = self.cx.llvm.append_basic_block(function, "assert.fail");
+        let (then_block, else_block) = if expected {
+            (ok_block, fail_block)
+        } else {
+            (fail_block, ok_block)
+        };
+        self.cx
+            .builder
+            .build_conditional_branch(cond_val, then_block, else_block)
+            .unwrap();
+
+        self.cx.builder.position_at_end(fail_block);
+        self.lower_assert_failure(msg);
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn lower_drop_terminator(
+        &mut self,
+        blocks: &[inkwell::basic_block::BasicBlock<'ctx>],
+        place: &Place,
+        target: crate::mir::BasicBlock,
+        iso: bool,
+        structural: bool,
+    ) {
+        let (place_ptr, place_ty) = place::lower_place(
+            self.cx,
+            self.tcx,
+            self.mir,
+            self.locals,
+            self.local_decls,
+            place,
+        );
+        if iso {
+            super::drop::free_iso_shallow(self.cx, self.tcx, place_ptr, place_ty);
+        } else if structural {
+            super::drop::emit_structural_drop_glue(
+                self.cx, self.tcx, self.mir, place_ptr, place_ty,
+            );
+        } else {
+            super::drop::emit_drop_glue(self.cx, self.tcx, self.mir, place_ptr, place_ty);
+        }
+        branch_to_target(self.cx, blocks, Some(target));
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn lower_call(
+        &mut self,
+        blocks: &[inkwell::basic_block::BasicBlock<'ctx>],
+        func: &Operand,
+        args: &[Operand],
+        destination: &Place,
+        target: Option<crate::mir::BasicBlock>,
+    ) {
+        let (dest_ptr, dest_ty) = place::lower_place(
+            self.cx,
+            self.tcx,
+            self.mir,
+            self.locals,
+            self.local_decls,
+            destination,
+        );
+        let indirect_return = matches!(ty::classify_abi(self.tcx, dest_ty), ty::AbiClass::Indirect);
+        let dyn_dispatch = is_dyn_dispatch(self.tcx, func);
+
+        let dyn_receiver = dyn_dispatch.then(|| self.lower_operand(&args[0]).into_struct_value());
+
+        let mut arg_vals =
+            self.collect_call_arguments(args, dyn_dispatch, indirect_return, dest_ptr);
+
+        let call_site = self.emit_call_site(
+            func,
+            dyn_dispatch,
+            dyn_receiver,
+            indirect_return,
+            &mut arg_vals,
+        );
+
+        if !indirect_return && let Some(ret_val) = call_site.try_as_basic_value().basic() {
+            self.cx.builder.build_store(dest_ptr, ret_val).unwrap();
+        }
+
+        branch_to_target(self.cx, blocks, target);
+    }
+    /// Returns the LLVM arguments for a call: the indirect-return slot first when `indirect_return`,
+    /// then each written argument (skipping the receiver when `dyn_dispatch` lowers it separately).
+    #[allow(clippy::too_many_arguments)]
+    fn collect_call_arguments(
+        &mut self,
+        args: &[Operand],
+        dyn_dispatch: bool,
+        indirect_return: bool,
+        dest_ptr: PointerValue<'ctx>,
+    ) -> Vec<BasicMetadataValueEnum<'ctx>> {
+        let mut arg_vals: Vec<BasicMetadataValueEnum<'ctx>> = Vec::new();
+        if indirect_return {
+            arg_vals.push(dest_ptr.into());
+        }
+        let written_args = if dyn_dispatch { &args[1..] } else { args };
+        for arg in written_args {
+            let arg_ty = operand_ty(self.tcx, self.local_decls, arg);
+            self.push_call_arg(arg, arg_ty, &mut arg_vals);
+        }
+        arg_vals
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn emit_call_site(
+        &mut self,
+        func: &Operand,
+        dyn_dispatch: bool,
+        dyn_receiver: Option<inkwell::values::StructValue<'ctx>>,
+        indirect_return: bool,
+        arg_vals: &mut Vec<BasicMetadataValueEnum<'ctx>>,
+    ) -> inkwell::values::CallSiteValue<'ctx> {
+        if dyn_dispatch {
+            return self.emit_dyn_call(func, dyn_receiver, indirect_return, arg_vals);
+        }
+        if let Operand::Constant(Constant {
+            kind: ConstKind::FunDef(fun),
+            ..
+        }) = func
+        {
+            return self.emit_direct_call(fun, arg_vals);
+        }
+        self.emit_indirect_call(func, indirect_return, arg_vals)
+    }
+
+    fn emit_dyn_call(
+        &mut self,
+        func: &Operand,
+        dyn_receiver: Option<inkwell::values::StructValue<'ctx>>,
+        indirect_return: bool,
+        arg_vals: &mut [BasicMetadataValueEnum<'ctx>],
+    ) -> inkwell::values::CallSiteValue<'ctx> {
+        let Operand::Constant(Constant {
+            kind: ConstKind::FunDef(fun),
+            ty: sig_ty,
+            ..
+        }) = func
+        else {
+            unreachable!("dyn dispatch is only decided on a FunDef constant");
+        };
+        let receiver = dyn_receiver.expect("a dyn call carries its fat receiver");
+        let fn_type = self.dyn_method_fn_type(*sig_ty);
+        let (_, index) = fun.trait_method.unwrap_or_else(|| {
+            panic!(
+                "codegen: {:?} is not a trait method with a vtable slot",
+                fun.def
+            )
+        });
+        let (leading, rest) = arg_vals.split_at(usize::from(indirect_return));
+        super::vtable::call_dyn_method(
+            self.cx,
+            receiver.into(),
+            usize::try_from(index).expect("a vtable slot fits a usize"),
+            fn_type,
+            leading,
+            rest,
+        )
+    }
+
+    fn emit_direct_call(
+        &mut self,
+        fun: &FunRef,
+        arg_vals: &[BasicMetadataValueEnum<'ctx>],
+    ) -> inkwell::values::CallSiteValue<'ctx> {
+        let instance = Instance {
+            def: fun.def,
+            any_mode: fun.any_mode,
+            args: fun.args.clone(),
+            self_ty: fun.self_ty,
+        };
+        let name = self.cx.mangle(self.tcx, &instance);
+        let function = *self
+            .cx
+            .functions
+            .get(&name)
+            .unwrap_or_else(|| panic!("no codegen instance named `{name}` for {instance:?}"));
+        self.cx
+            .builder
+            .build_call(function, arg_vals, "call")
+            .unwrap()
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn emit_indirect_call(
+        &mut self,
+        func: &Operand,
+        indirect_return: bool,
+        arg_vals: &mut Vec<BasicMetadataValueEnum<'ctx>>,
+    ) -> inkwell::values::CallSiteValue<'ctx> {
+        let callee = self.lower_operand(func).into_struct_value();
+        let (code, env) = super::closure::unpack(self.cx, callee);
+        arg_vals.insert(usize::from(indirect_return), env.into());
+        let func_ty = operand_ty(self.tcx, self.local_decls, func);
+        let fn_type = self.indirect_fn_type(func_ty);
+        self.cx
+            .builder
+            .build_indirect_call(fn_type, code, arg_vals, "call")
+            .unwrap()
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn push_call_arg(
+        &mut self,
+        operand: &Operand,
+        arg_ty: Ty,
+        out: &mut Vec<BasicMetadataValueEnum<'ctx>>,
+    ) {
+        match ty::classify_abi(self.tcx, arg_ty) {
+            ty::AbiClass::Void => {}
+            ty::AbiClass::Fat => {
+                let val = self.lower_operand(operand).into_struct_value();
+                let word0 = self.cx.builder.build_extract_value(val, 0, "arg0").unwrap();
+                let word1 = self.cx.builder.build_extract_value(val, 1, "arg1").unwrap();
+                out.push(word0.into());
+                out.push(word1.into());
+            }
+            ty::AbiClass::Indirect => match operand {
+                Operand::Copy(place_) | Operand::Move(place_) => {
+                    let (ptr, _) = place::lower_place(
+                        self.cx,
+                        self.tcx,
+                        self.mir,
+                        self.locals,
+                        self.local_decls,
+                        place_,
+                    );
+                    out.push(ptr.into());
+                }
+                Operand::Constant(_) => panic!(
+                    "an Indirect-classed Call argument is always a place in current MIR lowering, \
+                 never a bare Constant"
+                ),
+            },
+            ty::AbiClass::Scalar => {
+                let val = self.lower_operand(operand);
+                out.push(val.into());
+            }
+        }
+    }
+
+    fn indirect_fn_type(&mut self, fn_ty: Ty) -> FunctionType<'ctx> {
+        let (params, ret) = match self.tcx.kind(fn_ty).clone() {
+            TyKind::Fun { params, ret } => (params, ret),
+            other => panic!("indirect call target has non-function type {other:?}"),
+        };
+        let ret_ty = ret.unwrap_or_else(|| self.tcx.unit());
+
+        let mut param_llvm: Vec<BasicMetadataTypeEnum<'ctx>> =
+            vec![self.cx.llvm.ptr_type(Default::default()).into()];
+        for &param in &params {
+            self.push_call_param_type(param, &mut param_llvm);
+        }
+
+        match ty::classify_abi(self.tcx, ret_ty) {
+            ty::AbiClass::Void => self.cx.llvm.void_type().fn_type(&param_llvm, false),
+            ty::AbiClass::Indirect => {
+                let mut params_llvm = vec![self.cx.llvm.ptr_type(Default::default()).into()];
+                params_llvm.extend(param_llvm);
+                self.cx.llvm.void_type().fn_type(&params_llvm, false)
+            }
+            _ => ty::llvm_type(self.cx, self.tcx, self.mir, ret_ty).fn_type(&param_llvm, false),
+        }
+    }
+
+    fn push_call_param_type(&mut self, ty: Ty, out: &mut Vec<BasicMetadataTypeEnum<'ctx>>) {
+        match ty::classify_abi(self.tcx, ty) {
+            ty::AbiClass::Void => {}
+            ty::AbiClass::Fat => {
+                out.push(self.cx.llvm.ptr_type(Default::default()).into());
+                out.push(self.cx.llvm.i64_type().into());
+            }
+            ty::AbiClass::Indirect => out.push(self.cx.llvm.ptr_type(Default::default()).into()),
+            ty::AbiClass::Scalar => out.push(ty::llvm_type(self.cx, self.tcx, self.mir, ty).into()),
+        }
+    }
+
+    fn lower_assert_failure(&mut self, msg: &AssertMessage) {
+        match msg.user_message() {
+            Some(operand) => self.write_user_assert_message(operand),
+            None => self.write_static_assert_message(msg),
+        }
+        self.cx
+            .builder
+            .build_call(self.cx.libc.abort, &[], "abort")
+            .unwrap();
+        self.cx.builder.build_unreachable().unwrap();
+    }
+    /// Writes the message carried by the assertion's own operand to standard error.
+    fn write_user_assert_message(&mut self, operand: &Operand) {
+        let fd = self.cx.llvm.i32_type().const_int(2, false);
+        let value = self.lower_operand(operand).into_struct_value();
+        let ptr = self
+            .cx
+            .builder
+            .build_extract_value(value, 0, "msg.ptr")
+            .unwrap()
+            .into_pointer_value();
+        let len = self
+            .cx
+            .builder
+            .build_extract_value(value, 1, "msg.len")
+            .unwrap()
+            .into_int_value();
+        self.cx
+            .builder
+            .build_call(
+                self.cx.libc.write,
+                &[fd.into(), ptr.into(), len.into()],
+                "write",
+            )
+            .unwrap();
+    }
+    /// Writes the default message for `msg` to standard error, interning it as a private global.
+    fn write_static_assert_message(&mut self, msg: &AssertMessage) {
+        let fd = self.cx.llvm.i32_type().const_int(2, false);
+        let text = assert_message_text(msg);
+        let bytes = text.as_bytes();
+        let global = self.cx.module.add_global(
+            self.cx.llvm.i8_type().array_type(bytes.len() as u32),
+            None,
+            "assert.msg",
+        );
+        global.set_initializer(&self.cx.llvm.const_string(bytes, false));
+        global.set_linkage(inkwell::module::Linkage::Private);
+        global.set_constant(true);
+        let ptr = global.as_pointer_value();
+        let len = self.cx.llvm.i64_type().const_int(bytes.len() as u64, false);
+        self.cx
+            .builder
+            .build_call(
+                self.cx.libc.write,
+                &[fd.into(), ptr.into(), len.into()],
+                "write",
+            )
+            .unwrap();
     }
 }
 
@@ -3132,7 +3021,16 @@ mod tests {
             projections: vec![],
         };
 
-        let value = super::lower_len(&mut cx, &mut tcx, &_mir, &locals, &local_decls, &place);
+        let value = {
+            let mut ctx = super::BodyCodegenCtx {
+                cx: &mut cx,
+                mir: &_mir,
+                tcx: &mut tcx,
+                locals: &locals,
+                local_decls: &local_decls,
+            };
+            ctx.lower_len(&place)
+        };
         let int_val = value.into_int_value();
         assert!(int_val.is_const());
         assert_eq!(int_val.get_sign_extended_constant(), Some(2));
@@ -3187,15 +3085,16 @@ mod tests {
             place,
         };
 
-        let value = super::lower_rvalue(
-            &mut cx,
-            &mir,
-            &mut tcx,
-            &locals,
-            &local_decls,
-            ref_ty,
-            &rvalue,
-        );
+        let value = {
+            let mut ctx = super::BodyCodegenCtx {
+                cx: &mut cx,
+                mir: &mir,
+                tcx: &mut tcx,
+                locals: &locals,
+                local_decls: &local_decls,
+            };
+            ctx.lower_rvalue(ref_ty, &rvalue)
+        };
         cx.builder.build_return(None).unwrap();
 
         assert!(
