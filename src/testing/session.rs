@@ -1,4 +1,5 @@
 use std::cell::OnceCell;
+use std::rc::Rc;
 
 use crate::ast::Symbol;
 use crate::diagnostics::Diagnostic;
@@ -46,6 +47,6 @@ pub fn text_of(span: SrcSpan) -> Option<String> {
     session().text_of(span)
 }
 
-pub fn collect_core() -> Vec<&'static SrcFile> {
+pub fn collect_core() -> Vec<Rc<SrcFile>> {
     session().collect_core()
 }

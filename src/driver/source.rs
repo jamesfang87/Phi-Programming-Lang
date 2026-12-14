@@ -1,6 +1,7 @@
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SrcSpan {
@@ -102,7 +103,7 @@ impl SrcFile {
 
 #[derive(Default)]
 pub struct SrcMap {
-    files: Vec<&'static SrcFile>,
+    files: Vec<Rc<SrcFile>>,
     cur_offset: usize,
 }
 
@@ -112,43 +113,35 @@ impl SrcMap {
     }
 
     /// Returns every registered file, in the order it was added.
-    pub fn files(&self) -> Vec<&'static SrcFile> {
+    pub fn files(&self) -> Vec<Rc<SrcFile>> {
         self.files.clone()
     }
 
     /// Returns the file whose global offset range contains `offset`.
     ///
     /// Returns `None` if no registered file covers that offset.
-    pub fn file_containing(&self, offset: usize) -> Option<&'static SrcFile> {
+    pub fn file_containing(&self, offset: usize) -> Option<Rc<SrcFile>> {
         self.files
             .iter()
             .find(|f| offset >= f.global_offset && offset < f.global_offset + f.content.len())
-            .copied()
+            .cloned()
     }
 
     /// Returns the source text covered by `span` as an owned `String`.
     ///
     /// Returns `None` if `span` doesn't fall within any registered file.
     pub fn text_of(&self, span: SrcSpan) -> Option<String> {
-        self.chars_of(span).map(|chars| chars.iter().collect())
-    }
-
-    /// Returns the chars covered by `span`, borrowed from the owning file's stored content.
-    ///
-    /// Returns `None` if `span` doesn't fall within any registered file.
-    pub fn chars_of(&self, span: SrcSpan) -> Option<&'static [char]> {
         let file = self.file_containing(span.begin())?;
         let begin = span.begin() - file.global_offset;
         let end = span.end() - file.global_offset;
-        Some(&file.content[begin..end])
+        Some(file.content[begin..end].iter().collect())
     }
 
     /// Registers a new source file, returning the global offset its content starts at.
     pub fn add_file(&mut self, name: String, content: Vec<char>, origin: FileOrigin) -> usize {
         let offset = self.cur_offset;
         let len = content.len();
-        let file: &'static SrcFile =
-            Box::leak(Box::new(SrcFile::new(name, content, origin, offset)));
+        let file = Rc::new(SrcFile::new(name, content, origin, offset));
         self.files.push(file);
         self.cur_offset += len;
         offset
@@ -187,7 +180,7 @@ pub fn collect(map: &mut SrcMap, root: &Path) -> io::Result<()> {
     visit_dir(map, root)
 }
 
-pub fn collect_core(map: &mut SrcMap) -> Vec<&'static SrcFile> {
+pub fn collect_core(map: &mut SrcMap) -> Vec<Rc<SrcFile>> {
     CORE_FILES
         .iter()
         .map(|&(name, source)| {
@@ -198,7 +191,7 @@ pub fn collect_core(map: &mut SrcMap) -> Vec<&'static SrcFile> {
         .collect()
 }
 
-pub fn collect_std(map: &mut SrcMap) -> Vec<&'static SrcFile> {
+pub fn collect_std(map: &mut SrcMap) -> Vec<Rc<SrcFile>> {
     STD_FILES
         .iter()
         .map(|&(name, source)| {

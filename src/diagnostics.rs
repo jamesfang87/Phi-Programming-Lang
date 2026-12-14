@@ -199,7 +199,7 @@ const SECONDARY_COLOR: Color = Color::Blue;
 
 #[derive(Clone)]
 struct Located {
-    name: &'static str,
+    name: String,
     text: String,
     range: Range<usize>,
 }
@@ -214,19 +214,19 @@ impl Located {
         let local_end = (span.end() - file.global_offset).clamp(local_begin, last);
 
         Some(Located {
-            name: file.name.as_str(),
+            name: file.name.clone(),
             text,
             range: byte_offsets[local_begin]..byte_offsets[local_end],
         })
     }
 
-    fn id(&self) -> (&'static str, Range<usize>) {
-        (self.name, self.range.clone())
+    fn id(&self) -> (String, Range<usize>) {
+        (self.name.clone(), self.range.clone())
     }
 }
 
-fn label_sources(located: Vec<Located>) -> Vec<(&'static str, String)> {
-    let mut cache: Vec<(&'static str, String)> = Vec::with_capacity(located.len());
+fn label_sources(located: Vec<Located>) -> Vec<(String, String)> {
+    let mut cache: Vec<(String, String)> = Vec::with_capacity(located.len());
     for at in located {
         if !cache.iter().any(|(name, _)| *name == at.name) {
             cache.push((at.name, at.text));

@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::io;
 use std::path::Path;
+use std::rc::Rc;
 
 use crate::ast::interner::{Interner, Symbol};
 use crate::ast::{NodeId, NodeIdAllocator};
@@ -86,12 +87,12 @@ impl Session {
     }
 
     /// Returns every registered file, in the order it was added.
-    pub fn files(&self) -> Vec<&'static SrcFile> {
+    pub fn files(&self) -> Vec<Rc<SrcFile>> {
         self.sources.borrow().files()
     }
 
     /// Returns the file whose global offset range contains `offset`.
-    pub fn file_containing(&self, offset: usize) -> Option<&'static SrcFile> {
+    pub fn file_containing(&self, offset: usize) -> Option<Rc<SrcFile>> {
         self.sources.borrow().file_containing(offset)
     }
 
@@ -106,12 +107,12 @@ impl Session {
     }
 
     /// Registers every core library file, returning exactly the files this call registered.
-    pub fn collect_core(&self) -> Vec<&'static SrcFile> {
+    pub fn collect_core(&self) -> Vec<Rc<SrcFile>> {
         crate::driver::source::collect_core(&mut self.sources.borrow_mut())
     }
 
     /// Registers every standard library file, returning exactly the files this call registered.
-    pub fn collect_std(&self) -> Vec<&'static SrcFile> {
+    pub fn collect_std(&self) -> Vec<Rc<SrcFile>> {
         crate::driver::source::collect_std(&mut self.sources.borrow_mut())
     }
 
