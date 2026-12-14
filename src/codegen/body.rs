@@ -2400,7 +2400,7 @@ mod tests {
                 crate::parser::Parser::new(crate::testing::session()).parse(&tokens, offset)
             })
             .collect();
-        let ast = crate::ast::Ast::from(files);
+        let ast = crate::ast::Ast::from(crate::testing::session(), files);
         let res = crate::nameres::resolve(crate::testing::session(), &ast);
         let hir = crate::hir::Hir::from(crate::testing::session(), &ast, &res);
         crate::testing::clear_diagnostics();

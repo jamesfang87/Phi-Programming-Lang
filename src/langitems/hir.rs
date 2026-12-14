@@ -45,7 +45,8 @@ mod tests {
     #[test]
     #[should_panic(expected = "lowering never gave a DefId")]
     fn a_lang_item_whose_node_lowering_missed_is_a_lowering_bug() {
-        let ast_items = AstLangItems::with_item(LangItem::ALL[0], NodeId::next());
+        let ast_items =
+            AstLangItems::with_item(LangItem::ALL[0], crate::testing::session().next_node_id());
 
         LangItems::from_ast(&ast_items, |_| None);
     }

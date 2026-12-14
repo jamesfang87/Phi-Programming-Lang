@@ -41,7 +41,7 @@ fn ast_from_files(sources: &[&str]) -> Ast {
         diagnostics.is_empty(),
         "unexpected diagnostics for {sources:?}: {diagnostics:?}"
     );
-    Ast::from(files)
+    Ast::from(crate::testing::session(), files)
 }
 
 fn module_by_path(ast: &Ast, table: &SymbolTable, segments: &[Symbol]) -> Option<NodeId> {
@@ -88,7 +88,7 @@ fn ast_with_core() -> Ast {
         diagnostics.is_empty(),
         "unexpected diagnostics loading the core library: {diagnostics:?}"
     );
-    Ast::from(files)
+    Ast::from(crate::testing::session(), files)
 }
 
 fn with_diags<T>(f: impl FnOnce() -> T) -> (T, Vec<Diagnostic>) {
@@ -120,8 +120,8 @@ fn path(segments: &[&str]) -> Path {
 #[test]
 fn get_returns_the_entry_matching_the_path() {
     let mut r = NameResolutions::new();
-    let owner = NodeId::next();
-    let target = NodeId::next();
+    let owner = crate::testing::session().next_node_id();
+    let target = crate::testing::session().next_node_id();
     r.record(owner, path(&["Vec"]), Res::Err);
     r.record(owner, path(&["Show"]), Res::Local(LocalRes::Param(target)));
 
@@ -135,7 +135,7 @@ fn get_returns_the_entry_matching_the_path() {
 #[test]
 fn get_is_none_for_a_path_the_node_does_not_own() {
     let mut r = NameResolutions::new();
-    let owner = NodeId::next();
+    let owner = crate::testing::session().next_node_id();
     r.record(owner, path(&["Vec"]), Res::Err);
     assert_eq!(r.get(owner, &path(&["Show"])), None);
 }
@@ -143,13 +143,16 @@ fn get_is_none_for_a_path_the_node_does_not_own() {
 #[test]
 fn get_is_none_for_a_node_with_no_entries() {
     let r = NameResolutions::new();
-    assert_eq!(r.get(NodeId::next(), &path(&["Vec"])), None);
+    assert_eq!(
+        r.get(crate::testing::session().next_node_id(), &path(&["Vec"])),
+        None
+    );
 }
 
 #[test]
 fn entries_are_returned_in_the_order_recorded() {
     let mut r = NameResolutions::new();
-    let owner = NodeId::next();
+    let owner = crate::testing::session().next_node_id();
     r.record(owner, path(&["a"]), Res::Err);
     r.record(owner, path(&["b"]), Res::Err);
     let got: Vec<_> = r.entries(owner).iter().map(|(p, _)| p.clone()).collect();
@@ -159,13 +162,16 @@ fn entries_are_returned_in_the_order_recorded() {
 #[test]
 fn entries_is_empty_for_an_unrecorded_node() {
     let r = NameResolutions::new();
-    assert!(r.entries(NodeId::next()).is_empty());
+    assert!(
+        r.entries(crate::testing::session().next_node_id())
+            .is_empty()
+    );
 }
 
 #[test]
 fn a_node_with_three_recorded_paths_retrieves_all_three() {
     let mut r = NameResolutions::new();
-    let owner = NodeId::next();
+    let owner = crate::testing::session().next_node_id();
     r.record(owner, path(&["a"]), Res::Err);
     r.record(owner, path(&["b"]), Res::Err);
     r.record(owner, path(&["c"]), Res::Err);
@@ -364,8 +370,8 @@ fn the_core_prelude_does_not_export_println() {
 fn a_local_shadows_an_outer_one_and_the_outer_is_restored_on_pop() {
     let ast = ast_from("fun main() {}");
     let mut t = SymbolTable::new(crate::testing::session(), &ast);
-    let outer = NodeId::next();
-    let inner = NodeId::next();
+    let outer = crate::testing::session().next_node_id();
+    let inner = crate::testing::session().next_node_id();
     let x = crate::testing::intern("x");
 
     t.push_scope();
@@ -386,8 +392,8 @@ fn a_local_shadows_an_outer_one_and_the_outer_is_restored_on_pop() {
 fn rebinding_in_one_scope_overwrites_rather_than_conflicting() {
     let ast = ast_from("fun main() {}");
     let mut t = SymbolTable::new(crate::testing::session(), &ast);
-    let first = NodeId::next();
-    let second = NodeId::next();
+    let first = crate::testing::session().next_node_id();
+    let second = crate::testing::session().next_node_id();
     t.push_scope();
     t.insert_local(ident("x"), LocalRes::Variable(first));
     t.insert_local(ident("x"), LocalRes::Variable(second));
@@ -401,7 +407,7 @@ fn rebinding_in_one_scope_overwrites_rather_than_conflicting() {
 fn a_generic_is_visible_inside_its_definition_and_not_outside() {
     let ast = ast_from("fun main() {}");
     let mut t = SymbolTable::new(crate::testing::session(), &ast);
-    let g = NodeId::next();
+    let g = crate::testing::session().next_node_id();
     let name = crate::testing::intern("T");
 
     t.push_generics();
@@ -415,8 +421,8 @@ fn a_generic_is_visible_inside_its_definition_and_not_outside() {
 fn an_inner_generic_scope_shadows_an_outer_one() {
     let ast = ast_from("fun main() {}");
     let mut t = SymbolTable::new(crate::testing::session(), &ast);
-    let outer = NodeId::next();
-    let inner = NodeId::next();
+    let outer = crate::testing::session().next_node_id();
+    let inner = crate::testing::session().next_node_id();
     let name = crate::testing::intern("T");
 
     t.push_generics();
@@ -432,7 +438,7 @@ fn an_inner_generic_scope_shadows_an_outer_one() {
 fn self_reads_the_innermost_scope_and_is_none_when_the_stack_is_empty() {
     let ast = ast_from("fun main() {}");
     let mut t = SymbolTable::new(crate::testing::session(), &ast);
-    let s = NodeId::next();
+    let s = crate::testing::session().next_node_id();
     assert_eq!(t.lookup_self(), None);
     t.insert_self(TypeRes::Def(TyDefRes::Struct(s)));
     assert_eq!(t.lookup_self(), Some(TypeRes::Def(TyDefRes::Struct(s))));
@@ -508,7 +514,7 @@ fn a_generic_shadows_a_module_level_type() {
     let ast = ast_from_files(&["module app; struct T {}"]);
     let mut table = SymbolTable::new(crate::testing::session(), &ast);
     let app = module_by_path(&ast, &table, &[crate::testing::intern("app")]).unwrap();
-    let g = NodeId::next();
+    let g = crate::testing::session().next_node_id();
     table.push_generics();
     table.insert_generic(crate::testing::intern("T"), TypeRes::Generic(g));
     assert_eq!(
@@ -527,7 +533,7 @@ fn a_local_shadows_a_module_level_function_in_value_position() {
     let ast = ast_from_files(&["module app; fun x() {}"]);
     let mut table = SymbolTable::new(crate::testing::session(), &ast);
     let app = module_by_path(&ast, &table, &[crate::testing::intern("app")]).unwrap();
-    let local = NodeId::next();
+    let local = crate::testing::session().next_node_id();
     table.push_scope();
     table.insert_local(ident("x"), LocalRes::Variable(local));
     assert_eq!(
@@ -565,8 +571,8 @@ fn an_unresolvable_path_is_none() {
 fn pushing_generics_leaves_locals_and_self_untouched() {
     let ast = ast_from("fun main() {}");
     let mut t = SymbolTable::new(crate::testing::session(), &ast);
-    let local = NodeId::next();
-    let self_def = TypeRes::Def(TyDefRes::Struct(NodeId::next()));
+    let local = crate::testing::session().next_node_id();
+    let self_def = TypeRes::Def(TyDefRes::Struct(crate::testing::session().next_node_id()));
     let x = crate::testing::intern("x");
 
     t.push_scope();
@@ -576,7 +582,7 @@ fn pushing_generics_leaves_locals_and_self_untouched() {
     t.push_generics();
     t.insert_generic(
         crate::testing::intern("T"),
-        TypeRes::Generic(NodeId::next()),
+        TypeRes::Generic(crate::testing::session().next_node_id()),
     );
     assert_eq!(t.lookup_local(x), Some(LocalRes::Variable(local)));
     assert_eq!(t.lookup_self(), Some(self_def));
@@ -591,17 +597,22 @@ fn pushing_a_local_scope_or_self_leaves_generics_untouched() {
     let ast = ast_from("fun main() {}");
     let mut t = SymbolTable::new(crate::testing::session(), &ast);
     let name = crate::testing::intern("T");
-    let g = NodeId::next();
+    let g = crate::testing::session().next_node_id();
 
     t.push_generics();
     t.insert_generic(name, TypeRes::Generic(g));
 
     t.push_scope();
-    t.insert_local(ident("x"), LocalRes::Variable(NodeId::next()));
+    t.insert_local(
+        ident("x"),
+        LocalRes::Variable(crate::testing::session().next_node_id()),
+    );
     assert_eq!(t.lookup_generic(name), Some(TypeRes::Generic(g)));
     t.pop_scope();
 
-    t.insert_self(TypeRes::Def(TyDefRes::Struct(NodeId::next())));
+    t.insert_self(TypeRes::Def(TyDefRes::Struct(
+        crate::testing::session().next_node_id(),
+    )));
     assert_eq!(t.lookup_generic(name), Some(TypeRes::Generic(g)));
     t.pop_self();
 
@@ -648,9 +659,9 @@ fn self_resolves_to_each_of_struct_enum_trait_and_impl_block() {
     let table = SymbolTable::new(crate::testing::session(), &ast);
     let mut r = Resolver::new(crate::testing::session(), table, ast.root_id());
     for def in [
-        TyDefRes::Struct(NodeId::next()),
-        TyDefRes::Enum(NodeId::next()),
-        TyDefRes::Trait(NodeId::next()),
+        TyDefRes::Struct(crate::testing::session().next_node_id()),
+        TyDefRes::Enum(crate::testing::session().next_node_id()),
+        TyDefRes::Trait(crate::testing::session().next_node_id()),
     ] {
         r.table.insert_self(TypeRes::Def(def));
         assert_eq!(

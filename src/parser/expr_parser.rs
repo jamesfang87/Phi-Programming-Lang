@@ -5,7 +5,7 @@ use chumsky::recursive::Indirect;
 
 use crate::ast::{
     AccessArgs, Arm, BinaryOp, Block, ClosureParam, Expr, ExprKind, Ident, Literal, Mutability,
-    NodeId, Pat, Path, Payload, PayloadField, Stmt, StmtKind, Ty, UnaryOp, WithLend,
+    Pat, Path, Payload, PayloadField, Stmt, StmtKind, Ty, UnaryOp, WithLend,
 };
 
 use crate::driver::source::SrcSpan;
@@ -32,7 +32,7 @@ fn desugar_range(
     span: SrcSpan,
 ) -> Expr {
     let field = |name: &str, value: Expr| PayloadField {
-        id: NodeId::next(),
+        id: session.next_node_id(),
         name: Ident {
             text: session.intern(name),
             span,
@@ -52,7 +52,7 @@ fn desugar_range(
             .collect(),
     };
     Expr {
-        id: NodeId::next(),
+        id: session.next_node_id(),
         kind: ExprKind::Ctor {
             path: Some(path),
             payload: vec![
@@ -61,7 +61,7 @@ fn desugar_range(
                 field(
                     "inclusive",
                     Expr {
-                        id: NodeId::next(),
+                        id: session.next_node_id(),
                         kind: ExprKind::Literal(Literal::Bool(kind == RangeKind::Inclusive)),
                         span,
                     },
@@ -103,6 +103,7 @@ impl<'s> Parser<'s> {
             .map(|t: Token| {
                 let name = Ident::of_token(self.session, t);
                 Expr::new(
+                    self.session,
                     ExprKind::Path(Path {
                         segments: vec![name],
                     }),
@@ -114,7 +115,7 @@ impl<'s> Parser<'s> {
 
     fn self_kw_parser<'a>(&'a self) -> BoxedP<'a, Expr> {
         self.kind(TokenKind::UpperSelfKw)
-            .map(|t: Token| Expr::new(ExprKind::SelfKw, t.span))
+            .map(|t: Token| Expr::new(self.session, ExprKind::SelfKw, t.span))
             .boxed()
     }
 
@@ -199,7 +200,7 @@ impl<'a, 's> Grammar<'a, 's> {
             .ignore_then(choice((
                 self.block.clone().map(|b: Block| {
                     let span = b.span;
-                    Expr::new(ExprKind::Block(b), span)
+                    Expr::new(self.parser.session, ExprKind::Block(b), span)
                 }),
                 self.expr.clone(),
             )))
@@ -223,8 +224,13 @@ impl<'a, 's> Grammar<'a, 's> {
                 let callee_span = callee_path.span();
                 let span = callee_span.merge(close_tok.span);
                 Expr::new(
+                    self.parser.session,
                     ExprKind::Call {
-                        callee: Box::new(Expr::new(ExprKind::Path(callee_path), callee_span)),
+                        callee: Box::new(Expr::new(
+                            self.parser.session,
+                            ExprKind::Path(callee_path),
+                            callee_span,
+                        )),
                         args,
                     },
                     span,
@@ -249,6 +255,7 @@ impl<'a, 's> Grammar<'a, 's> {
                 .map(|(((assert_tok, cond), msg), close_tok)| {
                     let span = assert_tok.span.merge(close_tok.span);
                     Expr::new(
+                        self.parser.session,
                         ExprKind::Assert {
                             cond: Box::new(cond),
                             msg: msg.map(Box::new),
@@ -264,6 +271,7 @@ impl<'a, 's> Grammar<'a, 's> {
                 .map(|((panic_tok, msg), close_tok)| {
                     let span = panic_tok.span.merge(close_tok.span);
                     Expr::new(
+                        self.parser.session,
                         ExprKind::Panic {
                             msg: msg.map(Box::new),
                         },
@@ -278,6 +286,7 @@ impl<'a, 's> Grammar<'a, 's> {
                 .map(|((unreachable_tok, msg), close_tok)| {
                     let span = unreachable_tok.span.merge(close_tok.span);
                     Expr::new(
+                        self.parser.session,
                         ExprKind::Unreachable {
                             msg: msg.map(Box::new),
                         },
@@ -303,7 +312,7 @@ impl<'a, 's> Grammar<'a, 's> {
                     None => name.span,
                 };
                 PayloadField {
-                    id: NodeId::next(),
+                    id: self.parser.session.next_node_id(),
                     name,
                     value,
                     span,
@@ -344,6 +353,7 @@ impl<'a, 's> Grammar<'a, 's> {
                 .map(|((ctor_path, payload), close_tok)| {
                     let span = ctor_path.span().merge(close_tok.span);
                     Expr::new(
+                        self.parser.session,
                         ExprKind::Ctor {
                             path: Some(ctor_path),
                             payload,
@@ -363,6 +373,7 @@ impl<'a, 's> Grammar<'a, 's> {
             .then(self.parser.kind(TokenKind::CloseBrace))
             .map(|((dot_tok, payload), close_tok)| {
                 Expr::new(
+                    self.parser.session,
                     ExprKind::Ctor {
                         path: None,
                         payload,
@@ -399,7 +410,11 @@ impl<'a, 's> Grammar<'a, 's> {
                     Some((payload, close_span)) => (payload, dot_tok.span.merge(close_span)),
                     None => (Payload::None, dot_tok.span.merge(variant.span)),
                 };
-                Expr::new(ExprKind::Variant { variant, payload }, span)
+                Expr::new(
+                    self.parser.session,
+                    ExprKind::Variant { variant, payload },
+                    span,
+                )
             })
             .boxed()
     }
@@ -420,7 +435,11 @@ impl<'a, 's> Grammar<'a, 's> {
                 if exprs.len() == 1 {
                     exprs.pop().expect("checked len == 1 above")
                 } else {
-                    Expr::new(ExprKind::Tuple(exprs), open_tok.span.merge(close_tok.span))
+                    Expr::new(
+                        self.parser.session,
+                        ExprKind::Tuple(exprs),
+                        open_tok.span.merge(close_tok.span),
+                    )
                 }
             })
             .boxed();
@@ -433,6 +452,7 @@ impl<'a, 's> Grammar<'a, 's> {
             .then(self.parser.kind(TokenKind::CloseParen))
             .map(|((open_tok, value), close_tok)| {
                 Expr::new(
+                    self.parser.session,
                     ExprKind::Tuple(vec![value]),
                     open_tok.span.merge(close_tok.span),
                 )
@@ -447,7 +467,7 @@ impl<'a, 's> Grammar<'a, 's> {
             .clone()
             .map(|b: Block| {
                 let span = b.span;
-                Expr::new(ExprKind::Block(b), span)
+                Expr::new(self.parser.session, ExprKind::Block(b), span)
             })
             .boxed()
     }
@@ -470,6 +490,7 @@ impl<'a, 's> Grammar<'a, 's> {
                     None => if_tok.span.merge(then_block.span),
                 };
                 Expr::new(
+                    self.parser.session,
                     ExprKind::IfLet {
                         pat,
                         scrutinee: Box::new(scrutinee),
@@ -493,6 +514,7 @@ impl<'a, 's> Grammar<'a, 's> {
                     None => if_tok.span.merge(then_block.span),
                 };
                 Expr::new(
+                    self.parser.session,
                     ExprKind::If {
                         cond: Box::new(cond),
                         then_block,
@@ -523,7 +545,7 @@ impl<'a, 's> Grammar<'a, 's> {
             .map(|((pat, guard), body)| {
                 let span = pat.span.merge(body.span);
                 Arm {
-                    id: NodeId::next(),
+                    id: self.parser.session.next_node_id(),
                     pat,
                     guard: guard.map(Box::new),
                     body: Box::new(body),
@@ -568,6 +590,7 @@ impl<'a, 's> Grammar<'a, 's> {
             .map(|(((match_tok, scrutinee), arms), close_tok)| {
                 let span = match_tok.span.merge(close_tok.span);
                 Expr::new(
+                    self.parser.session,
                     ExprKind::Match {
                         scrutinee: Box::new(scrutinee),
                         arms,
@@ -585,7 +608,7 @@ impl<'a, 's> Grammar<'a, 's> {
                 .then(self.block.clone())
                 .map(|(spawn_tok, body)| {
                     let span = spawn_tok.span.merge(body.span);
-                    Expr::new(ExprKind::Spawn(body), span)
+                    Expr::new(self.parser.session, ExprKind::Spawn(body), span)
                 })
                 .boxed(),
             self.parser
@@ -593,7 +616,7 @@ impl<'a, 's> Grammar<'a, 's> {
                 .then(self.block.clone())
                 .map(|(concurrent_tok, body)| {
                     let span = concurrent_tok.span.merge(body.span);
-                    Expr::new(ExprKind::Concurrent(body), span)
+                    Expr::new(self.parser.session, ExprKind::Concurrent(body), span)
                 })
                 .boxed(),
         ))
@@ -621,7 +644,7 @@ impl<'a, 's> Grammar<'a, 's> {
                     None => name.span,
                 };
                 ClosureParam {
-                    id: NodeId::next(),
+                    id: self.parser.session.next_node_id(),
                     name,
                     ty,
                     span,
@@ -657,6 +680,7 @@ impl<'a, 's> Grammar<'a, 's> {
             .map(|(((params, params_span), ret), body)| {
                 let span = params_span.merge(body.span);
                 Expr::new(
+                    self.parser.session,
                     ExprKind::Closure {
                         params,
                         ret,
@@ -680,14 +704,14 @@ impl<'a, 's> Grammar<'a, 's> {
         let self_ty_expr = self.parser.self_kw_parser();
         let decl_ref = self.path.clone().map(|p: Path| {
             let span = p.span();
-            Expr::new(ExprKind::Path(p), span)
+            Expr::new(self.parser.session, ExprKind::Path(p), span)
         });
 
         choice((
             self.closure_parser(),
             self.parser
                 .literal_parser()
-                .map(|(lit, span)| Expr::new(ExprKind::Literal(lit), span)),
+                .map(|(lit, span)| Expr::new(self.parser.session, ExprKind::Literal(lit), span)),
             self.if_parser(),
             self.match_parser(),
             self.block_bodied_expr_parser(),
@@ -806,6 +830,7 @@ impl<'a, 's> Grammar<'a, 's> {
             let span = receiver.span.merge(op_span);
             match op {
                 Postfix::Access(member, args) => Expr::new(
+                    self.parser.session,
                     ExprKind::Access {
                         base: Box::new(receiver),
                         member,
@@ -816,6 +841,7 @@ impl<'a, 's> Grammar<'a, 's> {
                 Postfix::TupleFieldPair(first, second) => {
                     let inner_span = receiver.span.merge(first.span);
                     let inner = Expr::new(
+                        self.parser.session,
                         ExprKind::Access {
                             base: Box::new(receiver),
                             member: first,
@@ -824,6 +850,7 @@ impl<'a, 's> Grammar<'a, 's> {
                         inner_span,
                     );
                     Expr::new(
+                        self.parser.session,
                         ExprKind::Access {
                             base: Box::new(inner),
                             member: second,
@@ -833,13 +860,16 @@ impl<'a, 's> Grammar<'a, 's> {
                     )
                 }
                 Postfix::Index(index) => Expr::new(
+                    self.parser.session,
                     ExprKind::Index {
                         base: Box::new(receiver),
                         index: Box::new(index),
                     },
                     span,
                 ),
-                Postfix::Try => Expr::new(ExprKind::Try(Box::new(receiver)), span),
+                Postfix::Try => {
+                    Expr::new(self.parser.session, ExprKind::Try(Box::new(receiver)), span)
+                }
             }
         })
         .boxed()
@@ -875,6 +905,7 @@ impl<'a, 's> Grammar<'a, 's> {
                 let span = op_span.merge(operand.span);
                 match op {
                     Prefix::Unary(op) => Expr::new(
+                        self.parser.session,
                         ExprKind::Unary {
                             op,
                             operand: Box::new(operand),
@@ -882,6 +913,7 @@ impl<'a, 's> Grammar<'a, 's> {
                         span,
                     ),
                     Prefix::Borrow(mutability) => Expr::new(
+                        self.parser.session,
                         ExprKind::Borrow {
                             mutability,
                             operand: Box::new(operand),
@@ -904,6 +936,7 @@ impl<'a, 's> Grammar<'a, 's> {
             .then(self.parser.kind(TokenKind::CloseBracket))
             .map(|(((new_tok, elem), count), close_tok)| {
                 Expr::new(
+                    self.parser.session,
                     ExprKind::NewArray {
                         elem: Box::new(elem),
                         count: Box::new(count),
@@ -919,7 +952,7 @@ impl<'a, 's> Grammar<'a, 's> {
             .then(unary.clone())
             .map(|(new_tok, operand)| {
                 let span = new_tok.span.merge(operand.span);
-                Expr::new(ExprKind::New(Box::new(operand)), span)
+                Expr::new(self.parser.session, ExprKind::New(Box::new(operand)), span)
             })
             .boxed();
 
@@ -936,6 +969,7 @@ impl<'a, 's> Grammar<'a, 's> {
                 |operand, ty| {
                     let span = operand.span.merge(ty.span);
                     Expr::new(
+                        self.parser.session,
                         ExprKind::Cast {
                             expr: Box::new(operand),
                             ty,
@@ -958,7 +992,9 @@ impl<'a, 's> Grammar<'a, 's> {
         ));
         let product = cast
             .clone()
-            .foldl(mul_op.then(cast.clone()).repeated(), Expr::binary)
+            .foldl(mul_op.then(cast.clone()).repeated(), |lhs, rest| {
+                Expr::binary(self.parser.session, lhs, rest)
+            })
             .boxed();
 
         let add_op = choice((
@@ -967,7 +1003,9 @@ impl<'a, 's> Grammar<'a, 's> {
         ));
         let sum = product
             .clone()
-            .foldl(add_op.then(product.clone()).repeated(), Expr::binary)
+            .foldl(add_op.then(product.clone()).repeated(), |lhs, rest| {
+                Expr::binary(self.parser.session, lhs, rest)
+            })
             .boxed();
 
         let cmp_op = choice((
@@ -980,19 +1018,25 @@ impl<'a, 's> Grammar<'a, 's> {
         ));
         let comparison = sum
             .clone()
-            .foldl(cmp_op.then(sum.clone()).repeated(), Expr::binary)
+            .foldl(cmp_op.then(sum.clone()).repeated(), |lhs, rest| {
+                Expr::binary(self.parser.session, lhs, rest)
+            })
             .boxed();
 
         let and_op = bin_op(TokenKind::DoubleAmp, BinaryOp::And);
         let logical_and = comparison
             .clone()
-            .foldl(and_op.then(comparison.clone()).repeated(), Expr::binary)
+            .foldl(and_op.then(comparison.clone()).repeated(), |lhs, rest| {
+                Expr::binary(self.parser.session, lhs, rest)
+            })
             .boxed();
 
         let or_op = bin_op(TokenKind::DoublePipe, BinaryOp::Or);
         logical_and
             .clone()
-            .foldl(or_op.then(logical_and.clone()).repeated(), Expr::binary)
+            .foldl(or_op.then(logical_and.clone()).repeated(), |lhs, rest| {
+                Expr::binary(self.parser.session, lhs, rest)
+            })
             .boxed()
     }
 
@@ -1084,7 +1128,7 @@ impl<'a, 's> Grammar<'a, 's> {
                             rhs: Box::new(rhs),
                         },
                     };
-                    Expr::new(kind, span)
+                    Expr::new(self.parser.session, kind, span)
                 }
             })
             .boxed()
@@ -1120,6 +1164,7 @@ impl<'a, 's> Grammar<'a, 's> {
                     };
                     let span = let_tok.span.merge(semi_tok.span);
                     Stmt::new(
+                        self.parser.session,
                         StmtKind::Let {
                             mutability,
                             pat: name,
@@ -1150,7 +1195,7 @@ impl<'a, 's> Grammar<'a, 's> {
             .map(|((pat, ty), value)| {
                 let span = pat.span.merge(value.span);
                 WithLend {
-                    id: NodeId::next(),
+                    id: self.parser.session.next_node_id(),
                     pat,
                     ty,
                     init: value,
@@ -1170,7 +1215,7 @@ impl<'a, 's> Grammar<'a, 's> {
             .then(self.block.clone())
             .map(|((with_tok, lends), block)| {
                 let span = with_tok.span.merge(block.span);
-                Stmt::new(StmtKind::With { lends, block }, span)
+                Stmt::new(self.parser.session, StmtKind::With { lends, block }, span)
             })
             .boxed()
     }
@@ -1178,6 +1223,7 @@ impl<'a, 's> Grammar<'a, 's> {
     fn expr_stmt(&self) -> BoxedP<'a, Stmt> {
         let expr = self.expr.clone();
         let semi = self.parser.kind(TokenKind::Semicolon);
+        let session = self.parser.session;
         custom(move |inp: &mut InputRef<'a, '_, &'a [Token], Extra<'a>>| {
             let value = inp.parse(expr.clone())?;
             let semi_tok = if value.kind.is_block_bodied() {
@@ -1191,6 +1237,7 @@ impl<'a, 's> Grammar<'a, 's> {
                 None => value.span,
             };
             Ok(Stmt::new(
+                session,
                 StmtKind::Expr {
                     expr: value,
                     semi: semi_tok.is_some(),
@@ -1221,6 +1268,7 @@ impl<'a, 's> Grammar<'a, 's> {
                     None => while_tok.span.merge(block.span),
                 };
                 Stmt::new(
+                    self.parser.session,
                     StmtKind::WhileLet {
                         label,
                         pat,
@@ -1242,7 +1290,11 @@ impl<'a, 's> Grammar<'a, 's> {
                     Some(label) => label.span.merge(block.span),
                     None => while_tok.span.merge(block.span),
                 };
-                Stmt::new(StmtKind::While { label, cond, block }, span)
+                Stmt::new(
+                    self.parser.session,
+                    StmtKind::While { label, cond, block },
+                    span,
+                )
             })
             .boxed();
 
@@ -1259,6 +1311,7 @@ impl<'a, 's> Grammar<'a, 's> {
                     None => for_tok.span.merge(block.span),
                 };
                 Stmt::new(
+                    self.parser.session,
                     StmtKind::For {
                         label,
                         pat,
@@ -1277,7 +1330,7 @@ impl<'a, 's> Grammar<'a, 's> {
             .then(self.parser.kind(TokenKind::Semicolon))
             .map(|((break_tok, label), semi_tok)| {
                 let span = break_tok.span.merge(semi_tok.span);
-                Stmt::new(StmtKind::Break { label }, span)
+                Stmt::new(self.parser.session, StmtKind::Break { label }, span)
             })
             .boxed();
 
@@ -1288,7 +1341,7 @@ impl<'a, 's> Grammar<'a, 's> {
             .then(self.parser.kind(TokenKind::Semicolon))
             .map(|((continue_tok, label), semi_tok)| {
                 let span = continue_tok.span.merge(semi_tok.span);
-                Stmt::new(StmtKind::Continue { label }, span)
+                Stmt::new(self.parser.session, StmtKind::Continue { label }, span)
             })
             .boxed();
 
@@ -1299,7 +1352,7 @@ impl<'a, 's> Grammar<'a, 's> {
             .then(self.parser.kind(TokenKind::Semicolon))
             .map(|((ret_tok, value), semi_tok)| {
                 let span = ret_tok.span.merge(semi_tok.span);
-                Stmt::new(StmtKind::Return(value), span)
+                Stmt::new(self.parser.session, StmtKind::Return(value), span)
             })
             .boxed();
 
@@ -1310,7 +1363,7 @@ impl<'a, 's> Grammar<'a, 's> {
             .then(self.parser.kind(TokenKind::Semicolon))
             .map(|((defer_tok, value), semi_tok)| {
                 let span = defer_tok.span.merge(semi_tok.span);
-                Stmt::new(StmtKind::Defer(value), span)
+                Stmt::new(self.parser.session, StmtKind::Defer(value), span)
             })
             .boxed();
 
@@ -1330,7 +1383,7 @@ impl<'a, 's> Grammar<'a, 's> {
         let stmt_recovery = at_terminal_position
             .not()
             .ignore_then(recover_by_skipping(STATEMENT_RECOVERY, |span| {
-                Stmt::new(StmtKind::Error, span)
+                Stmt::new(self.parser.session, StmtKind::Error, span)
             }));
 
         choice((
@@ -1360,6 +1413,7 @@ impl<'a, 's> Grammar<'a, 's> {
                 if let Some(tail) = tail {
                     let span = tail.span;
                     stmts.push(Stmt::new(
+                        self.parser.session,
                         StmtKind::Expr {
                             expr: tail,
                             semi: false,
@@ -1367,7 +1421,11 @@ impl<'a, 's> Grammar<'a, 's> {
                         span,
                     ));
                 }
-                Block::new(stmts, open_tok.span.merge(close_tok.span))
+                Block::new(
+                    self.parser.session,
+                    stmts,
+                    open_tok.span.merge(close_tok.span),
+                )
             })
             .boxed()
     }

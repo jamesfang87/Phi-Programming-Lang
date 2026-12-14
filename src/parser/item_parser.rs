@@ -6,8 +6,8 @@ use crate::ast::Import;
 use crate::ast::ModuleHeader;
 use crate::ast::{
     AssociatedTypeDecl, AssociatedTypeDef, Block, Bound, Enum, Field, Function, Generic, ImplBlock,
-    Item, ItemKind, NodeId, Param, ParsedItem, Path, SelfMode, SelfParam, Struct, Trait, Ty,
-    Variant, VariantPayload, Visibility,
+    Item, ItemKind, Param, ParsedItem, Path, SelfMode, SelfParam, Struct, Trait, Ty, Variant,
+    VariantPayload, Visibility,
 };
 
 use crate::lexer::token::{Token, TokenKind};
@@ -81,7 +81,7 @@ impl<'s> Parser<'s> {
                 };
 
                 Generic {
-                    id: NodeId::next(),
+                    id: self.session.next_node_id(),
                     name,
                     bounds,
                     span,
@@ -101,7 +101,7 @@ impl<'s> Parser<'s> {
             .map(|(name, ty)| {
                 let span = name.span.merge(ty.span);
                 Param {
-                    id: NodeId::next(),
+                    id: self.session.next_node_id(),
                     name,
                     ty,
                     span,
@@ -120,26 +120,26 @@ impl<'s> Parser<'s> {
                 .then(self.kind(TokenKind::MutKw))
                 .then(self.kind(TokenKind::LowerSelfKw))
                 .map(|((amp_tok, _mut_tok), self_tok)| SelfParam {
-                    id: NodeId::next(),
+                    id: self.session.next_node_id(),
                     mode: SelfMode::Mutable,
                     span: amp_tok.span.merge(self_tok.span),
                 }),
             self.kind(TokenKind::Amp)
                 .then(self.kind(TokenKind::LowerSelfKw))
                 .map(|(amp_tok, self_tok)| SelfParam {
-                    id: NodeId::next(),
+                    id: self.session.next_node_id(),
                     mode: SelfMode::Immutable,
                     span: amp_tok.span.merge(self_tok.span),
                 }),
             self.kind(TokenKind::AnyKw)
                 .then(self.kind(TokenKind::LowerSelfKw))
                 .map(|(any_tok, self_tok)| SelfParam {
-                    id: NodeId::next(),
+                    id: self.session.next_node_id(),
                     mode: SelfMode::Any,
                     span: any_tok.span.merge(self_tok.span),
                 }),
             self.kind(TokenKind::LowerSelfKw).map(|self_tok| SelfParam {
-                id: NodeId::next(),
+                id: self.session.next_node_id(),
                 mode: SelfMode::Move,
                 span: self_tok.span,
             }),
@@ -206,7 +206,7 @@ impl<'s> Parser<'s> {
                         let span = begin.merge(end);
 
                         Function {
-                            id: NodeId::next(),
+                            id: self.session.next_node_id(),
                             visibility: vis.0,
                             name,
                             generics: generics.unwrap_or_default(),
@@ -238,7 +238,7 @@ impl<'s> Parser<'s> {
                 };
 
                 Field {
-                    id: NodeId::next(),
+                    id: self.session.next_node_id(),
                     visibility,
                     name,
                     ty,
@@ -279,7 +279,7 @@ impl<'s> Parser<'s> {
                         span,
                     };
 
-                    Item::new(ItemKind::Struct(struct_), span)
+                    Item::new(self.session, ItemKind::Struct(struct_), span)
                 },
             )
             .boxed();
@@ -294,7 +294,7 @@ impl<'s> Parser<'s> {
             .map(|(name, ty)| {
                 if ty.is_none() {
                     return Variant {
-                        id: NodeId::next(),
+                        id: self.session.next_node_id(),
                         name,
                         payload: VariantPayload::Unit,
                         span: name.span,
@@ -303,7 +303,7 @@ impl<'s> Parser<'s> {
 
                 let span = name.span.merge(ty.clone().unwrap().span);
                 Variant {
-                    id: NodeId::next(),
+                    id: self.session.next_node_id(),
                     name,
                     payload: VariantPayload::Type(ty.unwrap()),
                     span,
@@ -319,7 +319,7 @@ impl<'s> Parser<'s> {
                 let span = name.span.merge(ty.span);
 
                 Field {
-                    id: NodeId::next(),
+                    id: self.session.next_node_id(),
                     visibility: Visibility::Public,
                     name,
                     ty,
@@ -348,7 +348,7 @@ impl<'s> Parser<'s> {
                         .span,
                 );
                 Variant {
-                    id: NodeId::next(),
+                    id: self.session.next_node_id(),
                     name,
                     payload: VariantPayload::Record(fields),
                     span,
@@ -387,7 +387,7 @@ impl<'s> Parser<'s> {
                         span,
                     };
 
-                    Item::new(ItemKind::Enum(enum_), span)
+                    Item::new(self.session, ItemKind::Enum(enum_), span)
                 },
             )
             .boxed();
@@ -404,7 +404,7 @@ impl<'s> Parser<'s> {
             .map(|((type_tok, name), default)| {
                 let end = default.as_ref().map_or(name.span, |ty| ty.span);
                 AssociatedTypeDecl {
-                    id: NodeId::next(),
+                    id: self.session.next_node_id(),
                     name,
                     default,
                     span: type_tok.span.merge(end),
@@ -421,7 +421,7 @@ impl<'s> Parser<'s> {
             .map(|((type_tok, name), ty)| {
                 let span = type_tok.span.merge(ty.span);
                 AssociatedTypeDef {
-                    id: NodeId::next(),
+                    id: self.session.next_node_id(),
                     name,
                     ty,
                     span,
@@ -477,7 +477,7 @@ impl<'s> Parser<'s> {
                         span,
                     };
 
-                    Item::new(ItemKind::Trait(trait_), span)
+                    Item::new(self.session, ItemKind::Trait(trait_), span)
                 },
             );
 
@@ -551,7 +551,7 @@ impl<'s> Parser<'s> {
                         span,
                     };
 
-                    Item::new(ItemKind::ImplBlock(impl_block), span)
+                    Item::new(self.session, ItemKind::ImplBlock(impl_block), span)
                 },
             );
 
@@ -562,7 +562,7 @@ impl<'s> Parser<'s> {
             .map(|((mod_tok, path), semi_tok)| {
                 let span = mod_tok.span.merge(semi_tok.span);
                 let module = ModuleHeader {
-                    id: NodeId::next(),
+                    id: self.session.next_node_id(),
                     path,
                     span,
                 };
@@ -601,7 +601,7 @@ impl<'s> Parser<'s> {
                     None => (None, false),
                 };
                 let import = Import {
-                    id: NodeId::next(),
+                    id: self.session.next_node_id(),
                     path,
                     alias,
                     glob,
@@ -616,7 +616,7 @@ impl<'s> Parser<'s> {
             function_decl(/*allow_no_impl=*/ true)
                 .map(|fun: Function| {
                     let span = fun.span;
-                    Item::new(ItemKind::Function(fun), span)
+                    Item::new(self.session, ItemKind::Function(fun), span)
                 })
                 .map(ParsedItem::Item),
             struct_decl.map(ParsedItem::Item),

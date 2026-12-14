@@ -53,7 +53,7 @@ fn parse_files(sources: &[&str], origin: FileOrigin) -> Ast {
     for src in sources {
         assert_clean(src);
     }
-    Ast::from(files)
+    Ast::from(session(), files)
 }
 
 fn lowered_hir(ast: Ast) -> Hir {

@@ -1,15 +1,17 @@
 use std::collections::HashMap;
 
 use crate::ast::{Ast, Ident, Module, NodeId, Path, Symbol};
+use crate::session::Session;
 
-pub(super) struct AstBuilder {
+pub(super) struct AstBuilder<'a> {
     pub(super) ast: Ast,
     by_path: HashMap<Vec<Symbol>, NodeId>,
+    session: &'a Session,
 }
 
-impl AstBuilder {
-    pub(super) fn new() -> Self {
-        let root = NodeId::next();
+impl<'a> AstBuilder<'a> {
+    pub(super) fn new(session: &'a Session) -> Self {
+        let root = session.next_node_id();
         let ast = Ast {
             modules: vec![Module {
                 id: root,
@@ -28,6 +30,7 @@ impl AstBuilder {
         AstBuilder {
             ast,
             by_path: HashMap::from([(Vec::new(), root)]),
+            session,
         }
     }
 
@@ -41,7 +44,7 @@ impl AstBuilder {
                 continue;
             }
             let path_segments = segments[..=i].to_vec();
-            let id = NodeId::next();
+            let id = self.session.next_node_id();
             let position = self.ast.modules.len();
             self.ast.modules.push(Module {
                 id,
@@ -72,7 +75,7 @@ mod tests {
     fn with_header(mut file: ParsedSrcFile, segments: &[&str]) -> ParsedSrcFile {
         let span = file.span;
         file.module = Some(ModuleHeader {
-            id: NodeId::next(),
+            id: crate::testing::session().next_node_id(),
             path: Path {
                 segments: segments
                     .iter()
@@ -98,7 +101,7 @@ mod tests {
 
     #[test]
     fn a_file_without_a_header_lands_in_the_root() {
-        let ast = Ast::from(vec![parse_src("fun main() {}")]);
+        let ast = Ast::from(crate::testing::session(), vec![parse_src("fun main() {}")]);
 
         assert_eq!(ast.mod_ids().count(), 1);
         assert_eq!(ast.root().items.len(), 1);
@@ -108,10 +111,13 @@ mod tests {
 
     #[test]
     fn a_nested_header_synthesizes_its_ancestors() {
-        let ast = Ast::from(vec![with_header(
-            parse_src("fun helper() {}"),
-            &["math", "vector"],
-        )]);
+        let ast = Ast::from(
+            crate::testing::session(),
+            vec![with_header(
+                parse_src("fun helper() {}"),
+                &["math", "vector"],
+            )],
+        );
 
         assert_eq!(ast.mod_ids().count(), 3);
         assert!(ast.root().items.is_empty());
@@ -131,10 +137,13 @@ mod tests {
     #[test]
     fn two_files_declaring_one_module_are_merged() {
         let file = parse_src("import a::b; fun first() {}");
-        let ast = Ast::from(vec![
-            with_header(file.clone(), &["math"]),
-            with_header(file, &["math"]),
-        ]);
+        let ast = Ast::from(
+            crate::testing::session(),
+            vec![
+                with_header(file.clone(), &["math"]),
+                with_header(file, &["math"]),
+            ],
+        );
 
         assert_eq!(ast.mod_ids().count(), 2);
         let math = ast.root().children[0];
@@ -146,10 +155,13 @@ mod tests {
     #[test]
     fn sibling_modules_share_one_synthesized_ancestor() {
         let file = parse_src("fun b() {}");
-        let ast = Ast::from(vec![
-            with_header(file.clone(), &["math", "b"]),
-            with_header(file, &["math", "c"]),
-        ]);
+        let ast = Ast::from(
+            crate::testing::session(),
+            vec![
+                with_header(file.clone(), &["math", "b"]),
+                with_header(file, &["math", "c"]),
+            ],
+        );
 
         assert_eq!(ast.mod_ids().count(), 4);
         let math = ast.root().children[0];
@@ -162,14 +174,20 @@ mod tests {
     #[test]
     fn an_ancestor_declared_by_its_own_file_is_not_duplicated() {
         let file = parse_src("fun a() {}");
-        let declared_first = Ast::from(vec![
-            with_header(file.clone(), &["math"]),
-            with_header(file.clone(), &["math", "vector"]),
-        ]);
-        let declared_second = Ast::from(vec![
-            with_header(file.clone(), &["math", "vector"]),
-            with_header(file, &["math"]),
-        ]);
+        let declared_first = Ast::from(
+            crate::testing::session(),
+            vec![
+                with_header(file.clone(), &["math"]),
+                with_header(file.clone(), &["math", "vector"]),
+            ],
+        );
+        let declared_second = Ast::from(
+            crate::testing::session(),
+            vec![
+                with_header(file.clone(), &["math", "vector"]),
+                with_header(file, &["math"]),
+            ],
+        );
 
         for ast in [&declared_first, &declared_second] {
             assert_eq!(ast.mod_ids().count(), 3);

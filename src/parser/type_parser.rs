@@ -63,7 +63,7 @@ impl<'s> Parser<'s> {
                             None => (Vec::new(), p.span()),
                         };
 
-                        Ty::new(TyKind::Path { path: p, args }, span)
+                        Ty::new(self.session, TyKind::Path { path: p, args }, span)
                     })
                     .boxed();
 
@@ -71,7 +71,7 @@ impl<'s> Parser<'s> {
                     .kind(TokenKind::UpperSelfKw)
                     .map(|self_tok| {
                         let span = self_tok.span;
-                        Ty::new(TyKind::SelfTy, span)
+                        Ty::new(self.session, TyKind::SelfTy, span)
                     })
                     .boxed();
 
@@ -82,6 +82,7 @@ impl<'s> Parser<'s> {
                     .map(|(base, name)| {
                         let span = base.span.merge(name.span);
                         Ty::new(
+                            self.session,
                             TyKind::Projection {
                                 base: Box::new(base),
                                 trait_path: None,
@@ -103,6 +104,7 @@ impl<'s> Parser<'s> {
                     .map(|(((open_tok, base), trait_path), name)| {
                         let span = open_tok.span.merge(name.span);
                         Ty::new(
+                            self.session,
                             TyKind::Projection {
                                 base: Box::new(base),
                                 trait_path: Some(trait_path),
@@ -120,6 +122,7 @@ impl<'s> Parser<'s> {
                     .then(self.kind(TokenKind::CloseParen))
                     .map(|((open_tok, element), close_tok)| {
                         Ty::new(
+                            self.session,
                             TyKind::Tuple(vec![element]),
                             open_tok.span.merge(close_tok.span),
                         )
@@ -141,6 +144,7 @@ impl<'s> Parser<'s> {
                             inside_types.pop().expect("checked len == 1 above")
                         } else {
                             Ty::new(
+                                self.session,
                                 TyKind::Tuple(inside_types),
                                 open_tok.span.merge(close_tok.span),
                             )
@@ -161,6 +165,7 @@ impl<'s> Parser<'s> {
                     .then(self.kind(TokenKind::CloseBracket))
                     .map(|(((open_tok, elem_ty), len), close_tok)| {
                         Ty::new(
+                            self.session,
                             TyKind::Array {
                                 elem: Box::new(elem_ty),
                                 len: len.map(Box::new),
@@ -186,7 +191,7 @@ impl<'s> Parser<'s> {
                     .then(any_target)
                     .map(|(any_tok, inner_ty)| {
                         let span = any_tok.span.merge(inner_ty.span);
-                        Ty::new(TyKind::Any(Box::new(inner_ty)), span)
+                        Ty::new(self.session, TyKind::Any(Box::new(inner_ty)), span)
                     })
                     .boxed();
 
@@ -203,7 +208,11 @@ impl<'s> Parser<'s> {
                             .last()
                             .expect("at least one bound follows `impl`")
                             .span;
-                        Ty::new(TyKind::ImplTrait(bounds), impl_tok.span.merge(end))
+                        Ty::new(
+                            self.session,
+                            TyKind::ImplTrait(bounds),
+                            impl_tok.span.merge(end),
+                        )
                     })
                     .boxed();
 
@@ -228,7 +237,11 @@ impl<'s> Parser<'s> {
                             None => (Vec::new(), path.span()),
                         };
 
-                        Ty::new(TyKind::Dyn { path, args }, dyn_tok.span.merge(end))
+                        Ty::new(
+                            self.session,
+                            TyKind::Dyn { path, args },
+                            dyn_tok.span.merge(end),
+                        )
                     })
                     .boxed();
 
@@ -249,6 +262,7 @@ impl<'s> Parser<'s> {
                             None => close_tok.span,
                         };
                         Ty::new(
+                            self.session,
                             TyKind::Function {
                                 params: params.into_iter().collect(),
                                 ret: ret.map(Box::new),
@@ -275,7 +289,7 @@ impl<'s> Parser<'s> {
                     .then(iso_target)
                     .map(|(iso_tok, inner_ty)| {
                         let span = iso_tok.span.merge(inner_ty.span);
-                        Ty::new(TyKind::Iso(Box::new(inner_ty)), span)
+                        Ty::new(self.session, TyKind::Iso(Box::new(inner_ty)), span)
                     })
                     .boxed();
 
@@ -309,6 +323,7 @@ impl<'s> Parser<'s> {
 
                                 let span = amp_tok.span.merge(ty.span);
                                 Ty::new(
+                                    self.session,
                                     TyKind::Ref {
                                         base: Box::new(ty),
                                         mutability,
@@ -331,6 +346,7 @@ impl<'s> Parser<'s> {
 
                                 let inner_span = amp_tok.span.merge(ty.span);
                                 let inner = Ty::new(
+                                    self.session,
                                     TyKind::Ref {
                                         base: Box::new(ty),
                                         mutability: inner_mutability,
@@ -340,6 +356,7 @@ impl<'s> Parser<'s> {
 
                                 let outer_span = amp_tok.span.merge(inner.span);
                                 Ty::new(
+                                    self.session,
                                     TyKind::Ref {
                                         base: Box::new(inner),
                                         mutability: Mutability::Immutable,

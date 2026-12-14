@@ -46,7 +46,7 @@ fn lower_mir_src_with_ref_copy(src: &str) -> (Hir, TyCtx, TypeResolutions, Mir) 
     crate::testing::clear_diagnostics();
     crate::testing::clear_interner();
     let files = vec![parse_file(REF_COPY_PREAMBLE), parse_file(src)];
-    let ast = Ast::from(files);
+    let ast = Ast::from(crate::testing::session(), files);
     let res = nameres::resolve(crate::testing::session(), &ast);
     let hir = Hir::from(crate::testing::session(), &ast, &res);
 
@@ -77,7 +77,7 @@ fn lower_mir_src_with_copy_and_drop(src: &str) -> (Hir, TyCtx, TypeResolutions, 
     crate::testing::clear_diagnostics();
     crate::testing::clear_interner();
     let files = vec![parse_file(COPY_DROP_PREAMBLE), parse_file(src)];
-    let ast = Ast::from(files);
+    let ast = Ast::from(crate::testing::session(), files);
     let res = nameres::resolve(crate::testing::session(), &ast);
     let hir = Hir::from(crate::testing::session(), &ast, &res);
 
@@ -108,7 +108,7 @@ fn lower_mir_src_with_ops_and_mode(src: &str, mode: Mode) -> (Hir, TyCtx, TypeRe
     crate::testing::clear_diagnostics();
     crate::testing::clear_interner();
     let files = vec![parse_file(OPS_PREAMBLE), parse_file(src)];
-    let ast = Ast::from(files);
+    let ast = Ast::from(crate::testing::session(), files);
     let res = nameres::resolve(crate::testing::session(), &ast);
     let hir = Hir::from(crate::testing::session(), &ast, &res);
 
@@ -1757,7 +1757,7 @@ fn lower_mir_src_with_result(src: &str) -> (Hir, TyCtx, TypeResolutions, Mir) {
     crate::testing::clear_diagnostics();
     crate::testing::clear_interner();
     let files = vec![parse_file(RESULT_PREAMBLE), parse_file(src)];
-    let ast = Ast::from(files);
+    let ast = Ast::from(crate::testing::session(), files);
     let res = nameres::resolve(crate::testing::session(), &ast);
     let hir = Hir::from(crate::testing::session(), &ast, &res);
 
@@ -1795,7 +1795,7 @@ fn lower_mir_src_with_option_result(src: &str) -> (Hir, TyCtx, TypeResolutions, 
         parse_file(OPTION_PREAMBLE),
         parse_file(src),
     ];
-    let ast = Ast::from(files);
+    let ast = Ast::from(crate::testing::session(), files);
     let res = nameres::resolve(crate::testing::session(), &ast);
     let hir = Hir::from(crate::testing::session(), &ast, &res);
 

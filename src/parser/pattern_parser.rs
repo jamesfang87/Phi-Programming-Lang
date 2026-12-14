@@ -1,7 +1,7 @@
 use chumsky::Parser as ChumskyParser;
 use chumsky::prelude::*;
 
-use crate::ast::{Ident, Literal, NodeId, Pat, PatKind, Payload, PayloadField};
+use crate::ast::{Ident, Literal, Pat, PatKind, Payload, PayloadField};
 
 use crate::lexer::token::{Token, TokenKind};
 
@@ -15,7 +15,7 @@ impl<'s> Parser<'s> {
             |pattern: Recursive<dyn ChumskyParser<'a, &'a [Token], Pat, Extra<'a>>>| {
                 let wildcard = self
                     .kind(TokenKind::Wildcard)
-                    .map(|t: Token| Pat::new(PatKind::Wildcard, t.span))
+                    .map(|t: Token| Pat::new(self.session, PatKind::Wildcard, t.span))
                     .boxed();
 
                 let literal = choice((
@@ -31,7 +31,7 @@ impl<'s> Parser<'s> {
                         .map(|(minus, (literal, span))| (literal, minus.span.merge(span))),
                     self.literal_parser(),
                 ))
-                .map(|(lit, span)| Pat::new(PatKind::Literal(lit), span))
+                .map(|(lit, span)| Pat::new(self.session, PatKind::Literal(lit), span))
                 .boxed();
 
                 let single_element_tuple = self
@@ -41,6 +41,7 @@ impl<'s> Parser<'s> {
                     .then(self.kind(TokenKind::CloseParen))
                     .map(|((open_tok, element), close_tok)| {
                         Pat::new(
+                            self.session,
                             PatKind::Tuple(vec![element]),
                             open_tok.span.merge(close_tok.span),
                         )
@@ -61,7 +62,11 @@ impl<'s> Parser<'s> {
                         if pats.len() == 1 {
                             pats.pop().expect("checked len == 1 above")
                         } else {
-                            Pat::new(PatKind::Tuple(pats), open_tok.span.merge(close_tok.span))
+                            Pat::new(
+                                self.session,
+                                PatKind::Tuple(pats),
+                                open_tok.span.merge(close_tok.span),
+                            )
                         }
                     })
                     .boxed();
@@ -83,7 +88,7 @@ impl<'s> Parser<'s> {
                             None => name.span,
                         };
                         PayloadField {
-                            id: NodeId::next(),
+                            id: self.session.next_node_id(),
                             name,
                             value,
                             span,
@@ -124,13 +129,13 @@ impl<'s> Parser<'s> {
                             }
                             None => (Payload::None, dot_tok.span.merge(variant.span)),
                         };
-                        Pat::new(PatKind::Variant { variant, payload }, span)
+                        Pat::new(self.session, PatKind::Variant { variant, payload }, span)
                     })
                     .boxed();
 
                 let binding = ident
                     .clone()
-                    .map(|name: Ident| Pat::new(PatKind::Binding(name), name.span))
+                    .map(|name: Ident| Pat::new(self.session, PatKind::Binding(name), name.span))
                     .boxed();
 
                 choice((wildcard, literal, tuple, variant, binding))
@@ -145,7 +150,7 @@ impl<'s> Parser<'s> {
                             let first = patterns.first().expect("at least one pattern");
                             let last = patterns.last().expect("at least one pattern");
                             let span = first.span.merge(last.span);
-                            Pat::new(PatKind::Or(patterns), span)
+                            Pat::new(self.session, PatKind::Or(patterns), span)
                         }
                     })
             },

@@ -21,7 +21,7 @@ impl Ty {
         let path = Path::primitive(session, tok);
         let span = path.span();
         Ty {
-            id: NodeId::next(),
+            id: session.next_node_id(),
             span,
             kind: TyKind::Path {
                 path,

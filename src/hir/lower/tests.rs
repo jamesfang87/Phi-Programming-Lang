@@ -1,8 +1,6 @@
 use super::ctx::LoweringCtx;
 use super::*;
-use crate::ast::{
-    Ast, BinaryOp, Ident, ModuleHeader, Mutability, NodeId, Path, UnaryOp, Visibility,
-};
+use crate::ast::{Ast, BinaryOp, Ident, ModuleHeader, Mutability, Path, UnaryOp, Visibility};
 use crate::hir::ids::{DefId, HirId};
 use crate::hir::{
     AccessArgs, ExprKind, Function, Local, LoopSource, Module, OwnerNode, PatKind, Payload, Res,
@@ -60,7 +58,7 @@ fn a_forward_reference_resolves_to_an_already_allocated_def_id() {
 #[test]
 fn every_item_gets_a_def_id_before_lower_module_runs() {
     let unit = parse_src("fun f(x: Foo) {} struct Foo {} trait T { fun m(self) {} }");
-    let ast = Ast::from(vec![unit]);
+    let ast = Ast::from(crate::testing::session(), vec![unit]);
     let surface_results = crate::nameres::resolve(crate::testing::session(), &ast);
     let mut cx = LoweringCtx::new(crate::testing::session(), &surface_results);
 
@@ -311,7 +309,7 @@ fn nested_module_declaration_synthesizes_ancestor_modules() {
     let mut unit = parse_src("fun helper() {}");
     let path_span = unit.span;
     unit.module = Some(ModuleHeader {
-        id: NodeId::next(),
+        id: crate::testing::session().next_node_id(),
         path: Path {
             segments: vec![
                 Ident {
@@ -327,7 +325,7 @@ fn nested_module_declaration_synthesizes_ancestor_modules() {
         span: path_span,
     });
 
-    let ast = Ast::from(vec![unit]);
+    let ast = Ast::from(crate::testing::session(), vec![unit]);
     let surface_results = crate::nameres::resolve(crate::testing::session(), &ast);
     let hir = Hir::from(crate::testing::session(), &ast, &surface_results);
     let root = hir.root();

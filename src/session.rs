@@ -3,6 +3,7 @@ use std::io;
 use std::path::Path;
 
 use crate::ast::interner::{Interner, Symbol};
+use crate::ast::{NodeId, NodeIdAllocator};
 use crate::diagnostics::{Diagnostic, Diagnostics};
 #[cfg(test)]
 use crate::driver::source::FileOrigin;
@@ -46,6 +47,7 @@ pub struct Session {
     interner: RefCell<Interner>,
     diagnostics: RefCell<Diagnostics>,
     pointer_width: PointerWidth,
+    node_ids: NodeIdAllocator,
 }
 
 impl Default for Session {
@@ -61,11 +63,16 @@ impl Session {
             interner: RefCell::new(Interner::new()),
             diagnostics: RefCell::new(Diagnostics::new()),
             pointer_width: PointerWidth::host(),
+            node_ids: NodeIdAllocator::new(),
         }
     }
 
     pub fn pointer_width(&self) -> PointerWidth {
         self.pointer_width
+    }
+
+    pub fn next_node_id(&self) -> NodeId {
+        self.node_ids.next()
     }
 
     // ---------------------------------------------------------------

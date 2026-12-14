@@ -50,7 +50,7 @@ impl<'s> Parser<'s> {
             .iter()
             .map(|(tokens, file_offset)| Self::run(self.session, &grammar, tokens, *file_offset))
             .collect();
-        Ast::from(files)
+        Ast::from(self.session, files)
     }
 
     fn run<'a>(
@@ -114,7 +114,7 @@ impl<'s> Parser<'s> {
         let item = self
             .item_parser()
             .recover_with(via_parser(recover_by_skipping(ITEM_RECOVERY, |span| {
-                ParsedItem::Item(Item::new(ItemKind::Error, span))
+                ParsedItem::Item(Item::new(self.session, ItemKind::Error, span))
             })));
 
         item.repeated().collect::<Vec<_>>().then_ignore(end())

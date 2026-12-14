@@ -493,7 +493,7 @@ mod tests {
     use crate::testing::parse_src;
 
     fn ast_from(src: &str) -> Ast {
-        Ast::from(vec![parse_src(src)])
+        Ast::from(crate::testing::session(), vec![parse_src(src)])
     }
 
     #[derive(Default)]
@@ -660,8 +660,10 @@ mod default_walk_tests {
 
     #[test]
     fn every_default_walk_method_traverses_its_node() {
-        let ast = Ast::from(vec![parse_src(
-            "trait T { fun m(&self); }
+        let ast = Ast::from(
+            crate::testing::session(),
+            vec![parse_src(
+                "trait T { fun m(&self); }
              struct S { a: i32 }
              enum E { v: { x: i32 } }
              fun f(s: S) {
@@ -669,7 +671,8 @@ mod default_walk_tests {
                  let r = E.v { x: 1 };
                  match r { .v { x } => {}, }
              }",
-        )]);
+            )],
+        );
 
         Defaults.visit_module(ast.root(), &ast);
     }

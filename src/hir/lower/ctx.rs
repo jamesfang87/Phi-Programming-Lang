@@ -436,14 +436,15 @@ mod tests {
 
     #[test]
     fn a_missing_definition_message_names_the_node_and_role() {
-        let message = missing_def_id_message(NodeId::next(), "a function item");
+        let message =
+            missing_def_id_message(crate::testing::session().next_node_id(), "a function item");
 
         assert!(message.contains("expected to already have a DefId as a function item"));
     }
 
     #[test]
     fn a_missing_hir_id_message_names_the_node_and_role() {
-        let message = missing_hir_id_message(NodeId::next(), "a block");
+        let message = missing_hir_id_message(crate::testing::session().next_node_id(), "a block");
 
         assert!(message.contains("expected to already have a HirId as a block"));
     }
@@ -464,7 +465,8 @@ mod tests {
             ],
         };
 
-        let message = unresolved_path_message(session, NodeId::next(), &path);
+        let message =
+            unresolved_path_message(session, crate::testing::session().next_node_id(), &path);
 
         assert!(message.contains("`core::mem`"), "{message}");
     }

@@ -5,9 +5,9 @@ use crate::lexer::token::Token;
 use crate::session::Session;
 
 impl Expr {
-    pub fn new(kind: ExprKind, span: SrcSpan) -> Self {
+    pub fn new(session: &Session, kind: ExprKind, span: SrcSpan) -> Self {
         Expr {
-            id: NodeId::next(),
+            id: session.next_node_id(),
             kind,
             span,
         }
@@ -20,7 +20,7 @@ impl Expr {
             None => ("none", Payload::None),
         };
         Expr {
-            id: NodeId::next(),
+            id: session.next_node_id(),
             kind: ExprKind::Variant {
                 variant: Ident {
                     text: session.intern(name),
@@ -32,9 +32,14 @@ impl Expr {
         }
     }
 
-    pub fn binary(lhs: Expr, ((op, _op_span), rhs): ((BinaryOp, SrcSpan), Expr)) -> Self {
+    pub fn binary(
+        session: &Session,
+        lhs: Expr,
+        ((op, _op_span), rhs): ((BinaryOp, SrcSpan), Expr),
+    ) -> Self {
         let span = lhs.span.merge(rhs.span);
         Expr::new(
+            session,
             ExprKind::Binary {
                 op,
                 lhs: Box::new(lhs),

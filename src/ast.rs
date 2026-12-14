@@ -14,7 +14,7 @@ use crate::lexer::token::Token;
 use crate::session::Session;
 
 pub use interner::Symbol;
-pub use node_id::NodeId;
+pub use node_id::{NodeId, NodeIdAllocator};
 use std::collections::HashMap;
 
 #[derive(Debug)]
@@ -186,9 +186,9 @@ pub struct Item {
 }
 
 impl Item {
-    pub fn new(kind: ItemKind, span: SrcSpan) -> Item {
+    pub fn new(session: &Session, kind: ItemKind, span: SrcSpan) -> Item {
         Item {
-            id: NodeId::next(),
+            id: session.next_node_id(),
             kind,
             span,
         }
@@ -394,9 +394,9 @@ pub struct Ty {
 }
 
 impl Ty {
-    pub fn new(kind: TyKind, span: SrcSpan) -> Ty {
+    pub fn new(session: &Session, kind: TyKind, span: SrcSpan) -> Ty {
         Ty {
-            id: NodeId::next(),
+            id: session.next_node_id(),
             kind,
             span,
         }
@@ -450,9 +450,9 @@ pub struct Stmt {
 }
 
 impl Stmt {
-    pub fn new(kind: StmtKind, span: SrcSpan) -> Stmt {
+    pub fn new(session: &Session, kind: StmtKind, span: SrcSpan) -> Stmt {
         Stmt {
-            id: NodeId::next(),
+            id: session.next_node_id(),
             kind,
             span,
         }
@@ -692,9 +692,9 @@ pub struct Block {
 }
 
 impl Block {
-    pub fn new(stmts: Vec<Stmt>, span: SrcSpan) -> Block {
+    pub fn new(session: &Session, stmts: Vec<Stmt>, span: SrcSpan) -> Block {
         Block {
-            id: NodeId::next(),
+            id: session.next_node_id(),
             stmts,
             span,
         }
@@ -774,9 +774,9 @@ pub struct Pat {
 }
 
 impl Pat {
-    pub fn new(kind: PatKind, span: SrcSpan) -> Pat {
+    pub fn new(session: &Session, kind: PatKind, span: SrcSpan) -> Pat {
         Pat {
-            id: NodeId::next(),
+            id: session.next_node_id(),
             kind,
             span,
         }
@@ -805,8 +805,8 @@ pub enum PatKind {
 
 impl Ast {
     /// Collects every parsed file of a build into one module tree.
-    pub fn from(files: Vec<ParsedSrcFile>) -> Ast {
-        let mut builder = AstBuilder::new();
+    pub fn from(session: &Session, files: Vec<ParsedSrcFile>) -> Ast {
+        let mut builder = AstBuilder::new(session);
         for file in files {
             let module = match &file.module {
                 Some(decl) => builder.module_for_path(&decl.path.segments),
@@ -912,7 +912,10 @@ mod root_and_hash_tests {
 
     #[test]
     fn the_root_module_is_the_module_the_header_named() {
-        let ast = Ast::from(vec![crate::testing::parse_src("module app; fun f() {}")]);
+        let ast = Ast::from(
+            crate::testing::session(),
+            vec![crate::testing::parse_src("module app; fun f() {}")],
+        );
 
         assert!(ast.root().path.segments.is_empty());
         assert_eq!(ast.root().children.len(), 1);
