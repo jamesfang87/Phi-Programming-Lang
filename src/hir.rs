@@ -75,8 +75,6 @@ impl Hir {
     /// is the root module.
     pub fn parent(&self, def_id: DefId) -> Option<DefId> {
         let parent = self.parent_of[def_id.index()];
-        // The root is stored as its own parent, which is how the table stays dense. Reporting
-        // that as `None` is what gives a caller walking upwards a termination condition.
         (parent != def_id).then_some(parent)
     }
 

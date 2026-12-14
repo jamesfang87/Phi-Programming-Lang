@@ -236,6 +236,84 @@ impl<'s> Parser<'s> {
             .boxed()
     }
 
+    fn struct_decl_parser<'a>(
+        &'a self,
+        visibility: BoxedP<'a, (Visibility, Option<Token>)>,
+        ident: BoxedP<'a, Ident>,
+        generics: BoxedP<'a, Vec<Generic>>,
+        fields: BoxedP<'a, Vec<Field>>,
+    ) -> BoxedP<'a, Item> {
+        visibility
+            .clone()
+            .then(self.kind(TokenKind::StructKw))
+            .then(ident.clone())
+            .then(
+                self.kind(TokenKind::OpenAngle)
+                    .ignore_then(generics.clone())
+                    .then_ignore(self.kind(TokenKind::CloseAngle))
+                    .or_not(),
+            )
+            .then_ignore(self.kind(TokenKind::OpenBrace))
+            .then(fields.clone())
+            .then(self.kind(TokenKind::CloseBrace))
+            .map(
+                |(((((vis, struct_tok), name), generics), fields), close_tok)| {
+                    let begin = vis.1.map_or(struct_tok.span, |pub_tok| pub_tok.span);
+                    let span = begin.merge(close_tok.span);
+
+                    let struct_ = Struct {
+                        visibility: vis.0,
+                        name,
+                        generics: generics.unwrap_or_default(),
+                        fields,
+                        span,
+                    };
+
+                    Item::new(self.session, ItemKind::Struct(struct_), span)
+                },
+            )
+            .boxed()
+    }
+
+    fn enum_decl_parser<'a>(
+        &'a self,
+        visibility: BoxedP<'a, (Visibility, Option<Token>)>,
+        ident: BoxedP<'a, Ident>,
+        generics: BoxedP<'a, Vec<Generic>>,
+        variant: BoxedP<'a, Vec<Variant>>,
+    ) -> BoxedP<'a, Item> {
+        visibility
+            .clone()
+            .then(self.kind(TokenKind::EnumKw))
+            .then(ident.clone())
+            .then(
+                self.kind(TokenKind::OpenAngle)
+                    .ignore_then(generics.clone())
+                    .then_ignore(self.kind(TokenKind::CloseAngle))
+                    .or_not(),
+            )
+            .then_ignore(self.kind(TokenKind::OpenBrace))
+            .then(variant)
+            .then(self.kind(TokenKind::CloseBrace))
+            .map(
+                |(((((vis, enum_tok), name), generics), variants), close_tok)| {
+                    let begin = vis.1.map_or(enum_tok.span, |pub_tok| pub_tok.span);
+                    let span = begin.merge(close_tok.span);
+
+                    let enum_ = Enum {
+                        visibility: vis.0,
+                        name,
+                        generics: generics.unwrap_or_default(),
+                        variants,
+                        span,
+                    };
+
+                    Item::new(self.session, ItemKind::Enum(enum_), span)
+                },
+            )
+            .boxed()
+    }
+
     pub fn item_parser<'a>(&'a self) -> BoxedP<'a, ParsedItem> {
         let ident = self.ident_parser();
         let (expr, block) = self.expr_and_block_parsers();
@@ -342,36 +420,12 @@ impl<'s> Parser<'s> {
             .allow_trailing()
             .collect::<Vec<_>>();
 
-        let struct_decl = visibility
-            .clone()
-            .then(self.kind(TokenKind::StructKw))
-            .then(ident.clone())
-            .then(
-                self.kind(TokenKind::OpenAngle)
-                    .ignore_then(generics.clone())
-                    .then_ignore(self.kind(TokenKind::CloseAngle))
-                    .or_not(),
-            )
-            .then_ignore(self.kind(TokenKind::OpenBrace))
-            .then(fields.clone())
-            .then(self.kind(TokenKind::CloseBrace))
-            .map(
-                |(((((vis, struct_tok), name), generics), fields), close_tok)| {
-                    let begin = vis.1.map_or(struct_tok.span, |pub_tok| pub_tok.span);
-                    let span = begin.merge(close_tok.span);
-
-                    let struct_ = Struct {
-                        visibility: vis.0,
-                        name,
-                        generics: generics.unwrap_or_default(),
-                        fields,
-                        span,
-                    };
-
-                    Item::new(self.session, ItemKind::Struct(struct_), span)
-                },
-            )
-            .boxed();
+        let struct_decl = self.struct_decl_parser(
+            visibility.clone(),
+            ident.clone(),
+            generics.clone().boxed(),
+            fields.clone().boxed(),
+        );
 
         let regular_payload = ident
             .clone()
@@ -450,36 +504,12 @@ impl<'s> Parser<'s> {
             .allow_trailing()
             .collect::<Vec<_>>();
 
-        let enum_decl = visibility
-            .clone()
-            .then(self.kind(TokenKind::EnumKw))
-            .then(ident.clone())
-            .then(
-                self.kind(TokenKind::OpenAngle)
-                    .ignore_then(generics.clone())
-                    .then_ignore(self.kind(TokenKind::CloseAngle))
-                    .or_not(),
-            )
-            .then_ignore(self.kind(TokenKind::OpenBrace))
-            .then(variant)
-            .then(self.kind(TokenKind::CloseBrace))
-            .map(
-                |(((((vis, enum_tok), name), generics), variants), close_tok)| {
-                    let begin = vis.1.map_or(enum_tok.span, |pub_tok| pub_tok.span);
-                    let span = begin.merge(close_tok.span);
-
-                    let enum_ = Enum {
-                        visibility: vis.0,
-                        name,
-                        generics: generics.unwrap_or_default(),
-                        variants,
-                        span,
-                    };
-
-                    Item::new(self.session, ItemKind::Enum(enum_), span)
-                },
-            )
-            .boxed();
+        let enum_decl = self.enum_decl_parser(
+            visibility.clone(),
+            ident.clone(),
+            generics.clone().boxed(),
+            variant.boxed(),
+        );
 
         let associated_type_decl = self
             .kind(TokenKind::TypeKw)
