@@ -35,146 +35,266 @@ impl<'s> Parser<'s> {
         .boxed()
     }
 
-    pub(crate) fn type_parser_with_expr<'a>(&'a self, expr: BoxedP<'a, Expr>) -> BoxedP<'a, Ty> {
-        recursive(
-            |ty: Recursive<dyn ChumskyParser<'a, &'a [Token], Ty, Extra<'a>>>| {
-                let primitive_ty = self
-                    .primitive_token_parser()
-                    .map(|t: Token| Ty::primitive(self.session, t))
-                    .boxed();
+    fn primitive_ty_parser<'a>(&'a self) -> BoxedP<'a, Ty> {
+        self.primitive_token_parser()
+            .map(|t: Token| Ty::primitive(self.session, t))
+            .boxed()
+    }
 
-                let path_ty = self
-                    .path_parser()
-                    .then(
-                        self.kind(TokenKind::OpenAngle)
-                            .ignore_then(
-                                ty.clone()
-                                    .separated_by(self.kind(TokenKind::Comma))
-                                    .allow_trailing()
-                                    .at_least(1)
-                                    .collect::<Vec<_>>(),
-                            )
-                            .then(self.kind(TokenKind::CloseAngle))
-                            .or_not(),
-                    )
-                    .map(|(p, args): (Path, TypeArgList)| {
-                        let (args, span) = match args {
-                            Some((args, close_tok)) => (args, p.span().merge(close_tok.span)),
-                            None => (Vec::new(), p.span()),
-                        };
-
-                        Ty::new(self.session, TyKind::Path { path: p, args }, span)
-                    })
-                    .boxed();
-
-                let self_ty = self
-                    .kind(TokenKind::UpperSelfKw)
-                    .map(|self_tok| {
-                        let span = self_tok.span;
-                        Ty::new(self.session, TyKind::SelfTy, span)
-                    })
-                    .boxed();
-
-                let self_projection_ty = self_ty
-                    .clone()
-                    .then_ignore(self.kind(TokenKind::DoubleColon))
-                    .then(self.ident_parser())
-                    .map(|(base, name)| {
-                        let span = base.span.merge(name.span);
-                        Ty::new(
-                            self.session,
-                            TyKind::Projection {
-                                base: Box::new(base),
-                                trait_path: None,
-                                name,
-                            },
-                            span,
-                        )
-                    })
-                    .boxed();
-
-                let qualified_projection_ty = self
-                    .kind(TokenKind::OpenAngle)
-                    .then(ty.clone())
-                    .then_ignore(self.kind(TokenKind::AsKw))
-                    .then(self.path_parser())
-                    .then_ignore(self.kind(TokenKind::CloseAngle))
-                    .then_ignore(self.kind(TokenKind::DoubleColon))
-                    .then(self.ident_parser())
-                    .map(|(((open_tok, base), trait_path), name)| {
-                        let span = open_tok.span.merge(name.span);
-                        Ty::new(
-                            self.session,
-                            TyKind::Projection {
-                                base: Box::new(base),
-                                trait_path: Some(trait_path),
-                                name,
-                            },
-                            span,
-                        )
-                    })
-                    .boxed();
-
-                let single_element_tuple_ty = self
-                    .kind(TokenKind::OpenParen)
-                    .then(ty.clone())
-                    .then_ignore(self.kind(TokenKind::Comma))
-                    .then(self.kind(TokenKind::CloseParen))
-                    .map(|((open_tok, element), close_tok)| {
-                        Ty::new(
-                            self.session,
-                            TyKind::Tuple(vec![element]),
-                            open_tok.span.merge(close_tok.span),
-                        )
-                    })
-                    .boxed();
-
-                let tuple_or_group_ty = self
-                    .kind(TokenKind::OpenParen)
-                    .then(
+    fn path_ty_parser<'a>(&'a self, ty: BoxedP<'a, Ty>) -> BoxedP<'a, Ty> {
+        self.path_parser()
+            .then(
+                self.kind(TokenKind::OpenAngle)
+                    .ignore_then(
                         ty.clone()
                             .separated_by(self.kind(TokenKind::Comma))
                             .allow_trailing()
                             .at_least(1)
                             .collect::<Vec<_>>(),
                     )
-                    .then(self.kind(TokenKind::CloseParen))
-                    .map(|((open_tok, mut inside_types), close_tok)| {
-                        if inside_types.len() == 1 {
-                            inside_types.pop().expect("checked len == 1 above")
-                        } else {
-                            Ty::new(
-                                self.session,
-                                TyKind::Tuple(inside_types),
-                                open_tok.span.merge(close_tok.span),
-                            )
-                        }
-                    })
-                    .boxed();
+                    .then(self.kind(TokenKind::CloseAngle))
+                    .or_not(),
+            )
+            .map(|(p, args): (Path, TypeArgList)| {
+                let (args, span) = match args {
+                    Some((args, close_tok)) => (args, p.span().merge(close_tok.span)),
+                    None => (Vec::new(), p.span()),
+                };
 
-                let tuple_ty = choice((single_element_tuple_ty, tuple_or_group_ty)).boxed();
+                Ty::new(self.session, TyKind::Path { path: p, args }, span)
+            })
+            .boxed()
+    }
 
-                let array_ty = self
-                    .kind(TokenKind::OpenBracket)
-                    .then(ty.clone())
-                    .then(
-                        self.kind(TokenKind::Semicolon)
-                            .ignore_then(expr.clone())
-                            .or_not(),
+    fn self_ty_parser<'a>(&'a self) -> BoxedP<'a, Ty> {
+        self.kind(TokenKind::UpperSelfKw)
+            .map(|self_tok| {
+                let span = self_tok.span;
+                Ty::new(self.session, TyKind::SelfTy, span)
+            })
+            .boxed()
+    }
+
+    fn self_projection_ty_parser<'a>(&'a self, self_ty: BoxedP<'a, Ty>) -> BoxedP<'a, Ty> {
+        self_ty
+            .clone()
+            .then_ignore(self.kind(TokenKind::DoubleColon))
+            .then(self.ident_parser())
+            .map(|(base, name)| {
+                let span = base.span.merge(name.span);
+                Ty::new(
+                    self.session,
+                    TyKind::Projection {
+                        base: Box::new(base),
+                        trait_path: None,
+                        name,
+                    },
+                    span,
+                )
+            })
+            .boxed()
+    }
+
+    fn qualified_projection_ty_parser<'a>(&'a self, ty: BoxedP<'a, Ty>) -> BoxedP<'a, Ty> {
+        self.kind(TokenKind::OpenAngle)
+            .then(ty.clone())
+            .then_ignore(self.kind(TokenKind::AsKw))
+            .then(self.path_parser())
+            .then_ignore(self.kind(TokenKind::CloseAngle))
+            .then_ignore(self.kind(TokenKind::DoubleColon))
+            .then(self.ident_parser())
+            .map(|(((open_tok, base), trait_path), name)| {
+                let span = open_tok.span.merge(name.span);
+                Ty::new(
+                    self.session,
+                    TyKind::Projection {
+                        base: Box::new(base),
+                        trait_path: Some(trait_path),
+                        name,
+                    },
+                    span,
+                )
+            })
+            .boxed()
+    }
+
+    fn tuple_ty_parser<'a>(&'a self, ty: BoxedP<'a, Ty>) -> BoxedP<'a, Ty> {
+        let single_element_tuple_ty = self
+            .kind(TokenKind::OpenParen)
+            .then(ty.clone())
+            .then_ignore(self.kind(TokenKind::Comma))
+            .then(self.kind(TokenKind::CloseParen))
+            .map(|((open_tok, element), close_tok)| {
+                Ty::new(
+                    self.session,
+                    TyKind::Tuple(vec![element]),
+                    open_tok.span.merge(close_tok.span),
+                )
+            })
+            .boxed();
+
+        let tuple_or_group_ty = self
+            .kind(TokenKind::OpenParen)
+            .then(
+                ty.clone()
+                    .separated_by(self.kind(TokenKind::Comma))
+                    .allow_trailing()
+                    .at_least(1)
+                    .collect::<Vec<_>>(),
+            )
+            .then(self.kind(TokenKind::CloseParen))
+            .map(|((open_tok, mut inside_types), close_tok)| {
+                if inside_types.len() == 1 {
+                    inside_types.pop().expect("checked len == 1 above")
+                } else {
+                    Ty::new(
+                        self.session,
+                        TyKind::Tuple(inside_types),
+                        open_tok.span.merge(close_tok.span),
                     )
-                    .then(self.kind(TokenKind::CloseBracket))
-                    .map(|(((open_tok, elem_ty), len), close_tok)| {
-                        Ty::new(
-                            self.session,
-                            TyKind::Array {
-                                elem: Box::new(elem_ty),
-                                len: len.map(Box::new),
-                            },
-                            open_tok.span.merge(close_tok.span),
-                        )
-                    })
-                    .boxed();
+                }
+            })
+            .boxed();
 
+        choice((single_element_tuple_ty, tuple_or_group_ty)).boxed()
+    }
+
+    fn array_ty_parser<'a>(&'a self, ty: BoxedP<'a, Ty>, expr: BoxedP<'a, Expr>) -> BoxedP<'a, Ty> {
+        self.kind(TokenKind::OpenBracket)
+            .then(ty.clone())
+            .then(
+                self.kind(TokenKind::Semicolon)
+                    .ignore_then(expr.clone())
+                    .or_not(),
+            )
+            .then(self.kind(TokenKind::CloseBracket))
+            .map(|(((open_tok, elem_ty), len), close_tok)| {
+                Ty::new(
+                    self.session,
+                    TyKind::Array {
+                        elem: Box::new(elem_ty),
+                        len: len.map(Box::new),
+                    },
+                    open_tok.span.merge(close_tok.span),
+                )
+            })
+            .boxed()
+    }
+
+    fn any_ty_parser<'a>(&'a self, target: BoxedP<'a, Ty>) -> BoxedP<'a, Ty> {
+        self.kind(TokenKind::AnyKw)
+            .then(target)
+            .map(|(any_tok, inner_ty)| {
+                let span = any_tok.span.merge(inner_ty.span);
+                Ty::new(self.session, TyKind::Any(Box::new(inner_ty)), span)
+            })
+            .boxed()
+    }
+
+    fn impl_trait_ty_parser<'a>(&'a self, ty: BoxedP<'a, Ty>) -> BoxedP<'a, Ty> {
+        self.kind(TokenKind::ImplKw)
+            .then(
+                self.bound_parser(ty.clone().boxed())
+                    .separated_by(self.kind(TokenKind::Plus))
+                    .at_least(1)
+                    .collect::<Vec<_>>(),
+            )
+            .map(|(impl_tok, bounds)| {
+                let end = bounds
+                    .last()
+                    .expect("at least one bound follows `impl`")
+                    .span;
+                Ty::new(
+                    self.session,
+                    TyKind::ImplTrait(bounds),
+                    impl_tok.span.merge(end),
+                )
+            })
+            .boxed()
+    }
+
+    fn dyn_ty_parser<'a>(&'a self, ty: BoxedP<'a, Ty>) -> BoxedP<'a, Ty> {
+        self.kind(TokenKind::DynKw)
+            .then(self.path_parser())
+            .then(
+                self.kind(TokenKind::OpenAngle)
+                    .ignore_then(
+                        ty.clone()
+                            .separated_by(self.kind(TokenKind::Comma))
+                            .allow_trailing()
+                            .at_least(1)
+                            .collect::<Vec<_>>(),
+                    )
+                    .then(self.kind(TokenKind::CloseAngle))
+                    .or_not(),
+            )
+            .map(|((dyn_tok, path), args): ((Token, Path), TypeArgList)| {
+                let (args, end) = match args {
+                    Some((args, close_tok)) => (args, close_tok.span),
+                    None => (Vec::new(), path.span()),
+                };
+
+                Ty::new(
+                    self.session,
+                    TyKind::Dyn { path, args },
+                    dyn_tok.span.merge(end),
+                )
+            })
+            .boxed()
+    }
+
+    fn fun_ty_parser<'a>(&'a self, ty: BoxedP<'a, Ty>) -> BoxedP<'a, Ty> {
+        self.kind(TokenKind::FunKw)
+            .then_ignore(self.kind(TokenKind::OpenParen))
+            .then(
+                ty.clone()
+                    .separated_by(self.kind(TokenKind::Comma))
+                    .allow_trailing()
+                    .collect::<Vec<_>>(),
+            )
+            .then(self.kind(TokenKind::CloseParen))
+            .then(self.kind(TokenKind::Arrow).ignore_then(ty.clone()).or_not())
+            .map(|(((fun_tok, params), close_tok), ret)| {
+                let end_span = match &ret {
+                    Some(ret) => ret.span,
+                    None => close_tok.span,
+                };
+                Ty::new(
+                    self.session,
+                    TyKind::Function {
+                        params: params.into_iter().collect(),
+                        ret: ret.map(Box::new),
+                    },
+                    fun_tok.span.merge(end_span),
+                )
+            })
+            .boxed()
+    }
+
+    fn iso_ty_parser<'a>(&'a self, target: BoxedP<'a, Ty>) -> BoxedP<'a, Ty> {
+        self.kind(TokenKind::IsoKw)
+            .then(target)
+            .map(|(iso_tok, inner_ty)| {
+                let span = iso_tok.span.merge(inner_ty.span);
+                Ty::new(self.session, TyKind::Iso(Box::new(inner_ty)), span)
+            })
+            .boxed()
+    }
+
+    pub(crate) fn type_parser_with_expr<'a>(&'a self, expr: BoxedP<'a, Expr>) -> BoxedP<'a, Ty> {
+        recursive(
+            |ty: Recursive<dyn ChumskyParser<'a, &'a [Token], Ty, Extra<'a>>>| {
+                let ty = ty.boxed();
+                let primitive_ty = self.primitive_ty_parser();
+                let path_ty = self.path_ty_parser(ty.clone());
+                let self_ty = self.self_ty_parser();
+                let self_projection_ty = self.self_projection_ty_parser(self_ty.clone());
+                let qualified_projection_ty = self.qualified_projection_ty_parser(ty.clone());
+                let tuple_ty = self.tuple_ty_parser(ty.clone());
+                let array_ty = self.array_ty_parser(ty.clone(), expr.clone());
+                let dyn_ty = self.dyn_ty_parser(ty.clone());
+                let impl_trait_ty = self.impl_trait_ty_parser(ty.clone());
+                let fun_ty = self.fun_ty_parser(ty);
                 let any_target = choice((
                     self_projection_ty.clone(),
                     qualified_projection_ty.clone(),
@@ -185,93 +305,7 @@ impl<'s> Parser<'s> {
                     array_ty.clone(),
                 ))
                 .boxed();
-
-                let any_ty = self
-                    .kind(TokenKind::AnyKw)
-                    .then(any_target)
-                    .map(|(any_tok, inner_ty)| {
-                        let span = any_tok.span.merge(inner_ty.span);
-                        Ty::new(self.session, TyKind::Any(Box::new(inner_ty)), span)
-                    })
-                    .boxed();
-
-                let impl_trait_ty = self
-                    .kind(TokenKind::ImplKw)
-                    .then(
-                        self.bound_parser(ty.clone().boxed())
-                            .separated_by(self.kind(TokenKind::Plus))
-                            .at_least(1)
-                            .collect::<Vec<_>>(),
-                    )
-                    .map(|(impl_tok, bounds)| {
-                        let end = bounds
-                            .last()
-                            .expect("at least one bound follows `impl`")
-                            .span;
-                        Ty::new(
-                            self.session,
-                            TyKind::ImplTrait(bounds),
-                            impl_tok.span.merge(end),
-                        )
-                    })
-                    .boxed();
-
-                let dyn_ty = self
-                    .kind(TokenKind::DynKw)
-                    .then(self.path_parser())
-                    .then(
-                        self.kind(TokenKind::OpenAngle)
-                            .ignore_then(
-                                ty.clone()
-                                    .separated_by(self.kind(TokenKind::Comma))
-                                    .allow_trailing()
-                                    .at_least(1)
-                                    .collect::<Vec<_>>(),
-                            )
-                            .then(self.kind(TokenKind::CloseAngle))
-                            .or_not(),
-                    )
-                    .map(|((dyn_tok, path), args): ((Token, Path), TypeArgList)| {
-                        let (args, end) = match args {
-                            Some((args, close_tok)) => (args, close_tok.span),
-                            None => (Vec::new(), path.span()),
-                        };
-
-                        Ty::new(
-                            self.session,
-                            TyKind::Dyn { path, args },
-                            dyn_tok.span.merge(end),
-                        )
-                    })
-                    .boxed();
-
-                let fun_ty = self
-                    .kind(TokenKind::FunKw)
-                    .then_ignore(self.kind(TokenKind::OpenParen))
-                    .then(
-                        ty.clone()
-                            .separated_by(self.kind(TokenKind::Comma))
-                            .allow_trailing()
-                            .collect::<Vec<_>>(),
-                    )
-                    .then(self.kind(TokenKind::CloseParen))
-                    .then(self.kind(TokenKind::Arrow).ignore_then(ty.clone()).or_not())
-                    .map(|(((fun_tok, params), close_tok), ret)| {
-                        let end_span = match &ret {
-                            Some(ret) => ret.span,
-                            None => close_tok.span,
-                        };
-                        Ty::new(
-                            self.session,
-                            TyKind::Function {
-                                params: params.into_iter().collect(),
-                                ret: ret.map(Box::new),
-                            },
-                            fun_tok.span.merge(end_span),
-                        )
-                    })
-                    .boxed();
-
+                let any_ty = self.any_ty_parser(any_target);
                 let iso_target = choice((
                     self_projection_ty.clone(),
                     qualified_projection_ty.clone(),
@@ -283,16 +317,7 @@ impl<'s> Parser<'s> {
                     dyn_ty.clone(),
                 ))
                 .boxed();
-
-                let iso_ty = self
-                    .kind(TokenKind::IsoKw)
-                    .then(iso_target)
-                    .map(|(iso_tok, inner_ty)| {
-                        let span = iso_tok.span.merge(inner_ty.span);
-                        Ty::new(self.session, TyKind::Iso(Box::new(inner_ty)), span)
-                    })
-                    .boxed();
-
+                let iso_ty = self.iso_ty_parser(iso_target);
                 let ref_ty = recursive(
                     |ref_ty: Recursive<dyn ChumskyParser<'a, &'a [Token], Ty, Extra<'a>>>| {
                         let ref_target = choice((
