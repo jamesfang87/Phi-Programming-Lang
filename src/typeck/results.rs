@@ -4,19 +4,45 @@ use crate::hir::{BindingMode, DefId, HirId};
 use crate::typeck::ty::Ty;
 
 #[derive(Clone, Debug)]
+pub struct CallArguments {
+    function: Vec<Ty>,
+    implementation: Vec<Ty>,
+}
+
+impl CallArguments {
+    pub fn new(function: Vec<Ty>, implementation: Vec<Ty>) -> Self {
+        CallArguments {
+            function,
+            implementation,
+        }
+    }
+
+    pub fn function(&self) -> &[Ty] {
+        &self.function
+    }
+
+    pub fn implementation(&self) -> &[Ty] {
+        &self.implementation
+    }
+
+    pub fn all(&self) -> Vec<Ty> {
+        let mut all = self.implementation.clone();
+        all.extend(self.function.iter().copied());
+        all
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct ResolvedCall {
     pub def: DefId,
-    pub args: Vec<Ty>,
-    pub impl_args: Vec<Ty>,
+    pub arguments: CallArguments,
     pub trait_args: Vec<Ty>,
     pub self_ty: Option<Ty>,
 }
 
 impl ResolvedCall {
     pub fn all_args(&self) -> Vec<Ty> {
-        let mut all = self.impl_args.clone();
-        all.extend(self.args.iter().copied());
-        all
+        self.arguments.all()
     }
 }
 
@@ -102,8 +128,7 @@ impl TypeResolutions {
             id,
             ResolvedCall {
                 def,
-                args,
-                impl_args,
+                arguments: CallArguments::new(args, impl_args),
                 trait_args,
                 self_ty,
             },

@@ -89,12 +89,14 @@ impl<'hir> Typeck<'hir> {
     fn finalize_call_resolutions(&mut self, owner: DefId) {
         for (id, call) in self.calls_of(owner) {
             let args = call
-                .args
+                .arguments
+                .function()
                 .iter()
                 .map(|&arg| self.resolve_and_default(arg))
                 .collect();
             let impl_args = call
-                .impl_args
+                .arguments
+                .implementation()
                 .iter()
                 .map(|&arg| self.resolve_and_default(arg))
                 .collect();

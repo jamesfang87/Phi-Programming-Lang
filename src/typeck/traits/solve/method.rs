@@ -2269,9 +2269,9 @@ mod tests {
             .call(call_id)
             .expect("a call to a resolved free function is recorded");
         assert_eq!(resolved.def, largest);
-        assert_eq!(resolved.args.len(), 1);
+        assert_eq!(resolved.arguments.function().len(), 1);
         assert!(matches!(
-            checked.tcx.kind(resolved.args[0]),
+            checked.tcx.kind(resolved.arguments.function()[0]),
             TyKind::Primitive(_)
         ));
     }
@@ -2295,7 +2295,7 @@ mod tests {
             .call(call_id)
             .expect("a method call is recorded");
         assert_eq!(resolved.def, show);
-        assert!(resolved.args.is_empty());
+        assert!(resolved.arguments.function().is_empty());
     }
 
     #[test]
@@ -2376,9 +2376,9 @@ mod impl_args_tests {
             .calls_iter()
             .find(|(_, call)| call.def == method)
             .expect("the call to `get` resolves to the impl method");
-        assert_eq!(call.impl_args.len(), 1);
+        assert_eq!(call.arguments.implementation().len(), 1);
         assert!(matches!(
-            tcx.kind(call.impl_args[0]),
+            tcx.kind(call.arguments.implementation()[0]),
             TyKind::Primitive(PrimTy::I32)
         ));
         assert!(call.self_ty.is_some());
