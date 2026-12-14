@@ -34,11 +34,11 @@ pub struct PatAdjust {
 
 #[derive(Default)]
 pub struct TypeResolutions {
-    ty: HashMap<HirId, Ty>,
-    calls: HashMap<HirId, ResolvedCall>,
-    derefs: HashMap<HirId, DerefMode>,
-    pat_adjusts: HashMap<HirId, PatAdjust>,
-    unsizes: HashMap<HirId, Ty>,
+    node_types: HashMap<HirId, Ty>,
+    resolved_calls: HashMap<HirId, ResolvedCall>,
+    deref_modes: HashMap<HirId, DerefMode>,
+    pattern_adjustments: HashMap<HirId, PatAdjust>,
+    unsizing_coercions: HashMap<HirId, Ty>,
 }
 
 impl TypeResolutions {
@@ -47,7 +47,7 @@ impl TypeResolutions {
     }
 
     pub fn record(&mut self, id: HirId, ty: Ty) {
-        self.ty.insert(id, ty);
+        self.node_types.insert(id, ty);
     }
 
     pub fn record_def(&mut self, def: DefId, ty: Ty) {
@@ -55,7 +55,7 @@ impl TypeResolutions {
     }
 
     pub fn ty(&self, id: HirId) -> Option<Ty> {
-        self.ty.get(&id).copied()
+        self.node_types.get(&id).copied()
     }
 
     pub fn ty_of_def(&self, def: DefId) -> Option<Ty> {
@@ -63,7 +63,7 @@ impl TypeResolutions {
     }
 
     pub fn tys_iter(&self) -> impl Iterator<Item = (HirId, Ty)> + '_ {
-        self.ty.iter().map(|(&id, &ty)| (id, ty))
+        self.node_types.iter().map(|(&id, &ty)| (id, ty))
     }
 
     pub fn record_call(&mut self, id: HirId, def: DefId, args: Vec<Ty>) {
@@ -79,7 +79,7 @@ impl TypeResolutions {
         trait_args: Vec<Ty>,
         self_ty: Option<Ty>,
     ) {
-        self.calls.insert(
+        self.resolved_calls.insert(
             id,
             ResolvedCall {
                 def,
@@ -92,37 +92,40 @@ impl TypeResolutions {
     }
 
     pub fn call(&self, id: HirId) -> Option<&ResolvedCall> {
-        self.calls.get(&id)
+        self.resolved_calls.get(&id)
     }
 
     pub fn calls_iter(&self) -> impl Iterator<Item = (HirId, &ResolvedCall)> + '_ {
-        self.calls.iter().map(|(&id, call)| (id, call))
+        self.resolved_calls.iter().map(|(&id, call)| (id, call))
     }
 
     pub fn record_pat_adjust(&mut self, id: HirId, adjust: PatAdjust) {
-        self.pat_adjusts.insert(id, adjust);
+        self.pattern_adjustments.insert(id, adjust);
     }
 
     pub fn pat_adjust(&self, id: HirId) -> PatAdjust {
-        self.pat_adjusts.get(&id).copied().unwrap_or(PatAdjust {
-            derefs: 0,
-            mode: BindingMode::Value,
-        })
+        self.pattern_adjustments
+            .get(&id)
+            .copied()
+            .unwrap_or(PatAdjust {
+                derefs: 0,
+                mode: BindingMode::Value,
+            })
     }
 
     pub fn record_deref(&mut self, id: HirId, mode: DerefMode) {
-        self.derefs.insert(id, mode);
+        self.deref_modes.insert(id, mode);
     }
 
     pub fn deref_mode(&self, id: HirId) -> DerefMode {
-        self.derefs[&id]
+        self.deref_modes[&id]
     }
 
     pub fn record_unsize(&mut self, id: HirId, target: Ty) {
-        self.unsizes.insert(id, target);
+        self.unsizing_coercions.insert(id, target);
     }
 
     pub fn unsize(&self, id: HirId) -> Option<Ty> {
-        self.unsizes.get(&id).copied()
+        self.unsizing_coercions.get(&id).copied()
     }
 }

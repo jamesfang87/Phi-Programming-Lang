@@ -17,7 +17,7 @@ pub(super) struct LoweringCtx<'res> {
     pub(super) def_id_allocator: DefIdAllocator,
     pub(super) def_ids: HashMap<NodeId, DefId>,
     pub(super) hir_ids: HashMap<NodeId, HirId>,
-    pub(super) arenas: Vec<Option<Arena>>,
+    arenas: Vec<Option<Arena>>,
     nameres: &'res NameResolutions,
 }
 
@@ -35,6 +35,19 @@ impl<'res> LoweringCtx<'res> {
 
     pub(super) fn record_hir_id(&mut self, node: NodeId, hir_id: HirId) {
         self.hir_ids.insert(node, hir_id);
+    }
+
+    pub(super) fn insert_arena(&mut self, def_id: DefId, arena: Arena) {
+        let index = def_id.index();
+        if self.arenas.len() <= index {
+            self.arenas.resize_with(index + 1, || None);
+        }
+        self.arenas[index] = Some(arena);
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_arenas(&self) -> bool {
+        !self.arenas.is_empty()
     }
 
     fn def_id_of(&self, node: NodeId, what: &str) -> DefId {

@@ -76,7 +76,7 @@ fn every_item_gets_a_def_id_before_lower_module_runs() {
         }
     }
 
-    assert!(cx.arenas.is_empty());
+    assert!(!cx.has_arenas());
     let root = ast.module(ast.root_id());
     assert_eq!(root.items.len(), 3);
     for item in &root.items {

@@ -31,21 +31,19 @@ pub struct Typeck<'hir> {
 
     impls: ImplIndex,
 
-    pending_trait_bounds: BTreeMap<DefId, Vec<Obligation>>,
+    deferred_obligations: BTreeMap<DefId, Vec<Obligation>>,
 }
 
 impl<'hir> Typeck<'hir> {
     pub fn new(session: &'hir Session, hir: &'hir Hir) -> Self {
-        let mut tcx = TyCtx::new();
-        tcx.set_pointer_width(session.pointer_width());
         Typeck {
             session,
             hir,
-            tcx,
+            tcx: TyCtx::with_pointer_width(session.pointer_width()),
             types: TypeResolutions::new(),
             unifier: Unifier::new(),
             impls: ImplIndex::new(),
-            pending_trait_bounds: BTreeMap::new(),
+            deferred_obligations: BTreeMap::new(),
         }
     }
 

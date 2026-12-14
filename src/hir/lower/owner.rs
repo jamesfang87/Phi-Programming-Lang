@@ -37,11 +37,7 @@ impl<'a, 'res> OwnerLowerer<'a, 'res> {
     pub(super) fn finish(self) -> DefId {
         let item_id = self.builder.def_id();
         let arena = self.builder.finish();
-        let index = item_id.index();
-        if self.cx.arenas.len() <= index {
-            self.cx.arenas.resize_with(index + 1, || None);
-        }
-        self.cx.arenas[index] = Some(arena);
+        self.cx.insert_arena(item_id, arena);
         item_id
     }
 

@@ -331,7 +331,7 @@ mod tests {
 
     #[test]
     fn usize_follows_a_32_bit_pointer_width() {
-        let width = PointerWidth::from(32);
+        let width = PointerWidth::Bits32;
         assert!(is_lossless_cast(PrimTy::U32, PrimTy::Usize, width).is_ok());
         assert!(is_lossless_cast(PrimTy::Usize, PrimTy::U32, width).is_ok());
         assert!(is_lossless_cast(PrimTy::U64, PrimTy::Usize, width).is_err());

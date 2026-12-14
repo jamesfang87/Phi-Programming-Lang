@@ -9,31 +9,35 @@ use crate::driver::source::FileOrigin;
 use crate::driver::source::{SrcFile, SrcMap, SrcSpan};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct PointerWidth(u32);
+pub enum PointerWidth {
+    Bits32,
+    Bits64,
+}
 
 impl PointerWidth {
     pub fn host() -> Self {
-        PointerWidth(usize::BITS)
+        match usize::BITS {
+            32 => PointerWidth::Bits32,
+            64 => PointerWidth::Bits64,
+            _ => panic!("unsupported pointer width: {}", usize::BITS),
+        }
     }
 
     pub fn bits(self) -> u32 {
-        self.0
+        match self {
+            PointerWidth::Bits32 => 32,
+            PointerWidth::Bits64 => 64,
+        }
     }
 
     pub fn bytes(self) -> u64 {
-        u64::from(self.0 / 8)
+        u64::from(self.bits() / 8)
     }
 }
 
 impl Default for PointerWidth {
     fn default() -> Self {
         PointerWidth::host()
-    }
-}
-
-impl From<u32> for PointerWidth {
-    fn from(bits: u32) -> Self {
-        PointerWidth(bits)
     }
 }
 

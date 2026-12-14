@@ -9,7 +9,6 @@ use crate::typeck::ty::adt::AdtDef;
 use crate::typeck::ty::visitor::{self, TypeVisitor};
 use crate::typeck::ty::{InferVar, Ty, TyKind};
 
-#[derive(Default)]
 pub struct TyCtx {
     tykinds: Vec<TyKind>,
     handles: HashMap<TyKind, Ty>,
@@ -18,7 +17,15 @@ pub struct TyCtx {
     adts: HashMap<DefId, AdtDef>,
     copy: HashSet<Ty>,
     maybe_uninit: Option<DefId>,
+    maybe_uninit_set: bool,
     drop_methods: HashMap<DefId, DefId>,
+    drop_methods_set: bool,
+}
+
+impl Default for TyCtx {
+    fn default() -> Self {
+        TyCtx::new()
+    }
 }
 
 #[derive(Default)]
@@ -36,15 +43,26 @@ impl InferVarSupply {
 
 impl TyCtx {
     pub fn new() -> Self {
-        TyCtx::default()
+        TyCtx::with_pointer_width(PointerWidth::host())
+    }
+
+    pub fn with_pointer_width(pointer_width: PointerWidth) -> Self {
+        TyCtx {
+            tykinds: Vec::new(),
+            handles: HashMap::new(),
+            vars: InferVarSupply::default(),
+            pointer_width,
+            adts: HashMap::new(),
+            copy: HashSet::new(),
+            maybe_uninit: None,
+            maybe_uninit_set: false,
+            drop_methods: HashMap::new(),
+            drop_methods_set: false,
+        }
     }
 
     pub fn pointer_width(&self) -> PointerWidth {
         self.pointer_width
-    }
-
-    pub(crate) fn set_pointer_width(&mut self, pointer_width: PointerWidth) {
-        self.pointer_width = pointer_width;
     }
 
     pub fn intern(&mut self, kind: TyKind) -> Ty {
@@ -218,7 +236,9 @@ impl TyCtx {
     }
 
     pub(crate) fn set_maybe_uninit(&mut self, def: Option<DefId>) {
+        assert!(!self.maybe_uninit_set, "attempt to set MaybeUninit twice");
         self.maybe_uninit = def;
+        self.maybe_uninit_set = true;
     }
 
     /// Returns whether `def` is `core::mem::MaybeUninit`, whose layout is its argument's and
@@ -228,7 +248,9 @@ impl TyCtx {
     }
 
     pub(crate) fn set_drop_methods(&mut self, methods: HashMap<DefId, DefId>) {
+        assert!(!self.drop_methods_set, "attempt to set drop methods twice");
         self.drop_methods = methods;
+        self.drop_methods_set = true;
     }
 
     /// Returns the `Drop::drop` method `def`'s type implements, if it has one.

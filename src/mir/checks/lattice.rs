@@ -4,8 +4,8 @@ use std::hash::Hash;
 use crate::mir::{BasicBlock, BasicBlockData, Body};
 
 pub struct Lattice<Key: Hash + Eq, State> {
-    pub entry: HashMap<Key, State>,
-    pub exit: HashMap<Key, State>,
+    entry: HashMap<Key, State>,
+    exit: HashMap<Key, State>,
 }
 
 impl<Key: Hash + Eq, State> Lattice<Key, State> {

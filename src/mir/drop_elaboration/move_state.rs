@@ -33,6 +33,7 @@ impl MoveState {
         for state in &predecessors[predecessors.len().min(1)..] {
             definitely_moved.retain(|register| state.definitely_moved.contains(register));
         }
+        debug_assert!(definitely_moved.is_subset(&maybe_moved));
         MoveState {
             maybe_moved,
             definitely_moved,

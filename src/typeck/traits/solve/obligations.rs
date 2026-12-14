@@ -39,7 +39,7 @@ impl<'hir> Typeck<'hir> {
         // The bounds are proved after the whole body is checked, not here, because the body may
         // still constrain the types they mention.
         let obligations = self.bound_obligations_of(def, args, cause);
-        self.pending_trait_bounds
+        self.deferred_obligations
             .entry(owner)
             .or_default()
             .extend(obligations);
@@ -55,7 +55,7 @@ impl<'hir> Typeck<'hir> {
         let Some(query) = self.goal_for_bound(self_ty, bound) else {
             return;
         };
-        self.pending_trait_bounds
+        self.deferred_obligations
             .entry(owner)
             .or_default()
             .push(Obligation {
@@ -124,7 +124,7 @@ impl<'hir> Typeck<'hir> {
     /// Proves every bound recorded during checking, now that all bodies are done, and reports
     /// the ones that do not hold or never resolved.
     pub fn check_bound_obligations(&mut self) {
-        for (owner, obligations) in mem::take(&mut self.pending_trait_bounds) {
+        for (owner, obligations) in mem::take(&mut self.deferred_obligations) {
             self.check_obligations(owner, obligations);
         }
     }
