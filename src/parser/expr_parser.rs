@@ -729,26 +729,38 @@ impl<'a, 's> Grammar<'a, 's> {
         .boxed()
     }
 
-    fn postfix_parser(&self, braces: BraceForms, atom: BoxedP<'a, Expr>) -> BoxedP<'a, Expr> {
-        let access_record = self.brace_gated(
+    fn access_record_parser(
+        &self,
+        braces: BraceForms,
+    ) -> BoxedP<'a, (AccessArgs, crate::driver::source::SrcSpan)> {
+        self.brace_gated(
             braces,
             self.record_payload_parser()
                 .map(|(fields, close_tok)| (AccessArgs::Record(fields), close_tok.span))
                 .boxed(),
-        );
+        )
+    }
 
-        let tuple_index = self.parser.kind(TokenKind::IntLiteral).map(|t: Token| {
-            let text = t.text(self.parser.session);
-            Ident {
-                text: self.parser.session.intern(&strip_digit_separators(&text)),
-                span: t.span,
-            }
-        });
+    fn tuple_index_parser(&self) -> BoxedP<'a, Ident> {
+        self.parser
+            .kind(TokenKind::IntLiteral)
+            .map(|t: Token| {
+                let text = t.text(self.parser.session);
+                Ident {
+                    text: self.parser.session.intern(&strip_digit_separators(&text)),
+                    span: t.span,
+                }
+            })
+            .boxed()
+    }
 
-        let access_single = self
-            .parser
+    fn access_single_parser(
+        &self,
+        access_record: BoxedP<'a, (AccessArgs, crate::driver::source::SrcSpan)>,
+    ) -> BoxedP<'a, (Postfix, crate::driver::source::SrcSpan)> {
+        self.parser
             .kind(TokenKind::Period)
-            .ignore_then(choice((self.ident.clone(), tuple_index)))
+            .ignore_then(choice((self.ident.clone(), self.tuple_index_parser())))
             .then(
                 choice((
                     self.parser
@@ -772,10 +784,12 @@ impl<'a, 's> Grammar<'a, 's> {
                     let span = name.span;
                     (Postfix::Access(name, AccessArgs::None), span)
                 }
-            });
+            })
+            .boxed()
+    }
 
-        let tuple_index_pair = self
-            .parser
+    fn tuple_index_pair_parser(&self) -> BoxedP<'a, (Ident, Ident)> {
+        self.parser
             .kind(TokenKind::FloatLiteral)
             .filter(|t: &Token| t.text(self.parser.session).contains('.'))
             .map(|t: Token| {
@@ -799,78 +813,44 @@ impl<'a, 's> Grammar<'a, 's> {
                     span: SrcSpan::new(begin + dot + 1, t.span.end()),
                 };
                 (first, second)
-            });
+            })
+            .boxed()
+    }
 
-        let access_pair = self
-            .parser
+    fn access_pair_parser(&self) -> BoxedP<'a, (Postfix, crate::driver::source::SrcSpan)> {
+        self.parser
             .kind(TokenKind::Period)
-            .ignore_then(tuple_index_pair)
+            .ignore_then(self.tuple_index_pair_parser())
             .map(|(first, second)| {
                 let span = second.span;
                 (Postfix::TupleFieldPair(first, second), span)
-            });
+            })
+            .boxed()
+    }
 
-        let access_op = choice((access_pair, access_single));
-
-        let index_op = self
-            .parser
+    fn index_op_parser(&self) -> BoxedP<'a, (Postfix, crate::driver::source::SrcSpan)> {
+        self.parser
             .kind(TokenKind::OpenBracket)
             .ignore_then(self.expr.clone())
             .then(self.parser.kind(TokenKind::CloseBracket))
-            .map(|(index, close_tok)| (Postfix::Index(index), close_tok.span));
+            .map(|(index, close_tok)| (Postfix::Index(index), close_tok.span))
+            .boxed()
+    }
 
+    fn postfix_parser(&self, braces: BraceForms, atom: BoxedP<'a, Expr>) -> BoxedP<'a, Expr> {
+        let access_record = self.access_record_parser(braces);
+        let access_single = self.access_single_parser(access_record);
+        let access_pair = self.access_pair_parser();
+        let access_op = choice((access_pair, access_single));
+        let index_op = self.index_op_parser();
         let try_op = self
             .parser
             .kind(TokenKind::Try)
             .map(|t: Token| (Postfix::Try, t.span));
-
         let postfix_op = choice((access_op, index_op, try_op));
-
-        atom.foldl(postfix_op.repeated(), |receiver, (op, op_span)| {
-            let span = receiver.span.merge(op_span);
-            match op {
-                Postfix::Access(member, args) => Expr::new(
-                    self.parser.session,
-                    ExprKind::Access {
-                        base: Box::new(receiver),
-                        member,
-                        args,
-                    },
-                    span,
-                ),
-                Postfix::TupleFieldPair(first, second) => {
-                    let inner_span = receiver.span.merge(first.span);
-                    let inner = Expr::new(
-                        self.parser.session,
-                        ExprKind::Access {
-                            base: Box::new(receiver),
-                            member: first,
-                            args: AccessArgs::None,
-                        },
-                        inner_span,
-                    );
-                    Expr::new(
-                        self.parser.session,
-                        ExprKind::Access {
-                            base: Box::new(inner),
-                            member: second,
-                            args: AccessArgs::None,
-                        },
-                        span,
-                    )
-                }
-                Postfix::Index(index) => Expr::new(
-                    self.parser.session,
-                    ExprKind::Index {
-                        base: Box::new(receiver),
-                        index: Box::new(index),
-                    },
-                    span,
-                ),
-                Postfix::Try => {
-                    Expr::new(self.parser.session, ExprKind::Try(Box::new(receiver)), span)
-                }
-            }
+        let session = self.parser.session;
+        atom.foldl(postfix_op.repeated(), move |receiver, (op, op_span)| {
+            apply_postfix(session, receiver, op, op_span)
         })
         .boxed()
     }
@@ -1248,13 +1228,16 @@ impl<'a, 's> Grammar<'a, 's> {
         .boxed()
     }
 
-    fn stmt_parser(&self) -> BoxedP<'a, Stmt> {
-        let loop_label = self
-            .label_parser()
+    fn loop_label_parser(&self) -> BoxedP<'a, Option<Ident>> {
+        self.label_parser()
             .then_ignore(self.parser.kind(TokenKind::Colon))
-            .or_not();
+            .or_not()
+            .boxed()
+    }
 
-        let while_let_stmt = loop_label
+    fn while_let_stmt_parser(&self) -> BoxedP<'a, Stmt> {
+        let loop_label = self.loop_label_parser();
+        loop_label
             .clone()
             .then(self.parser.kind(TokenKind::WhileKw))
             .then_ignore(self.parser.kind(TokenKind::LetKw))
@@ -1278,9 +1261,12 @@ impl<'a, 's> Grammar<'a, 's> {
                     span,
                 )
             })
-            .boxed();
+            .boxed()
+    }
 
-        let while_stmt = loop_label
+    fn while_stmt_parser(&self) -> BoxedP<'a, Stmt> {
+        let loop_label = self.loop_label_parser();
+        loop_label
             .clone()
             .then(self.parser.kind(TokenKind::WhileKw))
             .then(self.expr_without_brace_forms.clone())
@@ -1296,9 +1282,12 @@ impl<'a, 's> Grammar<'a, 's> {
                     span,
                 )
             })
-            .boxed();
+            .boxed()
+    }
 
-        let for_stmt = loop_label
+    fn for_stmt_parser(&self) -> BoxedP<'a, Stmt> {
+        let loop_label = self.loop_label_parser();
+        loop_label
             .clone()
             .then(self.parser.kind(TokenKind::ForKw))
             .then(self.pattern.clone())
@@ -1321,10 +1310,11 @@ impl<'a, 's> Grammar<'a, 's> {
                     span,
                 )
             })
-            .boxed();
+            .boxed()
+    }
 
-        let break_stmt = self
-            .parser
+    fn break_stmt_parser(&self) -> BoxedP<'a, Stmt> {
+        self.parser
             .kind(TokenKind::BreakKw)
             .then(self.label_parser().or_not())
             .then(self.parser.kind(TokenKind::Semicolon))
@@ -1332,10 +1322,11 @@ impl<'a, 's> Grammar<'a, 's> {
                 let span = break_tok.span.merge(semi_tok.span);
                 Stmt::new(self.parser.session, StmtKind::Break { label }, span)
             })
-            .boxed();
+            .boxed()
+    }
 
-        let continue_stmt = self
-            .parser
+    fn continue_stmt_parser(&self) -> BoxedP<'a, Stmt> {
+        self.parser
             .kind(TokenKind::ContinueKw)
             .then(self.label_parser().or_not())
             .then(self.parser.kind(TokenKind::Semicolon))
@@ -1343,10 +1334,11 @@ impl<'a, 's> Grammar<'a, 's> {
                 let span = continue_tok.span.merge(semi_tok.span);
                 Stmt::new(self.parser.session, StmtKind::Continue { label }, span)
             })
-            .boxed();
+            .boxed()
+    }
 
-        let return_stmt = self
-            .parser
+    fn return_stmt_parser(&self) -> BoxedP<'a, Stmt> {
+        self.parser
             .kind(TokenKind::ReturnKw)
             .then(self.expr.clone().or_not())
             .then(self.parser.kind(TokenKind::Semicolon))
@@ -1354,10 +1346,11 @@ impl<'a, 's> Grammar<'a, 's> {
                 let span = ret_tok.span.merge(semi_tok.span);
                 Stmt::new(self.parser.session, StmtKind::Return(value), span)
             })
-            .boxed();
+            .boxed()
+    }
 
-        let defer_stmt = self
-            .parser
+    fn defer_stmt_parser(&self) -> BoxedP<'a, Stmt> {
+        self.parser
             .kind(TokenKind::DeferKw)
             .then(self.expr.clone())
             .then(self.parser.kind(TokenKind::Semicolon))
@@ -1365,12 +1358,13 @@ impl<'a, 's> Grammar<'a, 's> {
                 let span = defer_tok.span.merge(semi_tok.span);
                 Stmt::new(self.parser.session, StmtKind::Defer(value), span)
             })
-            .boxed();
+            .boxed()
+    }
 
+    fn stmt_parser(&self) -> BoxedP<'a, Stmt> {
         let decl_stmt = self.decl_stmt();
         let with_stmt = self.with_stmt();
         let expr_stmt = self.expr_stmt();
-
         let at_terminal_position = choice((
             self.parser.kind(TokenKind::CloseBrace).ignored(),
             self.expr
@@ -1379,21 +1373,19 @@ impl<'a, 's> Grammar<'a, 's> {
                 .ignored(),
         ))
         .rewind();
-
         let stmt_recovery = at_terminal_position
             .not()
             .ignore_then(recover_by_skipping(STATEMENT_RECOVERY, |span| {
                 Stmt::new(self.parser.session, StmtKind::Error, span)
             }));
-
         choice((
-            while_let_stmt,
-            while_stmt,
-            for_stmt,
-            break_stmt,
-            continue_stmt,
-            return_stmt,
-            defer_stmt,
+            self.while_let_stmt_parser(),
+            self.while_stmt_parser(),
+            self.for_stmt_parser(),
+            self.break_stmt_parser(),
+            self.continue_stmt_parser(),
+            self.return_stmt_parser(),
+            self.defer_stmt_parser(),
             decl_stmt,
             with_stmt,
             expr_stmt,
@@ -1428,6 +1420,51 @@ impl<'a, 's> Grammar<'a, 's> {
                 )
             })
             .boxed()
+    }
+}
+
+fn apply_postfix(session: &Session, receiver: Expr, op: Postfix, op_span: SrcSpan) -> Expr {
+    let span = receiver.span.merge(op_span);
+    match op {
+        Postfix::Access(member, args) => Expr::new(
+            session,
+            ExprKind::Access {
+                base: Box::new(receiver),
+                member,
+                args,
+            },
+            span,
+        ),
+        Postfix::TupleFieldPair(first, second) => {
+            let inner_span = receiver.span.merge(first.span);
+            let inner = Expr::new(
+                session,
+                ExprKind::Access {
+                    base: Box::new(receiver),
+                    member: first,
+                    args: AccessArgs::None,
+                },
+                inner_span,
+            );
+            Expr::new(
+                session,
+                ExprKind::Access {
+                    base: Box::new(inner),
+                    member: second,
+                    args: AccessArgs::None,
+                },
+                span,
+            )
+        }
+        Postfix::Index(index) => Expr::new(
+            session,
+            ExprKind::Index {
+                base: Box::new(receiver),
+                index: Box::new(index),
+            },
+            span,
+        ),
+        Postfix::Try => Expr::new(session, ExprKind::Try(Box::new(receiver)), span),
     }
 }
 
