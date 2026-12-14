@@ -916,7 +916,7 @@ impl<'hir> Typeck<'hir> {
             [only] => Some(only.clone()),
             [] => unreachable!("select_candidate is only asked about a non-empty candidate list"),
             ambiguous_candidates => {
-                let candidates: Vec<(&str, SrcSpan)> = ambiguous_candidates
+                let names: Vec<(crate::ast::interner::Resolved, SrcSpan)> = ambiguous_candidates
                     .iter()
                     .map(|candidate| {
                         let CandidateSource::Trait(def) = candidate.source else {
@@ -929,6 +929,10 @@ impl<'hir> Typeck<'hir> {
                             function_name_span(self.hir, candidate.method),
                         )
                     })
+                    .collect();
+                let candidates: Vec<(&str, SrcSpan)> = names
+                    .iter()
+                    .map(|(name, span)| (name.as_ref(), *span))
                     .collect();
                 report_ambiguous_method(self.session, member, &candidates);
                 None

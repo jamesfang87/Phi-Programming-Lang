@@ -34,7 +34,7 @@ impl<'a> DisplayCtx<'a> {
         self.emit(diagnostic);
     }
 
-    pub fn resolve(&self, symbol: crate::ast::interner::Symbol) -> &'static str {
+    pub fn resolve(&self, symbol: crate::ast::interner::Symbol) -> crate::ast::interner::Resolved {
         self.session.resolve(symbol)
     }
 
@@ -213,7 +213,11 @@ fn prim_name(prim: PrimTy) -> &'static str {
     }
 }
 
-pub(crate) fn def_name(session: &Session, hir: &Hir, def_id: DefId) -> &'static str {
+pub(crate) fn def_name(
+    session: &Session,
+    hir: &Hir,
+    def_id: DefId,
+) -> crate::ast::interner::Resolved {
     match hir.def(def_id) {
         OwnerNode::Struct(s) => session.resolve(s.name.text),
         OwnerNode::Enum(e) => session.resolve(e.name.text),

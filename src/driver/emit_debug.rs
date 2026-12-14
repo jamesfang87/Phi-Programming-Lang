@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use crate::ast::interner::Resolved;
 use crate::ast::visit::{self, Visitor as AstVisitor};
 use crate::ast::{
     Ast, Expr as AstExpr, Function as AstFunction, Generic as AstGeneric, Ident as AstIdent,
@@ -23,20 +24,20 @@ fn is_user_def(session: &Session, hir: &Hir, def_id: DefId) -> bool {
     is_user_span(session, hir.def(def_id).span())
 }
 
-fn def_name(session: &Session, hir: &Hir, def_id: DefId) -> &'static str {
+fn def_name(session: &Session, hir: &Hir, def_id: DefId) -> Resolved {
     match hir.def(def_id) {
         OwnerNode::Module(m) => m
             .path
             .segments
             .last()
             .map(|seg| session.resolve(seg.text))
-            .unwrap_or("<root>"),
+            .unwrap_or_else(|| Resolved::from("<root>")),
         OwnerNode::Function(f) => session.resolve(f.name.text),
         OwnerNode::Struct(s) => session.resolve(s.name.text),
         OwnerNode::Enum(e) => session.resolve(e.name.text),
         OwnerNode::Trait(t) => session.resolve(t.name.text),
-        OwnerNode::ImplBlock(_) => "<impl>",
-        OwnerNode::Closure(_) => "<closure>",
+        OwnerNode::ImplBlock(_) => Resolved::from("<impl>"),
+        OwnerNode::Closure(_) => Resolved::from("<closure>"),
     }
 }
 
@@ -573,13 +574,16 @@ mod tests {
     fn every_owner_kind_has_a_debug_name() {
         let hir = lower_to_hir(SOURCE);
 
-        let mut seen = Vec::new();
-        for def in hir.def_ids() {
-            seen.push(def_name(session(), &hir, def));
-        }
+        let seen: Vec<Resolved> = hir
+            .def_ids()
+            .map(|def| def_name(session(), &hir, def))
+            .collect();
 
         for expected in ["Show", "Point", "Choice", "<impl>", "<closure>"] {
-            assert!(seen.contains(&expected), "missing {expected:?} in {seen:?}");
+            assert!(
+                seen.iter().any(|name| name.as_ref() == expected),
+                "missing {expected:?} in {seen:?}"
+            );
         }
     }
 

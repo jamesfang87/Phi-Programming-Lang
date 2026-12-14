@@ -138,7 +138,7 @@ mod tests {
             panic!("expected an integer literal");
         };
         assert_eq!(crate::testing::resolve(value), "-42");
-        assert_eq!(suffix.map(crate::testing::resolve), Some("i64"));
+        assert_eq!(suffix.map(crate::testing::resolve).as_deref(), Some("i64"));
     }
 
     #[test]
@@ -149,7 +149,7 @@ mod tests {
             panic!("expected a float literal");
         };
         assert_eq!(crate::testing::resolve(value), "-1.5");
-        assert_eq!(suffix.map(crate::testing::resolve), Some("f32"));
+        assert_eq!(suffix.map(crate::testing::resolve).as_deref(), Some("f32"));
     }
 
     #[test]
@@ -168,7 +168,7 @@ mod tests {
             panic!("expected an integer literal");
         };
         assert_eq!(crate::testing::resolve(value), "255");
-        assert_eq!(suffix.map(crate::testing::resolve), Some("u8"));
+        assert_eq!(suffix.map(crate::testing::resolve).as_deref(), Some("u8"));
     }
 
     #[test]

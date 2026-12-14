@@ -123,7 +123,8 @@ fn select_float_llvm_type<'ctx>(cx: &CodegenCtx<'ctx>, tcx: &TyCtx, ty: Ty) -> F
 }
 
 fn lower_string_literal<'ctx>(cx: &mut CodegenCtx<'ctx>, sym: Symbol) -> BasicValueEnum<'ctx> {
-    let bytes = cx.session.resolve(sym).as_bytes();
+    let text = cx.session.resolve(sym);
+    let bytes = text.as_bytes();
     let next_index = cx.strings.len();
     let ptr = *cx.strings.entry(sym).or_insert_with(|| {
         let global = cx.module.add_global(

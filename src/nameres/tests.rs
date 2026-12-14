@@ -1284,7 +1284,7 @@ fn a_variant_record_payloads_shorthand_field_resolves_its_implicit_value() {
         let name = crate::testing::resolve(field.name.text);
         assert!(
             matches!(
-                r.get(field.id, &path(&[name])),
+                r.get(field.id, &path(&[name.as_str()])),
                 Some(Res::Local(LocalRes::Variable(_)))
             ),
             "expected the shorthand field {name:?} to resolve to a local"

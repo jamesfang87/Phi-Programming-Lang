@@ -459,12 +459,13 @@ impl<'hir> Typeck<'hir> {
         self_ty: Ty,
         span: SrcSpan,
     ) {
-        let missing: Vec<&'static str> = declared
+        let missing: Vec<crate::ast::interner::Resolved> = declared
             .iter()
             .filter(|(name, _, _)| !written.contains(&name.text))
             .map(|(name, _, _)| self.session.resolve(name.text))
             .collect();
         if !missing.is_empty() {
+            let missing: Vec<&str> = missing.iter().map(|name| name.as_ref()).collect();
             report_missing_fields(self.display_cx(), &missing, self_ty, span);
         }
     }
@@ -640,12 +641,13 @@ impl<'hir> Typeck<'hir> {
             }
         }
 
-        let missing: Vec<&'static str> = declared
+        let missing: Vec<crate::ast::interner::Resolved> = declared
             .iter()
             .filter(|(name, _)| !seen.contains(&name.text))
             .map(|(name, _)| self.session.resolve(name.text))
             .collect();
         if !missing.is_empty() {
+            let missing: Vec<&str> = missing.iter().map(|name| name.as_ref()).collect();
             report_variant_missing_fields(self.session, self.hir, variant, &missing);
         }
     }
@@ -1326,7 +1328,7 @@ impl<'hir> Typeck<'hir> {
             Solution::Holds => true,
             Solution::DoesNotHold => {
                 let name = crate::diagnostics::display::def_name(self.session, self.hir, def);
-                report_operator_trait_missing(self.display_cx(), self_ty, name, span);
+                report_operator_trait_missing(self.display_cx(), self_ty, name.as_ref(), span);
                 false
             }
             Solution::Ambiguous | Solution::Error => false,
@@ -1380,7 +1382,7 @@ impl<'hir> Typeck<'hir> {
         }
         if let Some(def) = self.hir.lang_items().get(item) {
             let name = crate::diagnostics::display::def_name(self.session, self.hir, def);
-            report_operator_trait_missing(self.display_cx(), self_ty, name, span);
+            report_operator_trait_missing(self.display_cx(), self_ty, name.as_ref(), span);
         }
         false
     }

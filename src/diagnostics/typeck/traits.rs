@@ -11,7 +11,7 @@ use crate::hir::{DefId, Hir};
 use crate::session::Session;
 use crate::typeck::traits::solve::Goal;
 
-pub fn name_of_trait(session: &Session, hir: &Hir, def: DefId) -> &'static str {
+pub fn name_of_trait(session: &Session, hir: &Hir, def: DefId) -> crate::ast::interner::Resolved {
     session.resolve(hir.trait_(def).name.text)
 }
 

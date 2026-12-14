@@ -1519,13 +1519,13 @@ fn a_with_lend_destructures_a_projection_pattern() {
          fun noop() {}",
     );
     let body = first_function_body(&program, &hir);
-    let names: Vec<&str> = body
+    let names: Vec<crate::ast::interner::Resolved> = body
         .local_decls
         .iter()
         .filter_map(|decl| decl.name.map(|name| crate::testing::resolve(name.text)))
         .collect();
     assert!(
-        names.contains(&"a") && names.contains(&"b"),
+        names.iter().any(|name| name == "a") && names.iter().any(|name| name == "b"),
         "a destructured `with` lend binds each name in its pattern: {names:?}"
     );
 }

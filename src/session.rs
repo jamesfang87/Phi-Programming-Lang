@@ -3,7 +3,7 @@ use std::io;
 use std::path::Path;
 use std::rc::Rc;
 
-use crate::ast::interner::{Interner, Symbol};
+use crate::ast::interner::{Interner, Resolved, Symbol};
 use crate::ast::{NodeId, NodeIdAllocator};
 use crate::diagnostics::{Diagnostic, Diagnostics};
 #[cfg(test)]
@@ -126,7 +126,7 @@ impl Session {
     }
 
     /// Resolves `symbol` back to the text it was interned from.
-    pub fn resolve(&self, symbol: Symbol) -> &'static str {
+    pub fn resolve(&self, symbol: Symbol) -> Resolved {
         self.interner.borrow().resolve(symbol)
     }
 

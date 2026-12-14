@@ -377,7 +377,7 @@ impl<'hir> Typeck<'hir> {
                 self.session,
                 self.hir,
                 def,
-                self.session.resolve(name),
+                self.session.resolve(name).as_ref(),
                 name_span,
             );
             args.push(self.tcx.error());

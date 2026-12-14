@@ -429,7 +429,7 @@ mod tests {
         errors.len()
     }
 
-    fn base_name(ty: &Ty) -> &'static str {
+    fn base_name(ty: &Ty) -> crate::ast::interner::Resolved {
         match &ty.kind {
             TyKind::Path { path, .. } => crate::testing::resolve(path.segments[0].text),
             other => panic!("expected a base type, got {other:?}"),

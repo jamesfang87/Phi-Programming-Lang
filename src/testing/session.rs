@@ -2,6 +2,7 @@ use std::cell::OnceCell;
 use std::rc::Rc;
 
 use crate::ast::Symbol;
+use crate::ast::interner::Resolved;
 use crate::diagnostics::Diagnostic;
 use crate::driver::source::{FileOrigin, SrcFile, SrcSpan};
 use crate::session::Session;
@@ -19,7 +20,7 @@ pub fn intern(text: &str) -> Symbol {
     session().intern(text)
 }
 
-pub fn resolve(symbol: Symbol) -> &'static str {
+pub fn resolve(symbol: Symbol) -> Resolved {
     session().resolve(symbol)
 }
 

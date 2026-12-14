@@ -5,10 +5,10 @@ use crate::hir::{DefId, Hir, OwnerNode, Path};
 use crate::session::Session;
 
 pub fn report_bound_is_not_a_trait(session: &Session, path: &Path) {
-    let name = path
-        .segments
-        .last()
-        .map_or("this path", |segment| session.resolve(segment.text));
+    let name = path.segments.last().map_or_else(
+        || "this path".to_string(),
+        |segment| session.resolve(segment.text).to_string(),
+    );
 
     session.emit(
         Diagnostic::error(format!("`{name}` is not a trait"), path.span())
@@ -51,7 +51,7 @@ pub fn report_arg_count_mismatch(
     );
 }
 
-fn defined_name(session: &Session, hir: &Hir, def: DefId) -> &'static str {
+fn defined_name(session: &Session, hir: &Hir, def: DefId) -> crate::ast::interner::Resolved {
     let name = match hir.def(def) {
         OwnerNode::Function(f) => f.name.text,
         OwnerNode::Struct(s) => s.name.text,

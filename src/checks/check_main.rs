@@ -89,7 +89,7 @@ pub(crate) fn crate_root_main_candidates(session: &Session, hir: &Hir) -> Vec<De
 fn is_named_main(session: &Session, hir: &Hir, def: DefId) -> bool {
     matches!(
         hir.def(def),
-        OwnerNode::Function(f) if session.resolve(f.name.text) == "main"
+        OwnerNode::Function(f) if session.resolve(f.name.text).as_ref() == "main"
     )
 }
 

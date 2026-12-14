@@ -118,7 +118,7 @@ impl ModuleScope {
 pub fn is_prim_ty(session: &Session, name: Symbol) -> Option<PrimTy> {
     PRIMITIVE_TYPES
         .iter()
-        .find(|(spelling, _)| *spelling == session.resolve(name))
+        .find(|(spelling, _)| *spelling == session.resolve(name).as_ref())
         .map(|(_, ty)| *ty)
 }
 
@@ -572,7 +572,7 @@ impl<'ast> SymbolTable<'ast> {
         };
         let candidates = self.value_candidate_names(from, path);
         spelling::nearest_names(
-            written,
+            written.as_ref(),
             candidates.iter().map(String::as_str),
             MAX_SUGGESTIONS,
         )
@@ -586,7 +586,7 @@ impl<'ast> SymbolTable<'ast> {
         };
         let candidates = self.type_candidate_names(from, path);
         spelling::nearest_names(
-            written,
+            written.as_ref(),
             candidates.iter().map(String::as_str),
             MAX_SUGGESTIONS,
         )
@@ -600,7 +600,7 @@ impl<'ast> SymbolTable<'ast> {
         };
         let candidates = self.import_candidate_names(path);
         spelling::nearest_names(
-            written,
+            written.as_ref(),
             candidates.iter().map(String::as_str),
             MAX_SUGGESTIONS,
         )
@@ -692,7 +692,7 @@ impl<'ast> SymbolTable<'ast> {
             .flat_map(|scope| {
                 scope
                     .keys()
-                    .map(|name| self.session.resolve(*name).to_owned())
+                    .map(|name| self.session.resolve(*name).to_string())
             })
             .collect();
         names.extend(self.module_chain_names(from, Namespace::Value));
@@ -714,7 +714,7 @@ impl<'ast> SymbolTable<'ast> {
             .flat_map(|scope| {
                 scope
                     .keys()
-                    .map(|name| self.session.resolve(*name).to_owned())
+                    .map(|name| self.session.resolve(*name).to_string())
             })
             .collect();
         names.extend(
@@ -774,11 +774,11 @@ impl<'ast> SymbolTable<'ast> {
                 Namespace::Module => true,
                 _ => self.is_visible_from(from, module, self.visibility(binding.node_id())),
             })
-            .map(|((_, name), _)| self.session.resolve(*name).to_owned())
+            .map(|((_, name), _)| self.session.resolve(*name).to_string())
             .collect()
     }
 
-    fn last_segment_text(&self, path: &Path) -> Option<&'static str> {
+    fn last_segment_text(&self, path: &Path) -> Option<crate::ast::interner::Resolved> {
         path.segments
             .last()
             .map(|segment| self.session.resolve(segment.text))

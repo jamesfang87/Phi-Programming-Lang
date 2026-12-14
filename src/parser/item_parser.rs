@@ -693,7 +693,7 @@ mod tests {
         }
     }
 
-    fn text(ident: Ident) -> &'static str {
+    fn text(ident: Ident) -> crate::ast::interner::Resolved {
         crate::testing::resolve(ident.text)
     }
 
