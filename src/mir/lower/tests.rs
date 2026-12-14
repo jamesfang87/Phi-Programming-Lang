@@ -44,7 +44,7 @@ const REF_COPY_PREAMBLE: &str = "module core::ops;
 
 fn lower_mir_src_with_ref_copy(src: &str) -> (Hir, TyCtx, TypeResolutions, Mir) {
     crate::testing::clear_diagnostics();
-    crate::testing::clear_interner();
+    crate::testing::reset();
     let files = vec![parse_file(REF_COPY_PREAMBLE), parse_file(src)];
     let ast = Ast::from(crate::testing::session(), files);
     let res = nameres::resolve(crate::testing::session(), &ast);
@@ -75,7 +75,7 @@ fn lower_mir_src_with_ref_copy(src: &str) -> (Hir, TyCtx, TypeResolutions, Mir) 
 
 fn lower_mir_src_with_copy_and_drop(src: &str) -> (Hir, TyCtx, TypeResolutions, Mir) {
     crate::testing::clear_diagnostics();
-    crate::testing::clear_interner();
+    crate::testing::reset();
     let files = vec![parse_file(COPY_DROP_PREAMBLE), parse_file(src)];
     let ast = Ast::from(crate::testing::session(), files);
     let res = nameres::resolve(crate::testing::session(), &ast);
@@ -106,7 +106,7 @@ fn lower_mir_src_with_copy_and_drop(src: &str) -> (Hir, TyCtx, TypeResolutions, 
 
 fn lower_mir_src_with_ops_and_mode(src: &str, mode: Mode) -> (Hir, TyCtx, TypeResolutions, Mir) {
     crate::testing::clear_diagnostics();
-    crate::testing::clear_interner();
+    crate::testing::reset();
     let files = vec![parse_file(OPS_PREAMBLE), parse_file(src)];
     let ast = Ast::from(crate::testing::session(), files);
     let res = nameres::resolve(crate::testing::session(), &ast);
@@ -1755,7 +1755,7 @@ const RESULT_PREAMBLE: &str = "module core::result;
 
 fn lower_mir_src_with_result(src: &str) -> (Hir, TyCtx, TypeResolutions, Mir) {
     crate::testing::clear_diagnostics();
-    crate::testing::clear_interner();
+    crate::testing::reset();
     let files = vec![parse_file(RESULT_PREAMBLE), parse_file(src)];
     let ast = Ast::from(crate::testing::session(), files);
     let res = nameres::resolve(crate::testing::session(), &ast);
@@ -1789,7 +1789,7 @@ const OPTION_PREAMBLE: &str = "module core::option;
 
 fn lower_mir_src_with_option_result(src: &str) -> (Hir, TyCtx, TypeResolutions, Mir) {
     crate::testing::clear_diagnostics();
-    crate::testing::clear_interner();
+    crate::testing::reset();
     let files = vec![
         parse_file(RESULT_PREAMBLE),
         parse_file(OPTION_PREAMBLE),

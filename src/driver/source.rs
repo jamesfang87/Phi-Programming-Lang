@@ -112,6 +112,12 @@ impl SrcMap {
         SrcMap::default()
     }
 
+    #[cfg(test)]
+    pub fn clear(&mut self) {
+        self.files.clear();
+        self.cur_offset = 0;
+    }
+
     /// Returns every registered file, in the order it was added.
     pub fn files(&self) -> Vec<Rc<SrcFile>> {
         self.files.clone()

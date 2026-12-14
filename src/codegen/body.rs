@@ -2385,7 +2385,7 @@ mod tests {
         std::collections::HashMap<crate::mir::Instance, crate::mir::Body>,
     ) {
         crate::testing::clear_diagnostics();
-        crate::testing::clear_interner();
+        crate::testing::reset();
         let files: Vec<crate::ast::ParsedSrcFile> = [crate::testing::OPS_PREAMBLE, src]
             .iter()
             .map(|src| {

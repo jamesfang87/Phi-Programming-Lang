@@ -135,6 +135,11 @@ impl Session {
         self.interner.borrow_mut().clear();
     }
 
+    #[cfg(test)]
+    pub fn clear_sources(&self) {
+        self.sources.borrow_mut().clear();
+    }
+
     // ---------------------------------------------------------------
     // Diagnostics
     // ---------------------------------------------------------------

@@ -23,8 +23,10 @@ pub fn resolve(symbol: Symbol) -> &'static str {
     session().resolve(symbol)
 }
 
-pub fn clear_interner() {
+pub fn reset() {
+    session().clear_diagnostics();
     session().clear_interner();
+    session().clear_sources();
 }
 
 pub fn clear_diagnostics() {

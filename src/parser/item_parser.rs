@@ -39,13 +39,8 @@ impl<'s> Parser<'s> {
             .boxed()
     }
 
-    pub fn item_parser<'a>(&'a self) -> BoxedP<'a, ParsedItem> {
-        let ident = self.ident_parser();
-        let (expr, block) = self.expr_and_block_parsers();
-        let type_p = self.type_parser_with_expr(expr);
-
-        let visibility = self
-            .kind(TokenKind::PublicKw)
+    fn visibility_parser<'a>(&'a self) -> BoxedP<'a, (Visibility, Option<Token>)> {
+        self.kind(TokenKind::PublicKw)
             .or_not()
             .map(|opt: Option<Token>| {
                 let visibility = if opt.is_some() {
@@ -55,7 +50,74 @@ impl<'s> Parser<'s> {
                 };
                 (visibility, opt)
             })
-            .boxed();
+            .boxed()
+    }
+
+    fn module_decl_parser<'a>(&'a self) -> BoxedP<'a, ParsedItem> {
+        self.kind(TokenKind::ModuleKw)
+            .then(self.path_parser().clone())
+            .then(self.kind(TokenKind::Semicolon))
+            .map(|((mod_tok, path), semi_tok)| {
+                let span = mod_tok.span.merge(semi_tok.span);
+                let module = ModuleHeader {
+                    id: self.session.next_node_id(),
+                    path,
+                    span,
+                };
+
+                ParsedItem::Module(module)
+            })
+            .boxed()
+    }
+
+    fn import_parser<'a>(&'a self, ident: BoxedP<'a, Ident>) -> BoxedP<'a, ParsedItem> {
+        let glob_suffix = self
+            .kind(TokenKind::DoubleColon)
+            .ignore_then(self.kind(TokenKind::Star));
+
+        let alias_suffix = self.kind(TokenKind::AsKw).ignore_then(ident.clone());
+
+        enum ImportSuffix {
+            Glob,
+            Alias(Ident),
+        }
+
+        let suffix = choice((
+            glob_suffix.map(|_| ImportSuffix::Glob),
+            alias_suffix.map(ImportSuffix::Alias),
+        ))
+        .or_not();
+
+        self.kind(TokenKind::ImportKw)
+            .then(self.path_parser().clone())
+            .then(suffix)
+            .then(self.kind(TokenKind::Semicolon))
+            .map(|(((import_tok, path), suffix), semi_tok)| {
+                let span = import_tok.span.merge(semi_tok.span);
+                let (alias, glob) = match suffix {
+                    Some(ImportSuffix::Glob) => (None, true),
+                    Some(ImportSuffix::Alias(name)) => (Some(name), false),
+                    None => (None, false),
+                };
+                let import = Import {
+                    id: self.session.next_node_id(),
+                    path,
+                    alias,
+                    glob,
+                    span,
+                };
+
+                ParsedItem::Import(import)
+            })
+            .boxed()
+    }
+
+    pub fn item_parser<'a>(&'a self) -> BoxedP<'a, ParsedItem> {
+        let ident = self.ident_parser();
+        let (expr, block) = self.expr_and_block_parsers();
+        let type_p = self.type_parser_with_expr(expr);
+
+        let visibility = self.visibility_parser();
 
         let generic = ident
             .clone()
@@ -555,62 +617,9 @@ impl<'s> Parser<'s> {
                 },
             );
 
-        let module_decl = self
-            .kind(TokenKind::ModuleKw)
-            .then(self.path_parser().clone())
-            .then(self.kind(TokenKind::Semicolon))
-            .map(|((mod_tok, path), semi_tok)| {
-                let span = mod_tok.span.merge(semi_tok.span);
-                let module = ModuleHeader {
-                    id: self.session.next_node_id(),
-                    path,
-                    span,
-                };
+        let module_decl = self.module_decl_parser();
 
-                ParsedItem::Module(module)
-            })
-            .boxed();
-
-        let glob_suffix = self
-            .kind(TokenKind::DoubleColon)
-            .ignore_then(self.kind(TokenKind::Star));
-
-        let alias_suffix = self.kind(TokenKind::AsKw).ignore_then(ident.clone());
-
-        enum ImportSuffix {
-            Glob,
-            Alias(Ident),
-        }
-
-        let suffix = choice((
-            glob_suffix.map(|_| ImportSuffix::Glob),
-            alias_suffix.map(ImportSuffix::Alias),
-        ))
-        .or_not();
-
-        let import = self
-            .kind(TokenKind::ImportKw)
-            .then(self.path_parser().clone())
-            .then(suffix)
-            .then(self.kind(TokenKind::Semicolon))
-            .map(|(((import_tok, path), suffix), semi_tok)| {
-                let span = import_tok.span.merge(semi_tok.span);
-                let (alias, glob) = match suffix {
-                    Some(ImportSuffix::Glob) => (None, true),
-                    Some(ImportSuffix::Alias(name)) => (Some(name), false),
-                    None => (None, false),
-                };
-                let import = Import {
-                    id: self.session.next_node_id(),
-                    path,
-                    alias,
-                    glob,
-                    span,
-                };
-
-                ParsedItem::Import(import)
-            })
-            .boxed();
+        let import = self.import_parser(ident.clone());
 
         choice((
             function_decl(/*allow_no_impl=*/ true)

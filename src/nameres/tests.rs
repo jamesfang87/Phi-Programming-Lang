@@ -34,7 +34,7 @@ fn ast_from(src: &str) -> Ast {
 
 fn ast_from_files(sources: &[&str]) -> Ast {
     crate::testing::clear_diagnostics();
-    crate::testing::clear_interner();
+    crate::testing::reset();
     let files: Vec<ParsedSrcFile> = sources.iter().map(|src| parse_one(src)).collect();
     let diagnostics = crate::testing::diagnostics();
     assert!(
@@ -73,7 +73,7 @@ fn new_with_diags_from(sources: &[&str]) -> (SymbolTable<'static>, Vec<Diagnosti
 
 fn ast_with_core() -> Ast {
     crate::testing::clear_diagnostics();
-    crate::testing::clear_interner();
+    crate::testing::reset();
     let core_files = crate::testing::collect_core();
     let files: Vec<ParsedSrcFile> = core_files
         .iter()
