@@ -9,153 +9,161 @@ use super::{BoxedP, Extra, Parser};
 
 impl<'s> Parser<'s> {
     pub fn pattern_parser<'a>(&'a self) -> BoxedP<'a, Pat> {
-        let ident = self.ident_parser();
-
         recursive(
             |pattern: Recursive<dyn ChumskyParser<'a, &'a [Token], Pat, Extra<'a>>>| {
-                let wildcard = self
-                    .kind(TokenKind::Wildcard)
-                    .map(|t: Token| Pat::new(self.session, PatKind::Wildcard, t.span))
-                    .boxed();
-
-                let literal = choice((
-                    self.kind(TokenKind::Minus)
-                        .then(choice((
-                            self.kind(TokenKind::IntLiteral).map(|token: Token| {
-                                (Literal::negated_int(self.session, token), token.span)
-                            }),
-                            self.kind(TokenKind::FloatLiteral).map(|token: Token| {
-                                (Literal::negated_float(self.session, token), token.span)
-                            }),
-                        )))
-                        .map(|(minus, (literal, span))| (literal, minus.span.merge(span))),
-                    self.literal_parser(),
+                let pattern = pattern.boxed();
+                choice((
+                    self.pattern_wildcard_parser(),
+                    self.pattern_literal_parser(),
+                    self.pattern_tuple_parser(pattern.clone()),
+                    self.pattern_variant_parser(pattern),
+                    self.pattern_binding_parser(),
                 ))
-                .map(|(lit, span)| Pat::new(self.session, PatKind::Literal(lit), span))
-                .boxed();
-
-                let single_element_tuple = self
-                    .kind(TokenKind::OpenParen)
-                    .then(pattern.clone())
-                    .then_ignore(self.kind(TokenKind::Comma))
-                    .then(self.kind(TokenKind::CloseParen))
-                    .map(|((open_tok, element), close_tok)| {
-                        Pat::new(
-                            self.session,
-                            PatKind::Tuple(vec![element]),
-                            open_tok.span.merge(close_tok.span),
-                        )
-                    })
-                    .boxed();
-
-                let tuple_or_group = self
-                    .kind(TokenKind::OpenParen)
-                    .then(
-                        pattern
-                            .clone()
-                            .separated_by(self.kind(TokenKind::Comma))
-                            .allow_trailing()
-                            .collect::<Vec<_>>(),
-                    )
-                    .then(self.kind(TokenKind::CloseParen))
-                    .map(|((open_tok, mut pats), close_tok)| {
-                        if pats.len() == 1 {
-                            pats.pop().expect("checked len == 1 above")
-                        } else {
-                            Pat::new(
-                                self.session,
-                                PatKind::Tuple(pats),
-                                open_tok.span.merge(close_tok.span),
-                            )
-                        }
-                    })
-                    .boxed();
-
-                let tuple = choice((single_element_tuple, tuple_or_group)).boxed();
-
-                // `{ l }` binds the field to its own name
-                // `{ l: <pat> }` allows for further destructuring with a nested pattern
-                let payload_field = self
-                    .ident_parser()
-                    .then(
-                        self.kind(TokenKind::Colon)
-                            .ignore_then(pattern.clone())
-                            .or_not(),
-                    )
-                    .map(|(name, value)| {
-                        let span = match &value {
-                            Some(value) => name.span.merge(value.span),
-                            None => name.span,
-                        };
-                        PayloadField {
-                            id: self.session.next_node_id(),
-                            name,
-                            value,
-                            span,
-                        }
-                    })
-                    .boxed();
-
-                // A variant's payload can look like `.circle(r)`, `.parallelogram((b, h))`, or
-                // `.square { l }`.
-                let variant_payload = choice((
-                    self.kind(TokenKind::OpenParen)
-                        .ignore_then(pattern.clone())
-                        .then(self.kind(TokenKind::CloseParen))
-                        .map(|(inner, close_tok)| {
-                            (Payload::Single(Box::new(inner)), close_tok.span)
-                        }),
-                    self.kind(TokenKind::OpenBrace)
-                        .ignore_then(
-                            payload_field
-                                .separated_by(self.kind(TokenKind::Comma))
-                                .allow_trailing()
-                                .collect::<Vec<_>>(),
-                        )
-                        .then(self.kind(TokenKind::CloseBrace))
-                        .map(|(fields, close_tok)| (Payload::Record(fields), close_tok.span)),
-                ))
-                .boxed();
-
-                // A leading `.` starts a variant pattern.
-                let variant = self
-                    .kind(TokenKind::Period)
-                    .then(ident.clone())
-                    .then(variant_payload.or_not())
-                    .map(|((dot_tok, variant), payload)| {
-                        let (payload, span) = match payload {
-                            Some((payload, close_span)) => {
-                                (payload, dot_tok.span.merge(close_span))
-                            }
-                            None => (Payload::None, dot_tok.span.merge(variant.span)),
-                        };
-                        Pat::new(self.session, PatKind::Variant { variant, payload }, span)
-                    })
-                    .boxed();
-
-                let binding = ident
-                    .clone()
-                    .map(|name: Ident| Pat::new(self.session, PatKind::Binding(name), name.span))
-                    .boxed();
-
-                choice((wildcard, literal, tuple, variant, binding))
-                    .labelled("a pattern")
-                    .separated_by(self.kind(TokenKind::Pipe))
-                    .at_least(1)
-                    .collect::<Vec<_>>()
-                    .map(|mut patterns: Vec<Pat>| {
-                        if patterns.len() == 1 {
-                            patterns.pop().expect("checked len == 1 above")
-                        } else {
-                            let first = patterns.first().expect("at least one pattern");
-                            let last = patterns.last().expect("at least one pattern");
-                            let span = first.span.merge(last.span);
-                            Pat::new(self.session, PatKind::Or(patterns), span)
-                        }
-                    })
+                .labelled("a pattern")
+                .separated_by(self.kind(TokenKind::Pipe))
+                .at_least(1)
+                .collect::<Vec<_>>()
+                .map(|mut patterns: Vec<Pat>| {
+                    if patterns.len() == 1 {
+                        patterns.pop().expect("checked len == 1 above")
+                    } else {
+                        let first = patterns.first().expect("at least one pattern");
+                        let last = patterns.last().expect("at least one pattern");
+                        let span = first.span.merge(last.span);
+                        Pat::new(self.session, PatKind::Or(patterns), span)
+                    }
+                })
             },
         )
         .boxed()
+    }
+
+    fn pattern_wildcard_parser<'a>(&'a self) -> BoxedP<'a, Pat> {
+        self.kind(TokenKind::Wildcard)
+            .map(|t: Token| Pat::new(self.session, PatKind::Wildcard, t.span))
+            .boxed()
+    }
+
+    fn pattern_literal_parser<'a>(&'a self) -> BoxedP<'a, Pat> {
+        choice((
+            self.kind(TokenKind::Minus)
+                .then(choice((
+                    self.kind(TokenKind::IntLiteral).map(|token: Token| {
+                        (Literal::negated_int(self.session, token), token.span)
+                    }),
+                    self.kind(TokenKind::FloatLiteral).map(|token: Token| {
+                        (Literal::negated_float(self.session, token), token.span)
+                    }),
+                )))
+                .map(|(minus, (literal, span))| (literal, minus.span.merge(span))),
+            self.literal_parser(),
+        ))
+        .map(|(lit, span)| Pat::new(self.session, PatKind::Literal(lit), span))
+        .boxed()
+    }
+
+    fn pattern_tuple_parser<'a>(&'a self, pattern: BoxedP<'a, Pat>) -> BoxedP<'a, Pat> {
+        let single_element_tuple = self
+            .kind(TokenKind::OpenParen)
+            .then(pattern.clone())
+            .then_ignore(self.kind(TokenKind::Comma))
+            .then(self.kind(TokenKind::CloseParen))
+            .map(|((open_tok, element), close_tok)| {
+                Pat::new(
+                    self.session,
+                    PatKind::Tuple(vec![element]),
+                    open_tok.span.merge(close_tok.span),
+                )
+            })
+            .boxed();
+
+        let tuple_or_group = self
+            .kind(TokenKind::OpenParen)
+            .then(
+                pattern
+                    .separated_by(self.kind(TokenKind::Comma))
+                    .allow_trailing()
+                    .collect::<Vec<_>>(),
+            )
+            .then(self.kind(TokenKind::CloseParen))
+            .map(|((open_tok, mut pats), close_tok)| {
+                if pats.len() == 1 {
+                    pats.pop().expect("checked len == 1 above")
+                } else {
+                    Pat::new(
+                        self.session,
+                        PatKind::Tuple(pats),
+                        open_tok.span.merge(close_tok.span),
+                    )
+                }
+            })
+            .boxed();
+
+        choice((single_element_tuple, tuple_or_group)).boxed()
+    }
+
+    fn pattern_payload_field_parser<'a>(
+        &'a self,
+        pattern: BoxedP<'a, Pat>,
+    ) -> BoxedP<'a, PayloadField<Pat>> {
+        self.ident_parser()
+            .then(self.kind(TokenKind::Colon).ignore_then(pattern).or_not())
+            .map(|(name, value)| {
+                let span = match &value {
+                    Some(value) => name.span.merge(value.span),
+                    None => name.span,
+                };
+                PayloadField {
+                    id: self.session.next_node_id(),
+                    name,
+                    value,
+                    span,
+                }
+            })
+            .boxed()
+    }
+
+    fn pattern_variant_payload_parser<'a>(
+        &'a self,
+        pattern: BoxedP<'a, Pat>,
+    ) -> BoxedP<'a, (Payload<Pat>, crate::driver::source::SrcSpan)> {
+        choice((
+            self.kind(TokenKind::OpenParen)
+                .ignore_then(pattern.clone())
+                .then(self.kind(TokenKind::CloseParen))
+                .map(|(inner, close_tok)| (Payload::Single(Box::new(inner)), close_tok.span)),
+            self.kind(TokenKind::OpenBrace)
+                .ignore_then(
+                    self.pattern_payload_field_parser(pattern)
+                        .separated_by(self.kind(TokenKind::Comma))
+                        .allow_trailing()
+                        .collect::<Vec<_>>(),
+                )
+                .then(self.kind(TokenKind::CloseBrace))
+                .map(|(fields, close_tok)| (Payload::Record(fields), close_tok.span)),
+        ))
+        .boxed()
+    }
+
+    fn pattern_variant_parser<'a>(&'a self, pattern: BoxedP<'a, Pat>) -> BoxedP<'a, Pat> {
+        let payload = self.pattern_variant_payload_parser(pattern);
+        self.kind(TokenKind::Period)
+            .then(self.ident_parser())
+            .then(payload.or_not())
+            .map(|((dot_tok, variant), payload)| {
+                let (payload, span) = match payload {
+                    Some((payload, close_span)) => (payload, dot_tok.span.merge(close_span)),
+                    None => (Payload::None, dot_tok.span.merge(variant.span)),
+                };
+                Pat::new(self.session, PatKind::Variant { variant, payload }, span)
+            })
+            .boxed()
+    }
+
+    fn pattern_binding_parser<'a>(&'a self) -> BoxedP<'a, Pat> {
+        self.ident_parser()
+            .map(|name: Ident| Pat::new(self.session, PatKind::Binding(name), name.span))
+            .boxed()
     }
 }
 
