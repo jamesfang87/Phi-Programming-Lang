@@ -194,6 +194,6 @@ typed_owner_lookup! {
     struct_ => Struct -> Struct,
     enum_ => Enum -> Enum,
     trait_ => Trait -> Trait,
-    extend => ImplBlock -> ImplBlock,
+    impl_block => ImplBlock -> ImplBlock,
     closure => Closure -> Closure,
 }

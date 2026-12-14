@@ -7,14 +7,14 @@ use crate::typeck::ty::Ty;
 pub struct ResolvedCall {
     pub def: DefId,
     pub args: Vec<Ty>,
-    pub extend_args: Vec<Ty>,
+    pub impl_args: Vec<Ty>,
     pub trait_args: Vec<Ty>,
     pub self_ty: Option<Ty>,
 }
 
 impl ResolvedCall {
     pub fn all_args(&self) -> Vec<Ty> {
-        let mut all = self.extend_args.clone();
+        let mut all = self.impl_args.clone();
         all.extend(self.args.iter().copied());
         all
     }
@@ -75,7 +75,7 @@ impl TypeResolutions {
         id: HirId,
         def: DefId,
         args: Vec<Ty>,
-        extend_args: Vec<Ty>,
+        impl_args: Vec<Ty>,
         trait_args: Vec<Ty>,
         self_ty: Option<Ty>,
     ) {
@@ -84,7 +84,7 @@ impl TypeResolutions {
             ResolvedCall {
                 def,
                 args,
-                extend_args,
+                impl_args,
                 trait_args,
                 self_ty,
             },

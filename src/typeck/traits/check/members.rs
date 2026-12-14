@@ -14,14 +14,14 @@ impl<'hir> Typeck<'hir> {
     /// Checks that every impl block with a trait (1) implements every method defined in the trait
     /// (2) we do not implement extra methods (or methods with the wrong signature)
     pub fn check_trait_members(&mut self) {
-        for block in self.extends.all() {
-            self.check_extend_against_trait(block);
+        for block in self.impls.all() {
+            self.check_impl_block_against_trait(block);
         }
     }
 
     /// Checks one `impl .. with Trait` block against its trait.
-    fn check_extend_against_trait(&mut self, block: DefId) {
-        let Some(trait_ref) = self.extends.trait_of(block).cloned() else {
+    fn check_impl_block_against_trait(&mut self, block: DefId) {
+        let Some(trait_ref) = self.impls.trait_of(block).cloned() else {
             return;
         };
         let self_ty = self.implemented_type(block);
@@ -33,7 +33,7 @@ impl<'hir> Typeck<'hir> {
     /// Checks that the block implements every method the trait declares without a default body.
     fn check_for_missing_methods(&self, block: DefId, trait_ref: &TraitRef, self_ty: Ty) {
         let hir = self.hir;
-        let node = hir.extend(block);
+        let node = hir.impl_block(block);
         let declared = &hir.trait_(trait_ref.def).functions;
 
         let present: HashSet<Symbol> = node
@@ -69,7 +69,7 @@ impl<'hir> Typeck<'hir> {
     /// signature
     fn check_provided_methods(&mut self, block: DefId, trait_ref: &TraitRef, self_ty: Ty) {
         let hir = self.hir;
-        let provided = &hir.extend(block).methods;
+        let provided = &hir.impl_block(block).methods;
         let subst = self.subst_trait_type_parameters(trait_ref);
 
         for &method in provided {

@@ -36,7 +36,7 @@ fn an_obligation_carries_the_definition_whose_assumptions_prove_it() {
 }
 
 #[test]
-fn a_method_is_proved_against_its_extend_blocks_bounds() {
+fn a_method_is_proved_against_its_impl_blocks_bounds() {
     typeck_accepts(&src(
         "impl<T: Show> Wrap<T> { fun get(&self, x: Sorted<T>) {} }",
     ));

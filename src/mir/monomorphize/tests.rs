@@ -131,7 +131,7 @@ fn calling_through_a_reified_function_pointer_still_monomorphizes_the_callee() {
 }
 
 #[test]
-fn a_generic_extend_method_is_monomorphized_concretely() {
+fn a_generic_impl_method_is_monomorphized_concretely() {
     let (_hir, tcx, _types, _mir, instances) = lower_to_mir(
         "struct Wrap<T> { public value: T }\n\
          impl<T> Wrap<T> { fun get(self) -> T { return self.value; } }\n\

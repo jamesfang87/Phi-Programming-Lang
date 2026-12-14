@@ -90,18 +90,18 @@ impl<'hir> Typeck<'hir> {
     }
 
     /// Records the bounds every `impl` block's header arguments must satisfy.
-    pub fn register_extend_header_bounds(&mut self) {
-        for block in self.extends.all() {
-            self.register_extended_type_bounds(block);
+    pub fn register_impl_header_bounds(&mut self) {
+        for block in self.impls.all() {
+            self.register_implemented_type_bounds(block);
             self.register_implemented_trait_bounds(block);
         }
     }
 
-    /// Records the bounds the extended type's declaration requires of the arguments it was
+    /// Records the bounds the implemented type's declaration requires of the arguments it was
     /// applied to. Only an ADT has such a declaration.
-    fn register_extended_type_bounds(&mut self, block: DefId) {
+    fn register_implemented_type_bounds(&mut self, block: DefId) {
         let self_ty = self.implemented_type(block);
-        let span = self.hir.ty(self.hir.extend(block).self_ty).span;
+        let span = self.hir.ty(self.hir.impl_block(block).self_ty).span;
         if let TyKind::Adt { def, args } = self.tcx.kind(self_ty).clone() {
             self.register_bound_obligations(def, &args, span, block);
         }
@@ -110,7 +110,7 @@ impl<'hir> Typeck<'hir> {
     /// Records the bounds the `with`-clause trait's declaration requires of the arguments it was
     /// applied to.
     fn register_implemented_trait_bounds(&mut self, block: DefId) {
-        let Some(trait_ref) = self.extends.trait_of(block).cloned() else {
+        let Some(trait_ref) = self.impls.trait_of(block).cloned() else {
             return;
         };
         let span = self.trait_path_span(block);
@@ -185,8 +185,8 @@ mod tests {
 
         let mut checker = checker_through(hir, TypeckStage::Members);
         checker.check_all_bounds_are_traits();
-        checker.check_extend_headers_arity();
-        checker.register_extend_header_bounds();
+        checker.check_impl_header_arities();
+        checker.register_impl_header_bounds();
         checker.check_bound_obligations();
 
         crate::testing::messages()
@@ -303,7 +303,7 @@ mod tests {
     }
 
     #[test]
-    fn an_extend_blocks_arguments_have_to_satisfy_the_extended_types_bounds() {
+    fn an_impl_blocks_arguments_have_to_satisfy_the_implemented_types_bounds() {
         let hir = lower_to_hir(
             "trait Show { fun show(&self); }
              struct Sorted<T: Show> { inner: T }

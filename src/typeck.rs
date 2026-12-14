@@ -29,7 +29,7 @@ pub struct Typeck<'hir> {
     types: TypeResolutions,
     unifier: Unifier,
 
-    extends: ImplIndex,
+    impls: ImplIndex,
 
     pending_trait_bounds: BTreeMap<DefId, Vec<Obligation>>,
 }
@@ -44,7 +44,7 @@ impl<'hir> Typeck<'hir> {
             tcx,
             types: TypeResolutions::new(),
             unifier: Unifier::new(),
-            extends: ImplIndex::new(),
+            impls: ImplIndex::new(),
             pending_trait_bounds: BTreeMap::new(),
         }
     }
@@ -150,7 +150,7 @@ pub struct TypeckOutput {
     pub types: TypeResolutions,
 }
 
-/// Returns every type's `Drop::drop` method, keyed by the ADT the implementation extends.
+/// Returns every type's `Drop::drop` method, keyed by the ADT that implements it.
 fn collect_drop_methods(checker: &Typeck<'_>) -> HashMap<DefId, DefId> {
     let Some(drop_trait) = checker
         .hir
@@ -161,8 +161,8 @@ fn collect_drop_methods(checker: &Typeck<'_>) -> HashMap<DefId, DefId> {
     };
 
     let mut methods = HashMap::new();
-    for block in checker.extends.all() {
-        let Some(trait_ref) = checker.extends.trait_of(block) else {
+    for block in checker.impls.all() {
+        let Some(trait_ref) = checker.impls.trait_of(block) else {
             continue;
         };
         if trait_ref.def != drop_trait {
@@ -196,7 +196,7 @@ pub fn check(session: &Session, hir: &Hir) -> TypeckOutput {
     let drop_methods = collect_drop_methods(&checker);
     checker.tcx.set_drop_methods(drop_methods);
     checker.check_traits();
-    checker.register_extend_header_bounds();
+    checker.register_impl_header_bounds();
     checker.check_module(hir.root_id());
     checker.check_bound_obligations();
 

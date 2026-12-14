@@ -507,12 +507,12 @@ impl<'s> Parser<'s> {
             AssociatedType(AssociatedTypeDef),
         }
 
-        let extend_member = choice((
+        let impl_member = choice((
             associated_type_def.map(ImplMember::AssociatedType),
             function_decl(false).map(ImplMember::Function),
         ));
 
-        let extend = self
+        let impl_block = self
             .kind(TokenKind::ImplKw)
             .then(generic_params)
             .then(self.type_parser())
@@ -523,17 +523,14 @@ impl<'s> Parser<'s> {
                     .then(generic_args.clone()),
             )
             .then_ignore(self.kind(TokenKind::OpenBrace))
-            .then(extend_member.repeated().collect::<Vec<ImplMember>>())
+            .then(impl_member.repeated().collect::<Vec<ImplMember>>())
             .then(self.kind(TokenKind::CloseBrace))
             .map(
                 |(
-                    (
-                        (((extend_tok, impl_generics), self_ty), (trait_path, trait_generics)),
-                        members,
-                    ),
+                    ((((impl_tok, impl_generics), self_ty), (trait_path, trait_generics)), members),
                     close_tok,
                 )| {
-                    let span = extend_tok.span.merge(close_tok.span);
+                    let span = impl_tok.span.merge(close_tok.span);
                     let mut methods = Vec::new();
                     let mut associated_types = Vec::new();
                     for member in members {
@@ -544,7 +541,7 @@ impl<'s> Parser<'s> {
                             }
                         }
                     }
-                    let extend = ImplBlock {
+                    let impl_block = ImplBlock {
                         impl_generics: impl_generics.unwrap_or_default(),
                         self_ty,
                         trait_generics,
@@ -554,7 +551,7 @@ impl<'s> Parser<'s> {
                         span,
                     };
 
-                    Item::new(ItemKind::ImplBlock(extend), span)
+                    Item::new(ItemKind::ImplBlock(impl_block), span)
                 },
             );
 
@@ -625,7 +622,7 @@ impl<'s> Parser<'s> {
             struct_decl.map(ParsedItem::Item),
             enum_decl.map(ParsedItem::Item),
             trait_decl.map(ParsedItem::Item),
-            extend.map(ParsedItem::Item),
+            impl_block.map(ParsedItem::Item),
             module_decl,
             import,
         ))
@@ -853,7 +850,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_extend_with_trait_and_generics() {
+    fn parses_impl_with_trait_and_generics() {
         let item = parse_item("impl<T> Box<T> with Container<T> { fun get(&self) -> T {} }");
         match &item.kind {
             ItemKind::ImplBlock(e) => {
@@ -877,7 +874,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_extend_with_multiple_generic_args() {
+    fn parses_impl_with_multiple_generic_args() {
         let item = parse_item(
             "impl<K, V> Map<K, V> with Index<K, V> { fun index(&self, key: K) -> &V {} }",
         );
@@ -901,7 +898,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_extend_without_trait() {
+    fn parses_impl_without_trait() {
         let item = parse_item("impl Box<i32> { fun get(&self) {} }");
         match &item.kind {
             ItemKind::ImplBlock(e) => {
@@ -915,7 +912,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_extend_on_a_primitive() {
+    fn parses_impl_on_a_primitive() {
         let item = parse_item("impl i32 { fun get(&self) {} }");
         match item.kind {
             ItemKind::ImplBlock(e) => {
@@ -934,7 +931,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_extend_on_a_primitive_with_a_trait() {
+    fn parses_impl_on_a_primitive_with_a_trait() {
         let item = parse_item("impl bool with Show { fun show(&self) {} }");
         match item.kind {
             ItemKind::ImplBlock(e) => {
@@ -952,7 +949,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_extend_on_a_tuple() {
+    fn parses_impl_on_a_tuple() {
         let item = parse_item("impl (i32, i32) { fun get(&self) {} }");
         match item.kind {
             ItemKind::ImplBlock(e) => {
@@ -963,7 +960,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_extend_on_an_array() {
+    fn parses_impl_on_an_array() {
         let item = parse_item("impl [i32; 4] { fun get(&self) {} }");
         match item.kind {
             ItemKind::ImplBlock(e) => {
@@ -974,7 +971,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_extend_on_a_reference() {
+    fn parses_impl_on_a_reference() {
         let item = parse_item("impl &i32 { fun get(&self) {} }");
         match item.kind {
             ItemKind::ImplBlock(e) => {
@@ -985,7 +982,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_extend_on_a_function_type() {
+    fn parses_impl_on_a_function_type() {
         let item = parse_item("impl fun(i32) -> i32 { fun get(&self) {} }");
         match item.kind {
             ItemKind::ImplBlock(e) => {
@@ -996,7 +993,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_extend_on_an_iso() {
+    fn parses_impl_on_an_iso() {
         let item = parse_item("impl iso i32 { fun get(&self) {} }");
         match item.kind {
             ItemKind::ImplBlock(e) => {

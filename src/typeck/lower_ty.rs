@@ -157,7 +157,7 @@ impl<'hir> Typeck<'hir> {
 
         let introduces_the_trait = match self.hir.def(introducer) {
             OwnerNode::Trait(_) => introducer == trait_def,
-            OwnerNode::ImplBlock(extend) => extend
+            OwnerNode::ImplBlock(impl_block) => impl_block
                 .trait_path
                 .as_ref()
                 .is_some_and(|path| path.res == Res::Type(Type::Def(TyDef::Trait(trait_def)))),
@@ -186,8 +186,8 @@ impl<'hir> Typeck<'hir> {
                     }
                 }
             }
-            OwnerNode::ImplBlock(extend) => {
-                if let Some(definition) = extend
+            OwnerNode::ImplBlock(impl_block) => {
+                if let Some(definition) = impl_block
                     .associated_types
                     .iter()
                     .find(|definition| definition.name.text == name.text)
@@ -240,12 +240,12 @@ impl<'hir> Typeck<'hir> {
 
         for block in blocks {
             let (implements_trait, self_ty_id, generics, definition, default) = {
-                let extend = self.hir.extend(block);
-                let implements_trait = extend
+                let impl_block = self.hir.impl_block(block);
+                let implements_trait = impl_block
                     .trait_path
                     .as_ref()
                     .is_some_and(|path| path.res == Res::Type(Type::Def(TyDef::Trait(trait_def))));
-                let definition = extend
+                let definition = impl_block
                     .associated_types
                     .iter()
                     .find(|definition| definition.name.text == name.text)
@@ -259,8 +259,8 @@ impl<'hir> Typeck<'hir> {
                     .and_then(|associated| associated.default);
                 (
                     implements_trait,
-                    extend.self_ty,
-                    extend.impl_generics.clone(),
+                    impl_block.self_ty,
+                    impl_block.impl_generics.clone(),
                     definition,
                     default,
                 )
@@ -305,7 +305,7 @@ impl<'hir> Typeck<'hir> {
     }
 
     fn trait_implemented_by(&self, block: DefId) -> Option<DefId> {
-        let path = self.hir.extend(block).trait_path.as_ref()?;
+        let path = self.hir.impl_block(block).trait_path.as_ref()?;
         match path.res {
             Res::Type(Type::Def(TyDef::Trait(def))) => Some(def),
             _ => None,
@@ -588,21 +588,21 @@ impl<'hir> Typeck<'hir> {
                 self.adt_of_own_params(introducer, &params)
             }
             OwnerNode::Trait(_) => self.tcx.mk_self_param(introducer),
-            OwnerNode::ImplBlock(extend) => {
-                if mentions_self(self.hir, extend.self_ty) {
+            OwnerNode::ImplBlock(impl_block) => {
+                if mentions_self(self.hir, impl_block.self_ty) {
                     report_self_cycle(self.session, span);
                     return self.tcx.error();
                 }
-                self.extend_self_ty(extend.self_ty, span)
+                self.impl_self_ty(impl_block.self_ty, span)
             }
             _ => unreachable!("only a struct, enum, trait, or impl block introduces a `Self`"),
         }
     }
 
-    fn extend_self_ty(&mut self, self_ty_id: TyId, span: SrcSpan) -> Ty {
-        let Some((adt_res, hir_args)) = self.extend_self_path(self_ty_id) else {
+    fn impl_self_ty(&mut self, self_ty_id: TyId, span: SrcSpan) -> Ty {
+        let Some((adt_res, hir_args)) = self.impl_self_path(self_ty_id) else {
             let self_ty = self.lower_ty(self_ty_id);
-            return self.check_extend_header_type(self_ty_id, self_ty);
+            return self.check_impl_header_type(self_ty_id, self_ty);
         };
 
         let args = self.lower_tys(&hir_args);
@@ -622,14 +622,14 @@ impl<'hir> Typeck<'hir> {
         }
     }
 
-    fn check_extend_header_type(&mut self, id: TyId, ty: Ty) -> Ty {
+    fn check_impl_header_type(&mut self, id: TyId, ty: Ty) -> Ty {
         if !self.check_no_any_args(&[id], &[ty]) || !self.check_no_dyn_args(&[id], &[ty]) {
             return self.tcx.error();
         }
         ty
     }
 
-    fn extend_self_path(&self, self_ty_id: TyId) -> Option<(Res, Vec<TyId>)> {
+    fn impl_self_path(&self, self_ty_id: TyId) -> Option<(Res, Vec<TyId>)> {
         match &self.hir.ty(self_ty_id).kind {
             HirTyKind::Path { path, args } => Some((path.res, args.clone())),
             _ => None,
@@ -719,8 +719,8 @@ mod tests {
                 .unwrap_or_else(|| panic!("no definition named {name:?}"))
         }
 
-        fn extend(&self) -> DefId {
-            crate::testing::first_extend(&self.hir)
+        fn impl_block(&self) -> DefId {
+            crate::testing::first_impl_block(&self.hir)
         }
 
         fn def_ty(&self, def: DefId) -> Ty {
@@ -783,7 +783,7 @@ mod tests {
     }
 
     #[test]
-    fn an_extend_header_that_mentions_its_own_self_is_a_cycle() {
+    fn an_impl_header_that_mentions_its_own_self_is_a_cycle() {
         let messages = crate::testing::typeck_src(
             "struct Wrap<T> { inner: T }
              impl Wrap<Self> {}",
@@ -1161,43 +1161,43 @@ mod tests {
     }
 
     #[test]
-    fn self_inside_an_extend_is_the_type_being_extended() {
+    fn self_inside_an_impl_is_the_type_being_implemented() {
         let checked = check(
             "struct Wrap<T> { inner: T }
              impl<T> Wrap<T> { fun get(&self) -> Self {} }",
         );
         let wrap = checked.def("Wrap");
-        let extend = checked.extend();
+        let impl_def = checked.impl_block();
 
         assert_eq!(
-            checked.kind(checked.def_ty(extend)),
+            checked.kind(checked.def_ty(impl_def)),
             &TyKind::Adt {
                 def: wrap,
-                args: vec![checked.generic(extend, 0)],
+                args: vec![checked.generic(impl_def, 0)],
             }
         );
     }
 
     #[test]
-    fn a_primitive_extend_blocks_self_ty_is_the_primitive() {
+    fn a_primitive_impl_blocks_self_ty_is_the_primitive() {
         let checked = check("impl i32 { fun get(&self) -> Self {} }");
-        let extend = checked.extend();
+        let impl_def = checked.impl_block();
 
         assert_eq!(
-            checked.kind(checked.def_ty(extend)),
+            checked.kind(checked.def_ty(impl_def)),
             &TyKind::Primitive(PrimTy::I32)
         );
     }
 
     #[test]
-    fn an_extends_parameters_are_distinct_from_the_structs_own() {
+    fn an_impl_blocks_parameters_are_distinct_from_the_structs_own() {
         let checked = check(
             "struct Wrap<T> { inner: T }
              impl<T> Wrap<T> { fun get(&self) -> Self {} }",
         );
         assert_ne!(
             checked.generic(checked.def("Wrap"), 0),
-            checked.generic(checked.extend(), 0)
+            checked.generic(checked.impl_block(), 0)
         );
     }
 
@@ -1207,8 +1207,8 @@ mod tests {
             "struct Wrap<T> { inner: T }
              impl<T> Wrap<T> { fun get(&self, other: i32) -> Self {} }",
         );
-        let extend = checked.extend();
-        let block = checked.hir.extend(extend);
+        let impl_def = checked.impl_block();
+        let block = checked.hir.impl_block(impl_def);
         let (params, ret) = checked.sig(block.methods[0]);
 
         assert_eq!(params.len(), 2, "`self` counts as a parameter");
@@ -1216,9 +1216,9 @@ mod tests {
             panic!("&self lowers to a Ref");
         };
         assert_eq!(*mutability, Mutability::Immutable);
-        assert_eq!(*base, checked.def_ty(extend));
+        assert_eq!(*base, checked.def_ty(impl_def));
         assert_eq!(checked.kind(params[1]), &TyKind::Primitive(PrimTy::I32));
-        assert_eq!(ret, Some(checked.def_ty(extend)));
+        assert_eq!(ret, Some(checked.def_ty(impl_def)));
     }
 
     #[test]
@@ -1434,7 +1434,7 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_associated_type_on_an_extend_is_reported() {
+    fn an_unknown_associated_type_on_an_impl_is_reported() {
         let messages = crate::testing::typeck_src(
             "trait T { type Item = i32; }
              struct S { }

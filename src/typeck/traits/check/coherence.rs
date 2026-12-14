@@ -4,7 +4,7 @@
 
 use crate::ast::Symbol;
 use crate::diagnostics::typeck::traits::coherence::{
-    report_conflicting_extends, report_duplicate_method,
+    report_conflicting_impl_blocks, report_duplicate_method,
 };
 use crate::hir::DefId;
 use crate::typeck::Typeck;
@@ -12,29 +12,29 @@ use crate::typeck::traits::collect::ImplHeader;
 
 impl<'hir> Typeck<'hir> {
     pub fn check_coherence(&mut self) {
-        for (first, second) in self.extends.pairs_per_type() {
-            self.check_overlapping_extends(first, second);
+        for (first, second) in self.impls.pairs_per_type() {
+            self.check_overlapping_impl_blocks(first, second);
         }
     }
 
     // Checks for two distinct impl blocks (1) implementing the same trait and (2)
     // declaring the same methods
-    fn check_overlapping_extends(&mut self, first: DefId, second: DefId) {
-        let (a, b) = (self.extend_header(first), self.extend_header(second));
+    fn check_overlapping_impl_blocks(&mut self, first: DefId, second: DefId) {
+        let (a, b) = (self.impl_header(first), self.impl_header(second));
         if !self.overlaps(&a, &b) {
             return;
         }
 
-        self.check_conflicting_extends(&a, &b);
+        self.check_conflicting_impl_blocks(&a, &b);
         self.check_duplicate_methods(first, second, &a, &b);
     }
 
     /// Reports two distinct blocks that implement the same trait.
-    fn check_conflicting_extends(&mut self, a: &ImplHeader, b: &ImplHeader) {
+    fn check_conflicting_impl_blocks(&mut self, a: &ImplHeader, b: &ImplHeader) {
         if let (Some(trait_a), Some(trait_b)) = (&a.trait_, &b.trait_)
             && trait_a.def == trait_b.def
         {
-            report_conflicting_extends(self.hir, self.display_cx(), a, b);
+            report_conflicting_impl_blocks(self.hir, self.display_cx(), a, b);
         }
     }
 
@@ -61,7 +61,7 @@ impl<'hir> Typeck<'hir> {
 
     /// Returns a Vec of the methods that this impl block declares.
     /// This also includes default implementations from Traits
-    fn declared_methods(&self, extend: DefId) -> Vec<Symbol> {
+    fn declared_methods(&self, block: DefId) -> Vec<Symbol> {
         let names = |methods: &[DefId]| {
             methods
                 .iter()
@@ -69,9 +69,9 @@ impl<'hir> Typeck<'hir> {
                 .collect()
         };
 
-        match self.extends.trait_of(extend) {
+        match self.impls.trait_of(block) {
             Some(trait_ref) => names(&self.hir.trait_(trait_ref.def).functions),
-            None => names(&self.hir.extend(extend).methods),
+            None => names(&self.hir.impl_block(block).methods),
         }
     }
 }
@@ -298,7 +298,7 @@ mod tests {
     }
 
     #[test]
-    fn a_program_with_no_extend_blocks_reports_nothing() {
+    fn a_program_with_no_impl_blocks_reports_nothing() {
         let hir = lower_to_hir("struct Foo {}");
         assert!(coherence(&hir).is_empty());
     }

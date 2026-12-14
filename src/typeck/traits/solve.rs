@@ -172,7 +172,7 @@ impl<'hir> Typeck<'hir> {
         head: TypeHead,
         goal: &Goal,
     ) -> Option<(DefId, HashMap<HirId, Ty>)> {
-        self.extends
+        self.impls
             .for_type(head)
             .iter()
             .find_map(|&block| Some((block, self.block_proves_goal(block, goal)?)))
@@ -181,19 +181,19 @@ impl<'hir> Typeck<'hir> {
     /// Returns whether `block` implements the goal's trait, and if so what its parameters had to
     /// be.
     fn block_proves_goal(&self, block: DefId, goal: &Goal) -> Option<HashMap<HirId, Ty>> {
-        let trait_ = self.extends.trait_of(block)?;
+        let trait_ = self.impls.trait_of(block)?;
         if trait_.def != goal.trait_.def || trait_.args.len() != goal.trait_.args.len() {
             return None;
         }
 
-        // The extended type and every trait argument match under one substitution.
-        let extended = (self.implemented_type(block), goal.self_ty);
+        // The implemented type and every trait argument match under one substitution.
+        let implemented = (self.implemented_type(block), goal.self_ty);
         let args = trait_
             .args
             .iter()
             .copied()
             .zip(goal.trait_.args.iter().copied());
-        self.match_block_header(block, once(extended).chain(args))
+        self.match_block_header(block, once(implemented).chain(args))
     }
 
     /// Returns whether `block`'s header applies to `self_ty`.
@@ -563,7 +563,7 @@ mod tests {
     }
 
     #[test]
-    fn a_primitive_satisfies_a_trait_it_extends() {
+    fn a_primitive_satisfies_a_trait_it_implements() {
         let hir = lower_to_hir(
             "trait Show { fun show(&self); }
              impl i32 with Show { fun show(&self) {} }",
@@ -580,7 +580,7 @@ mod tests {
     }
 
     #[test]
-    fn a_tuple_satisfies_a_trait_it_extends() {
+    fn a_tuple_satisfies_a_trait_it_implements() {
         let hir = lower_to_hir(
             "trait Show { fun show(&self); }
              impl (i32, i32) with Show { fun show(&self) {} }",
@@ -668,15 +668,15 @@ mod tests {
     }
 
     #[test]
-    fn a_method_inherits_its_extend_blocks_bounds() {
+    fn a_method_inherits_its_impl_blocks_bounds() {
         let hir = lower_to_hir(
             "trait Show { fun show(&self); }
              struct Wrap<T> { inner: T }
              impl<T: Show> Wrap<T> { fun get(&self) {} }",
         );
         let mut checker = solver(&hir);
-        let extend = crate::testing::first_extend(&hir);
-        let block = hir.extend(extend);
+        let impl_def = crate::testing::first_impl_block(&hir);
+        let block = hir.impl_block(impl_def);
 
         let env = checker.bounds_env(block.methods[0]);
         assert_eq!(

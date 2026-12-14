@@ -290,7 +290,7 @@ pub struct AssociatedTypeDef {
 pub struct ImplBlock {
     /// The type parameters the `impl` block itself introduces, from `impl<T>`.
     pub impl_generics: Vec<Generic>,
-    /// The extended type itself, from `Foo<T>` (or `(T, U)`, `&T`, `i32`, ...).
+    /// The implemented type itself, from `Foo<T>` (or `(T, U)`, `&T`, `i32`, ...).
     pub self_ty: Ty,
     /// The optional `with`-clause trait's generic arguments, from `with Bar<T>`.
     pub trait_generics: Option<Vec<Ty>>,

@@ -58,7 +58,7 @@ pub fn report_duplicate_bound(session: &Session, name: Ident) {
     );
 }
 
-pub fn report_self_extend(session: &Session, name: Ident) {
+pub fn report_self_impl(session: &Session, name: Ident) {
     session.emit(
         Diagnostic::error(
             format!(

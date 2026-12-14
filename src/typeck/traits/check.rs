@@ -11,6 +11,6 @@ impl<'hir> Typeck<'hir> {
         self.check_coherence();
         self.check_trait_members();
         self.check_all_bounds_are_traits();
-        self.check_extend_headers_arity();
+        self.check_impl_header_arities();
     }
 }

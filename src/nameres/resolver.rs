@@ -5,7 +5,7 @@ use crate::ast::{
     Struct, Trait, Ty, TyKind,
 };
 use crate::diagnostics::nameres::{
-    report_conflict, report_duplicate_bound, report_not_found, report_self_extend,
+    report_conflict, report_duplicate_bound, report_not_found, report_self_impl,
 };
 use crate::driver::source::SrcSpan;
 use crate::nameres::res::{LocalRes, Res, TyDefRes, TypeRes};
@@ -255,10 +255,10 @@ impl<'ast> Visitor<'ast> for Resolver<'ast> {
         self.table.pop_self();
     }
 
-    fn visit_extend(&mut self, e: &'ast ImplBlock) {
+    fn visit_impl_block(&mut self, e: &'ast ImplBlock) {
         let item_id = self
             .current_item
-            .expect("visit_extend is reached only through visit_item, which sets current_item");
+            .expect("visit_impl_block is reached only through visit_item, which sets current_item");
 
         self.push_generics(&e.impl_generics);
 
@@ -268,7 +268,7 @@ impl<'ast> Visitor<'ast> for Resolver<'ast> {
                 _ => false,
             };
             if self_ty_names_itself {
-                report_self_extend(
+                report_self_impl(
                     self.session,
                     *trait_path
                         .segments

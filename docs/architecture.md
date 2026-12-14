@@ -715,7 +715,7 @@ fun f(a: Foo) {
     b = a;
 }
 ```
-Here, it is not immediately obvious what the types are after we create `b`. We know that `b` must be some type that implements `Show` but it is not until the next line that we know the exact type of `b` (`Foo`) and we can answer the query by asking whether `Foo` extends with `Show`.
+Here, it is not immediately obvious what the types are after we create `b`. We know that `b` must be some type that implements `Show` but it is not until the next line that we know the exact type of `b` (`Foo`) and we can answer the query by asking whether `Foo` implements `Show`.
 
 The main public interface to answer `Query` is `implements`, which takes a `Query` and all bounds current in scope (which we call the environment) to answer the `Query`:
 ```rust

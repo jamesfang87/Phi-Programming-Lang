@@ -21,8 +21,8 @@ pub(crate) fn collect_vtables(
     types: &TypeResolutions,
 ) -> HashMap<VtableKey, VtableInfo> {
     let mut out = HashMap::new();
-    for extend_def in hir.def_ids() {
-        if let Some((key, info)) = vtable_entry(hir, tcx, types, extend_def) {
+    for impl_def in hir.def_ids() {
+        if let Some((key, info)) = vtable_entry(hir, tcx, types, impl_def) {
             out.entry(key).or_insert(info);
         }
     }
@@ -33,27 +33,27 @@ fn vtable_entry(
     hir: &Hir,
     tcx: &mut TyCtx,
     types: &TypeResolutions,
-    extend_def: DefId,
+    impl_def: DefId,
 ) -> Option<(VtableKey, VtableInfo)> {
-    let OwnerNode::ImplBlock(extend) = hir.def(extend_def) else {
+    let OwnerNode::ImplBlock(impl_block) = hir.def(impl_def) else {
         return None;
     };
-    let trait_def = implemented_trait_def(extend)?;
-    let self_ty = types.ty_of_def(extend_def)?;
-    let methods = trait_method_impls(hir, trait_def, extend);
-    let trait_args = trait_type_arguments(hir, tcx, types, extend, self_ty, trait_def);
+    let trait_def = implemented_trait_def(impl_block)?;
+    let self_ty = types.ty_of_def(impl_def)?;
+    let methods = trait_method_impls(hir, trait_def, impl_block);
+    let trait_args = trait_type_arguments(hir, tcx, types, impl_block, self_ty, trait_def);
     Some((
         (self_ty, trait_def, trait_args),
         VtableInfo {
             methods,
-            block: extend_def,
-            impl_generics: extend.impl_generics.clone(),
+            block: impl_def,
+            impl_generics: impl_block.impl_generics.clone(),
         },
     ))
 }
 
-fn implemented_trait_def(extend: &crate::hir::ImplBlock) -> Option<DefId> {
-    let trait_path = extend.trait_path.as_ref()?;
+fn implemented_trait_def(impl_block: &crate::hir::ImplBlock) -> Option<DefId> {
+    let trait_path = impl_block.trait_path.as_ref()?;
     match trait_path.res {
         Res::Type(Type::Def(TyDef::Trait(trait_def))) => Some(trait_def),
         _ => None,
@@ -63,14 +63,14 @@ fn implemented_trait_def(extend: &crate::hir::ImplBlock) -> Option<DefId> {
 fn trait_method_impls(
     hir: &Hir,
     trait_def: DefId,
-    extend: &crate::hir::ImplBlock,
+    impl_block: &crate::hir::ImplBlock,
 ) -> Vec<Option<DefId>> {
     hir.trait_(trait_def)
         .functions
         .iter()
         .map(|&trait_method| {
             let method_name = hir.function(trait_method).name.text;
-            extend
+            impl_block
                 .methods
                 .iter()
                 .copied()
@@ -85,11 +85,11 @@ fn trait_type_arguments(
     hir: &Hir,
     tcx: &mut TyCtx,
     types: &TypeResolutions,
-    extend: &crate::hir::ImplBlock,
+    impl_block: &crate::hir::ImplBlock,
     self_ty: Ty,
     trait_def: DefId,
 ) -> Vec<Ty> {
-    let mut args: Vec<Ty> = extend
+    let mut args: Vec<Ty> = impl_block
         .trait_generics
         .iter()
         .map(|&id| types.ty(id.into()))
@@ -97,7 +97,7 @@ fn trait_type_arguments(
         .unwrap_or_default();
 
     for associated in &hir.trait_(trait_def).associated_types {
-        if let Some(definition) = extend
+        if let Some(definition) = impl_block
             .associated_types
             .iter()
             .find(|definition| definition.name.text == associated.name.text)
@@ -325,7 +325,7 @@ fun f() {}";
     }
 
     #[test]
-    fn a_type_with_no_matching_extend_block_has_no_entry() {
+    fn a_type_with_no_matching_impl_block_has_no_entry() {
         let (hir, mut tcx, types) = crate::testing::typecheck_only(SRC);
         let trait_def = find_trait_def(&hir, "Greet");
         let i32_ty = tcx.mk_prim(crate::nameres::PrimTy::I32);
@@ -343,7 +343,7 @@ fun f() {}";
     }
 
     #[test]
-    fn a_generic_extend_block_matches_a_concrete_instance() {
+    fn a_generic_impl_block_matches_a_concrete_instance() {
         let (hir, mut tcx, types) = crate::testing::typecheck_only(
             "trait Greet { fun greet(&self) -> i32; }
              struct Box<T> { value: T }

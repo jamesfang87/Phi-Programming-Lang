@@ -2481,7 +2481,7 @@ mod tests {
     }
 
     #[test]
-    fn a_tuple_extend_blocks_method_codegens_and_verifies() {
+    fn a_tuple_impl_blocks_method_codegens_and_verifies() {
         let (hir, mut tcx, _types, mir, instances) = crate::testing::lower_to_mir(
             "impl (i32, i32) { fun first(&self) -> i32 { return 0; } }
              fun f(x: (i32, i32)) -> i32 { return x.first(); }",

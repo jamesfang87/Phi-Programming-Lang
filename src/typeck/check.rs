@@ -73,8 +73,8 @@ impl<'hir> Typeck<'hir> {
                 .iter()
                 .map(|&arg| self.resolve_and_default(arg))
                 .collect();
-            let extend_args = call
-                .extend_args
+            let impl_args = call
+                .impl_args
                 .iter()
                 .map(|&arg| self.resolve_and_default(arg))
                 .collect();
@@ -85,7 +85,7 @@ impl<'hir> Typeck<'hir> {
                 .collect();
             let self_ty = call.self_ty.map(|ty| self.resolve_and_default(ty));
             self.types
-                .record_method_call(id, call.def, args, extend_args, trait_args, self_ty);
+                .record_method_call(id, call.def, args, impl_args, trait_args, self_ty);
         }
     }
 
@@ -655,9 +655,9 @@ mod tests {
     use crate::diagnostics::display::DisplayCtx;
     use crate::nameres::PrimTy;
     use crate::testing::{
-        TypeckStage, checker_through, find_return, first_extend_method, first_function,
-        first_struct, first_trait, lower_to_hir, typeck_accepts as accepts,
-        typeck_rejects as rejects, typeck_src_as_core,
+        TypeckStage, checker_through, find_return, first_function, first_impl_method, first_struct,
+        first_trait, lower_to_hir, typeck_accepts as accepts, typeck_rejects as rejects,
+        typeck_src_as_core,
     };
     use crate::typeck::ty::unify::UnifyError;
 
@@ -746,7 +746,7 @@ mod tests {
     }
 
     #[test]
-    fn an_associated_function_infers_its_extend_generics_from_the_expected_type() {
+    fn an_associated_function_infers_its_impl_generics_from_the_expected_type() {
         accepts(
             "struct Wrap<T> { public value: i32 }
              impl<T> Wrap<T> {
@@ -1185,7 +1185,7 @@ mod tests {
             "struct S {}
              impl S { fun m(&self) -> i32 { return self; } }",
         );
-        let method_def = first_extend_method(&hir);
+        let method_def = first_impl_method(&hir);
         let (_stmt_id, expr_id) = find_return(&hir, method_def);
         let mut checker = checker_with_signatures_collected(&hir);
 

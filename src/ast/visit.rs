@@ -23,8 +23,8 @@ pub trait Visitor<'ast>: Sized {
     fn visit_trait(&mut self, t: &'ast Trait) {
         walk_trait(self, t);
     }
-    fn visit_extend(&mut self, e: &'ast ImplBlock) {
-        walk_extend(self, e);
+    fn visit_impl_block(&mut self, e: &'ast ImplBlock) {
+        walk_impl_block(self, e);
     }
     fn visit_import(&mut self, _import: &'ast Import) {}
     fn visit_generic(&mut self, g: &'ast Generic) {
@@ -93,7 +93,7 @@ pub fn walk_item<'ast, V: Visitor<'ast>>(v: &mut V, item: &'ast Item) {
         ItemKind::Struct(s) => v.visit_struct(s),
         ItemKind::Enum(e) => v.visit_enum(e),
         ItemKind::Trait(t) => v.visit_trait(t),
-        ItemKind::ImplBlock(e) => v.visit_extend(e),
+        ItemKind::ImplBlock(e) => v.visit_impl_block(e),
         ItemKind::Error => {}
     }
 }
@@ -148,7 +148,7 @@ pub fn walk_trait<'ast, V: Visitor<'ast>>(v: &mut V, t: &'ast Trait) {
     }
 }
 
-pub fn walk_extend<'ast, V: Visitor<'ast>>(v: &mut V, e: &'ast ImplBlock) {
+pub fn walk_impl_block<'ast, V: Visitor<'ast>>(v: &mut V, e: &'ast ImplBlock) {
     for g in &e.impl_generics {
         v.visit_generic(g);
     }
@@ -569,7 +569,7 @@ mod tests {
     }
 
     #[test]
-    fn the_walk_reaches_an_extend_blocks_generics_and_methods() {
+    fn the_walk_reaches_an_impl_blocks_generics_and_methods() {
         let ast = ast_from("struct S {} impl<T> S { fun get(self) -> T { return self; } }");
         let mut c = Counter::default();
         c.visit_module(ast.root(), &ast);

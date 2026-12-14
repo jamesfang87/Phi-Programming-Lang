@@ -225,12 +225,12 @@ fn trait_functions_are_lowered_as_independent_owners() {
 }
 
 #[test]
-fn extend_methods_and_generics_are_lowered() {
+fn impl_methods_and_generics_are_lowered() {
     let hir = lower_to_hir("impl<T> Box<T> with Container<T> { fun get(&self) {} }");
     let m = hir.root();
     assert_eq!(m.items.len(), 1);
     let id = m.items[0];
-    let e = hir.extend(id);
+    let e = hir.impl_block(id);
     assert_eq!(e.impl_generics.len(), 1);
     assert_eq!(e.trait_generics.len(), 1);
     match &hir.ty(e.self_ty).kind {
@@ -268,10 +268,10 @@ fn a_traits_generics_are_lowered_before_its_functions() {
 }
 
 #[test]
-fn an_extend_blocks_generics_are_lowered_before_its_methods() {
+fn an_impl_blocks_generics_are_lowered_before_its_methods() {
     let hir = lower_to_hir("struct S {} impl<T> S { fun get(self) -> T {} }");
-    let extend_id = crate::testing::first_extend(&hir);
-    let e = hir.extend(extend_id);
+    let impl_id = crate::testing::first_impl_block(&hir);
+    let e = hir.impl_block(impl_id);
     assert_eq!(e.impl_generics.len(), 1);
     hir.generic(e.impl_generics[0]);
     assert_eq!(e.methods.len(), 1);
@@ -382,7 +382,7 @@ fn a_free_items_parent_is_its_module() {
 }
 
 #[test]
-fn a_methods_parent_is_its_trait_or_extend_block() {
+fn a_methods_parent_is_its_trait_or_impl_block() {
     let hir = lower_to_hir(
         "trait T { fun t(self) {} }
          struct S {}
@@ -390,13 +390,13 @@ fn a_methods_parent_is_its_trait_or_extend_block() {
     );
     let root = hir.root();
     let trait_id = find_type(&hir, root, "T");
-    let extend_id = crate::testing::first_extend(&hir);
+    let impl_id = crate::testing::first_impl_block(&hir);
 
     let t_id = hir.trait_(trait_id).functions[0];
-    let m_id = hir.extend(extend_id).methods[0];
+    let m_id = hir.impl_block(impl_id).methods[0];
 
     assert_eq!(hir.parent(t_id), Some(trait_id));
-    assert_eq!(hir.parent(m_id), Some(extend_id));
+    assert_eq!(hir.parent(m_id), Some(impl_id));
     assert_eq!(hir.module_of(t_id), hir.root_id());
     assert_eq!(hir.module_of(m_id), hir.root_id());
 }

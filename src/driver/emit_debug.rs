@@ -368,12 +368,12 @@ impl<'ast> AstVisitor<'ast> for DebugNameTable<'ast> {
         visit::walk_generic(self, g);
     }
 
-    fn visit_extend(&mut self, e: &'ast AstImplBlock) {
+    fn visit_impl_block(&mut self, e: &'ast AstImplBlock) {
         let item_id = self
             .current_item
-            .expect("visit_extend is reached only through visit_item, which sets current_item");
+            .expect("visit_impl_block is reached only through visit_item, which sets current_item");
         self.owners.push(item_id);
-        visit::walk_extend(self, e);
+        visit::walk_impl_block(self, e);
     }
 
     fn visit_param(&mut self, p: &'ast AstParam) {

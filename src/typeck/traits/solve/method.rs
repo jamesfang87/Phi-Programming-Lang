@@ -49,7 +49,7 @@ pub(crate) struct Candidate {
     /// The `impl` block this candidate came from and the arguments its own generic parameters
     /// were matched to, in declared order. `None` when the candidate comes from a bound in scope
     /// or from a `dyn` receiver, neither of which is backed by a block.
-    extend_block_origin: Option<(DefId, Vec<Ty>)>,
+    impl_block_origin: Option<(DefId, Vec<Ty>)>,
 }
 
 #[derive(Clone, Copy)]
@@ -92,7 +92,7 @@ pub(crate) enum Layer {
 struct ResolvedMethodCall {
     method: DefId,
     generics: Vec<Ty>,
-    extend: Option<(DefId, Vec<Ty>)>,
+    impl_block: Option<(DefId, Vec<Ty>)>,
     trait_args: Vec<Ty>,
     self_ty: Ty,
 }
@@ -235,9 +235,9 @@ impl<'hir> Typeck<'hir> {
         instantiation: Option<CallInstantiation>,
         span: SrcSpan,
     ) {
-        if let Some((def, extend_args, function_args)) = instantiation {
+        if let Some((def, impl_args, function_args)) = instantiation {
             let resolved_function_args = self.resolve_all(&function_args);
-            let resolved_extend_args = self.resolve_all(&extend_args);
+            let resolved_impl_args = self.resolve_all(&impl_args);
             self.register_bound_obligations(def, &resolved_function_args, span, callee.owner);
             if let Some(parent) = self.hir.parent(def)
                 && matches!(
@@ -245,13 +245,13 @@ impl<'hir> Typeck<'hir> {
                     OwnerNode::ImplBlock(_) | OwnerNode::Trait(_)
                 )
             {
-                self.register_bound_obligations(parent, &resolved_extend_args, span, callee.owner);
+                self.register_bound_obligations(parent, &resolved_impl_args, span, callee.owner);
             }
             self.types.record_method_call(
                 id,
                 def,
                 resolved_function_args,
-                resolved_extend_args,
+                resolved_impl_args,
                 Vec::new(),
                 None,
             );
@@ -273,7 +273,7 @@ impl<'hir> Typeck<'hir> {
         };
 
         let sig = self.ty_of(def.owner_id());
-        let extend_args: Vec<Ty> = impl_generics
+        let impl_args: Vec<Ty> = impl_generics
             .iter()
             .map(|_| self.tcx.next_infer_var())
             .collect();
@@ -283,7 +283,7 @@ impl<'hir> Typeck<'hir> {
             .collect();
         let subst: HashMap<HirId, Ty> = impl_generics
             .into_iter()
-            .zip(extend_args.iter().copied())
+            .zip(impl_args.iter().copied())
             .chain(
                 function_generics
                     .into_iter()
@@ -295,7 +295,7 @@ impl<'hir> Typeck<'hir> {
         // Recorded rather than left to `ty_of`, so the type the table holds for this node is the
         // one the call was actually checked against.
         self.types.record(callee, sig);
-        (sig, Some((def, extend_args, function_args)))
+        (sig, Some((def, impl_args, function_args)))
     }
 
     fn generic_callee(&self, callee: HirId) -> Option<(DefId, Vec<HirId>, Vec<HirId>)> {
@@ -309,7 +309,7 @@ impl<'hir> Typeck<'hir> {
             return None;
         };
         let impl_generics = match self.hir.parent(def).map(|parent| self.hir.def(parent)) {
-            Some(OwnerNode::ImplBlock(extend)) => extend.impl_generics.clone(),
+            Some(OwnerNode::ImplBlock(impl_block)) => impl_block.impl_generics.clone(),
             Some(OwnerNode::Trait(trait_)) => trait_.generics.clone(),
             _ => Vec::new(),
         };
@@ -549,7 +549,7 @@ impl<'hir> Typeck<'hir> {
         // A parameter the self type mentions is fixed by the header instead, even when the
         // header match recorded no binding for it.
         let mut block_subst = HashMap::new();
-        if let Some((block, origin_args)) = &chosen.extend_block_origin {
+        if let Some((block, origin_args)) = &chosen.impl_block_origin {
             let generics = self.declared_generics(*block);
             for (&param, &arg) in generics.iter().zip(origin_args) {
                 block_subst.insert(param, arg);
@@ -615,14 +615,14 @@ impl<'hir> Typeck<'hir> {
             .iter()
             .map(|&arg| self.subst_ty(arg, &subst))
             .collect();
-        let extend = chosen.extend_block_origin.as_ref().map(|(block, _)| {
+        let impl_block = chosen.impl_block_origin.as_ref().map(|(block, _)| {
             let args = self.instantiated_generics(self.declared_generics(*block), &block_subst);
             (*block, self.resolve_all(&args))
         });
         let resolved = ResolvedMethodCall {
             method: chosen.method,
             generics: self.resolve_all(&fresh),
-            extend,
+            impl_block,
             trait_args: self.resolve_all(&trait_args),
             self_ty: chosen.self_ty,
         };
@@ -679,8 +679,8 @@ impl<'hir> Typeck<'hir> {
         let resolved = ResolvedMethodCall {
             method: chosen.method,
             generics: self.resolve_all(&fresh),
-            extend: chosen
-                .extend_block_origin
+            impl_block: chosen
+                .impl_block_origin
                 .as_ref()
                 .map(|(block, args)| (*block, self.resolve_all(args))),
             trait_args: self.resolve_all(&chosen.trait_args),
@@ -697,7 +697,7 @@ impl<'hir> Typeck<'hir> {
         let span = self.hir.expr(id).span;
         self.register_bound_obligations(resolved.method, &resolved.generics, span, receiver.owner);
 
-        let extend_args = match resolved.extend {
+        let impl_args = match resolved.impl_block {
             Some((block, args)) => {
                 self.register_bound_obligations(block, &args, span, receiver.owner);
                 args
@@ -709,7 +709,7 @@ impl<'hir> Typeck<'hir> {
             id,
             resolved.method,
             resolved.generics,
-            extend_args,
+            impl_args,
             resolved.trait_args,
             Some(resolved.self_ty),
         );
@@ -721,7 +721,7 @@ impl<'hir> Typeck<'hir> {
         member: Symbol,
         owner: DefId,
     ) -> Vec<Candidate> {
-        let mut candidates = self.candidates_from_extend_blocks(base, member);
+        let mut candidates = self.candidates_from_impl_blocks(base, member);
         candidates.extend(self.candidates_from_dyn(base, member));
         candidates.extend(self.candidates_from_bounds(base, member, owner));
         candidates.retain(|candidate| match candidate.source {
@@ -741,8 +741,8 @@ impl<'hir> Typeck<'hir> {
         let Some(head) = self.type_head(base) else {
             return false;
         };
-        for block in self.extends.for_type(head).to_vec() {
-            let Some(candidate) = self.candidate_from_extend_block(block, base, member) else {
+        for block in self.impls.for_type(head).to_vec() {
+            let Some(candidate) = self.candidate_from_impl_block(block, base, member) else {
                 continue;
             };
             if matches!(candidate.source, CandidateSource::Inherent)
@@ -760,15 +760,15 @@ impl<'hir> Typeck<'hir> {
 
     /// Returns candidates from the inherent and trait `impl` blocks keyed on the head of the
     /// self type -- a struct, enum, primitive, tuple, array, reference, function type, or `iso`.
-    fn candidates_from_extend_blocks(&mut self, base: Ty, member: Symbol) -> Vec<Candidate> {
+    fn candidates_from_impl_blocks(&mut self, base: Ty, member: Symbol) -> Vec<Candidate> {
         let Some(head) = self.type_head(base) else {
             return Vec::new();
         };
-        self.extends
+        self.impls
             .for_type(head)
             .to_vec()
             .into_iter()
-            .filter_map(|block| self.candidate_from_extend_block(block, base, member))
+            .filter_map(|block| self.candidate_from_impl_block(block, base, member))
             .collect()
     }
 
@@ -785,7 +785,7 @@ impl<'hir> Typeck<'hir> {
             self_ty: base,
             subst: self.trait_subst(trait_, &args),
             trait_args: args,
-            extend_block_origin: None,
+            impl_block_origin: None,
         }]
     }
 
@@ -804,7 +804,7 @@ impl<'hir> Typeck<'hir> {
                     self_ty: base,
                     subst: self.trait_subst(bound.trait_.def, &bound.trait_.args),
                     trait_args: bound.trait_.args.clone(),
-                    extend_block_origin: None,
+                    impl_block_origin: None,
                 })
             })
             .collect()
@@ -820,7 +820,7 @@ impl<'hir> Typeck<'hir> {
             .collect()
     }
 
-    fn candidate_from_extend_block(
+    fn candidate_from_impl_block(
         &mut self,
         block: DefId,
         base: Ty,
@@ -832,14 +832,14 @@ impl<'hir> Typeck<'hir> {
         let provided = self.get_method_in_block(block, member);
         let block_origin = Some((block, self.instantiated_generics(generics, &subst)));
 
-        let Some(trait_ref) = self.extends.trait_of(block).cloned() else {
+        let Some(trait_ref) = self.impls.trait_of(block).cloned() else {
             return provided.map(|method| Candidate {
                 method,
                 source: CandidateSource::Inherent,
                 self_ty: base,
                 subst,
                 trait_args: Vec::new(),
-                extend_block_origin: block_origin,
+                impl_block_origin: block_origin,
             });
         };
 
@@ -859,7 +859,7 @@ impl<'hir> Typeck<'hir> {
                 self_ty: base,
                 subst,
                 trait_args,
-                extend_block_origin: block_origin,
+                impl_block_origin: block_origin,
             }),
             None => {
                 let subst = self.trait_subst(trait_ref.def, &trait_args);
@@ -869,7 +869,7 @@ impl<'hir> Typeck<'hir> {
                     self_ty: base,
                     subst,
                     trait_args,
-                    extend_block_origin: block_origin,
+                    impl_block_origin: block_origin,
                 })
             }
         }
@@ -1202,7 +1202,7 @@ mod tests {
     use super::*;
     use crate::hir::Hir;
     use crate::testing::{
-        TypeckStage, checker_through, find_return, first_extend_method, lower_to_hir,
+        TypeckStage, checker_through, find_return, first_impl_method, lower_to_hir,
         typeck_src as check,
     };
 
@@ -1412,8 +1412,8 @@ mod tests {
             .unwrap_or_else(|| panic!("no method named {name:?}"))
     }
 
-    fn extend_method(checker: &Typeck<'_>, name: &str) -> DefId {
-        let block = crate::testing::first_extend(checker.hir);
+    fn impl_method(checker: &Typeck<'_>, name: &str) -> DefId {
+        let block = crate::testing::first_impl_block(checker.hir);
         method_of(checker, block, name)
     }
 
@@ -1424,7 +1424,7 @@ mod tests {
             self_ty,
             subst: HashMap::new(),
             trait_args: Vec::new(),
-            extend_block_origin: None,
+            impl_block_origin: None,
         }
     }
 
@@ -1437,7 +1437,7 @@ mod tests {
         );
         let mut checker = collected(&hir);
         let (foo, show) = (named(&checker, "Foo"), named(&checker, "Show"));
-        let inherent = extend_method(&checker, "show");
+        let inherent = impl_method(&checker, "show");
         let foo_ty = checker.tcx.mk_adt(foo, vec![]);
         let member = Ident {
             text: crate::testing::intern("show"),
@@ -1858,7 +1858,7 @@ mod tests {
     }
 
     #[test]
-    fn an_extend_blocks_method_reads_a_private_field_only_from_the_declaring_module() {
+    fn an_impl_blocks_method_reads_a_private_field_only_from_the_declaring_module() {
         assert!(
             crate::testing::typeck_src_files(&["module math;
                  public struct Foo { count: i32 }
@@ -2060,7 +2060,7 @@ mod tests {
     }
 
     #[test]
-    fn a_concrete_extend_is_found_once_the_receivers_literals_default() {
+    fn a_concrete_impl_is_found_once_the_receivers_literals_default() {
         assert_eq!(
             check(
                 "struct Pair<A, B> { first: A, second: B }
@@ -2262,7 +2262,7 @@ mod tests {
         let checked = crate::typeck::check(crate::testing::session(), &hir);
 
         let main = named(&collected(&hir), "main");
-        let show = first_extend_method(&hir);
+        let show = first_impl_method(&hir);
         let (_, call_id) = find_return(&hir, main);
 
         let resolved = checked
@@ -2313,7 +2313,7 @@ mod tests {
     }
 
     #[test]
-    fn a_primitive_extend_blocks_method_is_callable_on_the_primitive() {
+    fn a_primitive_impl_blocks_method_is_callable_on_the_primitive() {
         use crate::testing::typeck_accepts;
 
         typeck_accepts(
@@ -2323,7 +2323,7 @@ mod tests {
     }
 
     #[test]
-    fn a_tuple_extend_blocks_method_is_callable_on_the_tuple() {
+    fn a_tuple_impl_blocks_method_is_callable_on_the_tuple() {
         use crate::testing::typeck_accepts;
 
         typeck_accepts(
@@ -2336,24 +2336,24 @@ mod tests {
 #[cfg(test)]
 mod impl_args_tests {
     use crate::nameres::PrimTy;
-    use crate::testing::{first_extend_method, typecheck_only};
+    use crate::testing::{first_impl_method, typecheck_only};
     use crate::typeck::ty::TyKind;
 
     #[test]
-    fn a_generic_extend_method_call_records_the_block_arguments() {
+    fn a_generic_impl_method_call_records_the_block_arguments() {
         let (hir, tcx, types) = typecheck_only(
             "struct Wrap<T> { public value: T }\n\
              impl<T> Wrap<T> { fun get(self) -> T { return self.value; } }\n\
              fun main() { let w: Wrap<i32> = Wrap { value: 1 }; let n = w.get(); }",
         );
-        let method = first_extend_method(&hir);
+        let method = first_impl_method(&hir);
         let (_, call) = types
             .calls_iter()
             .find(|(_, call)| call.def == method)
             .expect("the call to `get` resolves to the impl method");
-        assert_eq!(call.extend_args.len(), 1);
+        assert_eq!(call.impl_args.len(), 1);
         assert!(matches!(
-            tcx.kind(call.extend_args[0]),
+            tcx.kind(call.impl_args[0]),
             TyKind::Primitive(PrimTy::I32)
         ));
         assert!(call.self_ty.is_some());

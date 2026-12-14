@@ -495,24 +495,24 @@ impl<'ast> SymbolTable<'ast> {
         for module_id in self.ast.mod_ids() {
             let module = self.ast.module(module_id);
             for item in &module.items {
-                let ItemKind::ImplBlock(extend) = &item.kind else {
+                let ItemKind::ImplBlock(impl_block) = &item.kind else {
                     continue;
                 };
                 let TyKind::Path {
                     path: self_path, ..
-                } = &extend.self_ty.kind
+                } = &impl_block.self_ty.kind
                 else {
                     continue;
                 };
-                let Some(TypeRes::Def(extend_def)) = self.probe_type_path(module_id, self_path)
+                let Some(TypeRes::Def(impl_def)) = self.probe_type_path(module_id, self_path)
                 else {
                     continue;
                 };
-                if extend_def != def {
+                if impl_def != def {
                     continue;
                 }
 
-                for method in &extend.methods {
+                for method in &impl_block.methods {
                     if method.self_param.is_some() || method.name.text != last.text {
                         continue;
                     }

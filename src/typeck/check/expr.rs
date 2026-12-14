@@ -1812,7 +1812,7 @@ mod tests {
     }
 
     #[test]
-    fn self_names_the_enum_inside_an_extend_block() {
+    fn self_names_the_enum_inside_an_impl_block() {
         accepts(
             "enum Shape { unit, circle: f64 }
              impl Shape { fun make() -> Shape { return Self.circle(2.0); } }",

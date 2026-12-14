@@ -385,7 +385,7 @@ force.dot(other_force);    // method call
 
 ### `impl`: adding methods
 
-Unlike in C++ or Java, a struct's methods are not declared in its body. Instead, we use `impl` blocks; the `impl` block extends structs with methods. For non-static methods, the first parameter is always `self`, which may be an immutable borrow (`&self`), a mutable borrow (`&mut self`), or an owned value (`self`). Static methods omit `self` entirely.
+Unlike in C++ or Java, a struct's methods are not declared in its body. Instead, we use `impl` blocks; the `impl` block adds methods to a type. For non-static methods, the first parameter is always `self`, which may be an immutable borrow (`&self`), a mutable borrow (`&mut self`), or an owned value (`self`). Static methods omit `self` entirely.
 
 ```phi
 impl Vector2D {

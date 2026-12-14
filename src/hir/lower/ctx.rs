@@ -202,7 +202,7 @@ impl<'res> LoweringCtx<'res> {
             ast::ItemKind::ImplBlock(e) => {
                 let item_id = self.def_ids[&item.id];
                 let method_ids = self.method_def_ids(&e.methods);
-                Some(self.lower_extend(item.id, item_id, method_ids, e))
+                Some(self.lower_impl_block(item.id, item_id, method_ids, e))
             }
             ast::ItemKind::Error => None,
         }
@@ -317,7 +317,7 @@ impl<'res> LoweringCtx<'res> {
         trait_id
     }
 
-    fn lower_extend(
+    fn lower_impl_block(
         &mut self,
         node_id: NodeId,
         item_id: DefId,
@@ -361,13 +361,13 @@ impl<'res> LoweringCtx<'res> {
                 span: e.span,
             }),
         );
-        let extend_id = ow.finish();
+        let impl_id = ow.finish();
 
         debug_assert_eq!(method_ids.len(), e.methods.len());
         for (f, id) in e.methods.iter().zip(method_ids) {
             self.lower_function(id, f);
         }
-        extend_id
+        impl_id
     }
 
     pub(super) fn finish(self, root_module: DefId) -> Hir {

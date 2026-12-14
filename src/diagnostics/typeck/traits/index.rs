@@ -3,7 +3,7 @@ use crate::diagnostics::codes;
 use crate::driver::source::SrcSpan;
 use crate::session::Session;
 
-pub fn report_extend_trait(session: &Session, span: SrcSpan) {
+pub fn report_impl_trait(session: &Session, span: SrcSpan) {
     session.emit(
         Diagnostic::error("an impl block cannot target a trait", span)
             .with_code(codes::EXTEND_TRAIT)
@@ -12,7 +12,7 @@ pub fn report_extend_trait(session: &Session, span: SrcSpan) {
     );
 }
 
-pub fn report_extend_generic(session: &Session, span: SrcSpan) {
+pub fn report_impl_generic(session: &Session, span: SrcSpan) {
     session.emit(
         Diagnostic::error("an impl block cannot target a generic type parameter", span)
             .with_code(codes::EXTEND_GENERIC)
@@ -20,13 +20,13 @@ pub fn report_extend_generic(session: &Session, span: SrcSpan) {
     );
 }
 
-pub fn report_extend_any(session: &Session, span: SrcSpan) {
+pub fn report_impl_any(session: &Session, span: SrcSpan) {
     session.emit(
         Diagnostic::error("an impl block cannot target `any`", span).with_code(codes::EXTEND_ANY),
     );
 }
 
-pub fn report_extend_dyn(session: &Session, span: SrcSpan) {
+pub fn report_impl_dyn(session: &Session, span: SrcSpan) {
     session.emit(
         Diagnostic::error("an impl block cannot target `dyn Trait`", span)
             .with_code(codes::EXTEND_DYN)
@@ -35,7 +35,7 @@ pub fn report_extend_dyn(session: &Session, span: SrcSpan) {
     );
 }
 
-pub fn report_extend_bare_self(session: &Session, span: SrcSpan) {
+pub fn report_impl_bare_self(session: &Session, span: SrcSpan) {
     session.emit(
         Diagnostic::error("an impl block cannot target `Self`", span)
             .with_code(codes::EXTEND_BARE_SELF)
@@ -43,7 +43,7 @@ pub fn report_extend_bare_self(session: &Session, span: SrcSpan) {
     );
 }
 
-pub fn report_attempt_to_extend_with_non_trait(session: &Session, span: SrcSpan) {
+pub fn report_attempt_to_implement_with_non_trait(session: &Session, span: SrcSpan) {
     session.emit(
         Diagnostic::error("`with` must name a trait", span)
             .with_code(codes::EXTEND_WITH_NON_TRAIT)
@@ -58,10 +58,10 @@ mod tests {
     use crate::testing::session;
 
     #[test]
-    fn extending_bare_self_names_the_missing_concrete_type() {
+    fn implementing_bare_self_names_the_missing_concrete_type() {
         session().clear_diagnostics();
 
-        report_extend_bare_self(session(), SrcSpan::new(0, 1));
+        report_impl_bare_self(session(), SrcSpan::new(0, 1));
 
         assert_eq!(session().messages(), ["an impl block cannot target `Self`"]);
     }

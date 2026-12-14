@@ -126,18 +126,18 @@ impl<'hir> Typeck<'hir> {
         }
     }
 
-    pub fn collect_extend(&mut self, extend: DefId) {
+    pub fn collect_impl_block(&mut self, block: DefId) {
         let hir: &'hir Hir = self.hir;
-        let extend_node = hir.extend(extend);
-        self.collect_generics(&extend_node.impl_generics);
-        self.lower_extend_self_ty(extend_node.self_ty);
-        let trait_generics = extend_node.trait_generics.clone();
+        let impl_node = hir.impl_block(block);
+        self.collect_generics(&impl_node.impl_generics);
+        self.lower_impl_self_ty(impl_node.self_ty);
+        let trait_generics = impl_node.trait_generics.clone();
         let trait_arguments = self.lower_tys(&trait_generics);
         self.check_no_any_args(&trait_generics, &trait_arguments);
         self.check_no_dyn_args(&trait_generics, &trait_arguments);
-        self.self_ty(extend, extend_node.span);
+        self.self_ty(block, impl_node.span);
 
-        let associated_types = extend_node
+        let associated_types = impl_node
             .associated_types
             .iter()
             .map(|definition| definition.ty)
@@ -147,7 +147,7 @@ impl<'hir> Typeck<'hir> {
         }
     }
 
-    fn lower_extend_self_ty(&mut self, self_ty: TyId) {
+    fn lower_impl_self_ty(&mut self, self_ty: TyId) {
         match &self.hir.ty(self_ty).kind {
             HirTyKind::Path { args, .. } => {
                 let args = args.clone();
@@ -230,9 +230,9 @@ impl<'hir> Visitor<'hir> for SignatureCollector<'_, 'hir> {
         visit::walk_trait(self, def_id);
     }
 
-    fn visit_extend(&mut self, def_id: DefId) {
-        self.0.collect_extend(def_id);
-        visit::walk_extend(self, def_id);
+    fn visit_impl_block(&mut self, def_id: DefId) {
+        self.0.collect_impl_block(def_id);
+        visit::walk_impl_block(self, def_id);
     }
 
     fn visit_closure(&mut self, def_id: DefId) {
@@ -310,7 +310,7 @@ mod tests {
     }
 
     #[test]
-    fn extending_a_generic_struct_with_a_reference_argument_is_rejected() {
+    fn implementing_a_generic_struct_with_a_reference_argument_is_rejected() {
         rejects(
             "struct Boxed<T> { value: T }
              impl Boxed<&i32> { fun get(&self) {} }",

@@ -31,21 +31,21 @@ impl<'hir> Typeck<'hir> {
         }
     }
 
-    pub fn check_extend_headers_arity(&mut self) {
-        for block in self.extends.all() {
-            self.check_extend_header_arity(block);
+    pub fn check_impl_header_arities(&mut self) {
+        for block in self.impls.all() {
+            self.check_impl_header_arity(block);
         }
     }
 
-    fn check_extend_header_arity(&mut self, block: DefId) {
-        self.check_extended_type_arity(block);
+    fn check_impl_header_arity(&mut self, block: DefId) {
+        self.check_implemented_type_arity(block);
         self.check_implemented_trait_arity(block);
     }
 
-    /// Checks that the extended type supplies as many arguments as its declaration takes.
-    fn check_extended_type_arity(&mut self, block: DefId) {
+    /// Checks that the implemented type supplies as many arguments as its declaration takes.
+    fn check_implemented_type_arity(&mut self, block: DefId) {
         let self_ty = self.implemented_type(block);
-        let span = self.hir.ty(self.hir.extend(block).self_ty).span;
+        let span = self.hir.ty(self.hir.impl_block(block).self_ty).span;
         if let TyKind::Adt { def, args } = self.tcx.kind(self_ty).clone() {
             self.check_arg_count(def, args.len(), span);
         }
@@ -53,7 +53,7 @@ impl<'hir> Typeck<'hir> {
 
     /// Checks that the `with`-clause trait supplies as many arguments as its declaration takes.
     fn check_implemented_trait_arity(&mut self, block: DefId) {
-        let Some(trait_ref) = self.extends.trait_of(block).cloned() else {
+        let Some(trait_ref) = self.impls.trait_of(block).cloned() else {
             return;
         };
         let span = self.trait_path_span(block);
@@ -105,8 +105,8 @@ mod tests {
 
         let mut checker = checker_through(hir, TypeckStage::Members);
         checker.check_all_bounds_are_traits();
-        checker.check_extend_headers_arity();
-        checker.register_extend_header_bounds();
+        checker.check_impl_header_arities();
+        checker.register_impl_header_bounds();
 
         crate::testing::messages()
     }
@@ -132,7 +132,7 @@ mod tests {
     }
 
     #[test]
-    fn a_bad_bound_on_an_extend_block_is_reported_once() {
+    fn a_bad_bound_on_an_impl_block_is_reported_once() {
         let hir = lower_to_hir(
             "struct Foo {}
              struct Wrap<T> { inner: T }
@@ -201,7 +201,7 @@ mod tests {
     }
 
     #[test]
-    fn an_extend_block_applying_the_wrong_number_of_arguments_is_reported() {
+    fn an_impl_block_applying_the_wrong_number_of_arguments_is_reported() {
         let hir = lower_to_hir(
             "struct Wrap<T> { inner: T }
              impl Wrap<i32, bool> { fun get(&self) {} }",

@@ -35,8 +35,8 @@ pub trait Visitor<'hir>: Sized {
         walk_trait(self, def_id);
     }
 
-    fn visit_extend(&mut self, def_id: DefId) {
-        walk_extend(self, def_id);
+    fn visit_impl_block(&mut self, def_id: DefId) {
+        walk_impl_block(self, def_id);
     }
 
     fn visit_closure(&mut self, def_id: DefId) {
@@ -122,7 +122,7 @@ pub fn walk_item<'hir, V: Visitor<'hir>>(v: &mut V, def_id: DefId) {
         OwnerNode::Struct(_) => v.visit_struct(def_id),
         OwnerNode::Enum(_) => v.visit_enum(def_id),
         OwnerNode::Trait(_) => v.visit_trait(def_id),
-        OwnerNode::ImplBlock(_) => v.visit_extend(def_id),
+        OwnerNode::ImplBlock(_) => v.visit_impl_block(def_id),
         OwnerNode::Closure(_) => v.visit_closure(def_id),
     }
 }
@@ -195,25 +195,25 @@ pub fn walk_trait<'hir, V: Visitor<'hir>>(v: &mut V, def_id: DefId) {
     }
 }
 
-pub fn walk_extend<'hir, V: Visitor<'hir>>(v: &mut V, def_id: DefId) {
-    let OwnerNode::ImplBlock(extend) = v.hir().def(def_id) else {
+pub fn walk_impl_block<'hir, V: Visitor<'hir>>(v: &mut V, def_id: DefId) {
+    let OwnerNode::ImplBlock(impl_block) = v.hir().def(def_id) else {
         unreachable!("root of an ImplBlock owner is always OwnerNode::ImplBlock");
     };
 
-    for &id in &extend.impl_generics {
+    for &id in &impl_block.impl_generics {
         v.visit_generic(id);
     }
 
-    v.visit_ty(extend.self_ty.into());
-    for &id in &extend.trait_generics {
+    v.visit_ty(impl_block.self_ty.into());
+    for &id in &impl_block.trait_generics {
         v.visit_ty(id.into());
     }
 
-    if let Some(path) = &extend.trait_path {
+    if let Some(path) = &impl_block.trait_path {
         v.visit_path(path);
     }
 
-    for &method in &extend.methods {
+    for &method in &impl_block.methods {
         v.visit_nested_owner(method);
     }
 }
@@ -580,9 +580,9 @@ mod tests {
             self.owners.push(def_id);
             walk_trait(self, def_id);
         }
-        fn visit_extend(&mut self, def_id: DefId) {
+        fn visit_impl_block(&mut self, def_id: DefId) {
             self.owners.push(def_id);
-            walk_extend(self, def_id);
+            walk_impl_block(self, def_id);
         }
         fn visit_closure(&mut self, def_id: DefId) {
             self.owners.push(def_id);

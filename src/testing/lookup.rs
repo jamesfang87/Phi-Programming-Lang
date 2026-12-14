@@ -39,14 +39,14 @@ pub fn first_trait(hir: &Hir) -> DefId {
     first_item(hir, "trait", |def| matches!(def, OwnerNode::Trait(_)))
 }
 
-pub fn first_extend(hir: &Hir) -> DefId {
+pub fn first_impl_block(hir: &Hir) -> DefId {
     first_item(hir, "impl block", |def| {
         matches!(def, OwnerNode::ImplBlock(_))
     })
 }
 
-pub fn first_extend_method(hir: &Hir) -> DefId {
-    hir.extend(first_extend(hir)).methods[0]
+pub fn first_impl_method(hir: &Hir) -> DefId {
+    hir.impl_block(first_impl_block(hir)).methods[0]
 }
 
 pub fn find_return(hir: &Hir, def: DefId) -> (HirId, HirId) {
@@ -87,7 +87,7 @@ mod tests {
         ));
         assert!(matches!(hir.def(first_trait(&hir)), OwnerNode::Trait(_)));
         assert!(matches!(
-            hir.def(first_extend(&hir)),
+            hir.def(first_impl_block(&hir)),
             OwnerNode::ImplBlock(_)
         ));
         assert!(matches!(
@@ -95,7 +95,7 @@ mod tests {
             OwnerNode::Function(_)
         ));
         assert!(matches!(
-            hir.def(first_extend_method(&hir)),
+            hir.def(first_impl_method(&hir)),
             OwnerNode::Function(_)
         ));
     }

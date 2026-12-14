@@ -643,7 +643,7 @@ fn dyn_on_a_struct_errors() {
 }
 
 #[test]
-fn self_resolves_to_each_of_struct_enum_trait_and_extend() {
+fn self_resolves_to_each_of_struct_enum_trait_and_impl_block() {
     let ast = ast_from("fun main() {}");
     let table = SymbolTable::new(crate::testing::session(), &ast);
     let mut r = Resolver::new(crate::testing::session(), table, ast.root_id());
@@ -688,7 +688,7 @@ fn a_type_named_outright_is_not_recorded_as_self_ty() {
 }
 
 #[test]
-fn self_resolves_to_a_primitive_inside_a_primitive_extend_block() {
+fn self_resolves_to_a_primitive_inside_a_primitive_impl_block() {
     let ast = ast_from("impl i32 { fun f(x: Self) {} }");
     let (_, diags) = with_diags(|| resolve(crate::testing::session(), &ast));
     assert!(
@@ -800,11 +800,11 @@ fn find_item(ast: &Ast, pred: impl Fn(&ItemKind) -> bool) -> &Item {
         .expect("expected the fixture to declare a matching item")
 }
 
-fn extend_item_id(ast: &Ast) -> NodeId {
+fn impl_item_id(ast: &Ast) -> NodeId {
     find_item(ast, |kind| matches!(kind, ItemKind::ImplBlock(_))).id
 }
 
-fn extend_self_ty_id(ast: &Ast) -> NodeId {
+fn impl_self_ty_id(ast: &Ast) -> NodeId {
     let ItemKind::ImplBlock(e) =
         &find_item(ast, |kind| matches!(kind, ItemKind::ImplBlock(_))).kind
     else {
@@ -862,11 +862,11 @@ fn x_use_and_binding(ast: &Ast) -> (NodeId, NodeId) {
 }
 
 #[test]
-fn an_extend_blocks_two_paths_are_told_apart_by_what_they_name() {
+fn an_impl_blocks_two_paths_are_told_apart_by_what_they_name() {
     let ast = ast_from_files(&["module app; struct Vec2 {} trait Show {} impl Vec2 with Show {}"]);
     let r = resolve(crate::testing::session(), &ast);
-    let item = extend_item_id(&ast);
-    let self_ty = extend_self_ty_id(&ast);
+    let item = impl_item_id(&ast);
+    let self_ty = impl_self_ty_id(&ast);
     assert!(matches!(
         r.get(self_ty, &path(&["Vec2"])),
         Some(Res::Type(TypeRes::Def(TyDefRes::Struct(_))))
@@ -878,10 +878,10 @@ fn an_extend_blocks_two_paths_are_told_apart_by_what_they_name() {
 }
 
 #[test]
-fn an_extend_blocks_two_identical_paths_conflict_and_only_the_adt_path_is_recorded() {
+fn an_impl_blocks_two_identical_paths_conflict_and_only_the_adt_path_is_recorded() {
     let ast = ast_from_files(&["module app; struct Vec2 {} impl Vec2 with Vec2 {}"]);
-    let item = extend_item_id(&ast);
-    let self_ty = extend_self_ty_id(&ast);
+    let item = impl_item_id(&ast);
+    let self_ty = impl_self_ty_id(&ast);
     let (r, diags) = with_diags(|| resolve(crate::testing::session(), &ast));
     assert!(
         diags.iter().any(|d| d
@@ -959,7 +959,7 @@ fn a_match_arm_guard_does_not_leak_its_own_scope() {
 }
 
 #[test]
-fn a_generic_is_visible_in_a_method_of_the_extend_block_that_declares_it() {
+fn a_generic_is_visible_in_a_method_of_the_impl_block_that_declares_it() {
     let ast = ast_from_files(&[
         "module app; struct S {} impl<T> S { fun get(self) -> T { let x = 1; } }",
     ]);
@@ -1098,7 +1098,7 @@ fn dyn_on_a_non_trait_records_err() {
 }
 
 #[test]
-fn an_extends_unresolved_adt_path_suppresses_the_self_diagnostic() {
+fn an_impl_blocks_unresolved_adt_path_suppresses_the_self_diagnostic() {
     let ast = ast_from_files(&["module app; impl Nope { fun f(&self) -> Self {} }"]);
     let (r, diags) = with_diags(|| resolve(crate::testing::session(), &ast));
     let diags = non_lang_item_diags(&diags);

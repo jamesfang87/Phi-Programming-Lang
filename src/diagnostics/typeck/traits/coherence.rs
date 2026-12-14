@@ -7,11 +7,11 @@ use crate::driver::source::SrcSpan;
 use crate::hir::Hir;
 use crate::typeck::traits::collect::ImplHeader;
 
-fn extend_span(hir: &Hir, header: &ImplHeader) -> SrcSpan {
-    hir.extend(header.def).span
+fn impl_header_span(hir: &Hir, header: &ImplHeader) -> SrcSpan {
+    hir.impl_block(header.def).span
 }
 
-pub fn report_conflicting_extends(
+pub fn report_conflicting_impl_blocks(
     hir: &Hir,
     cx: DisplayCtx<'_>,
     first: &ImplHeader,
@@ -29,12 +29,12 @@ pub fn report_conflicting_extends(
                 get_name_of_trait(cx.session(), hir, trait_ref.def),
                 cx.show(second.self_ty)
             ),
-            extend_span(hir, second),
+            impl_header_span(hir, second),
         )
         .with_code(codes::CONFLICTING_EXTENDS)
         .with_label("conflicting implementation")
         .with_secondary(
-            extend_span(hir, first),
+            impl_header_span(hir, first),
             format!("`{}` is already implemented here", cx.show(first.self_ty)),
         ),
     );
@@ -54,12 +54,12 @@ pub fn report_duplicate_method(
                 cx.resolve(name),
                 cx.show(second.self_ty)
             ),
-            extend_span(hir, second),
+            impl_header_span(hir, second),
         )
         .with_code(codes::DUPLICATE_METHOD)
         .with_label(format!("duplicate definition of `{}`", cx.resolve(name)))
         .with_secondary(
-            extend_span(hir, first),
+            impl_header_span(hir, first),
             format!(
                 "`{}` already gets a method named `{}` here",
                 cx.show(first.self_ty),

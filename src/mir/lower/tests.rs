@@ -13,9 +13,7 @@ use crate::mir::{
 use crate::nameres;
 use crate::nameres::PrimTy;
 use crate::parser::Parser;
-use crate::testing::{
-    OPS_PREAMBLE, first_extend_method, first_function, first_struct, lower_to_hir,
-};
+use crate::testing::{OPS_PREAMBLE, first_function, first_impl_method, first_struct, lower_to_hir};
 use crate::typeck::results::TypeResolutions;
 use crate::typeck::ty::TyKind;
 use crate::typeck::ty::ctx::TyCtx;
@@ -297,7 +295,7 @@ fn a_method_call_lowers_to_a_call_terminator() {
          fun f(r: &Rectangle) -> f64 { return r.area(); }",
     );
     let body = first_function_body(&program, &hir);
-    let method_def = first_extend_method(&hir);
+    let method_def = first_impl_method(&hir);
     let calls = body
         .basic_blocks
         .iter()
