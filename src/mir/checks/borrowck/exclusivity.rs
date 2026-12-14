@@ -38,7 +38,7 @@ fn check_body(session: &Session, body: &Body, body_lifetimes: &Lifetimes) {
             check_statement(
                 session,
                 body,
-                &body_lifetimes.aliases,
+                body_lifetimes.aliases(),
                 &live_at_point[stmt_index],
                 &live_at_point[stmt_index + 1],
                 stmt,
@@ -47,7 +47,7 @@ fn check_body(session: &Session, body: &Body, body_lifetimes: &Lifetimes) {
         check_terminator(
             session,
             body,
-            &body_lifetimes.aliases,
+            body_lifetimes.aliases(),
             &live_at_point[block.statements.len()],
             &block.terminator,
         );
@@ -60,7 +60,7 @@ fn compute_live_aliases_by_point(
     lifetimes: &Lifetimes,
 ) -> Vec<HashSet<AliasId>> {
     let mut live_at = vec![HashSet::new(); block.statements.len() + 1];
-    if let Some(ranges) = lifetimes.live_ranges.get(&id) {
+    if let Some(ranges) = lifetimes.live_ranges_in(id) {
         for (&alias_id, range) in ranges {
             for point in range.clone() {
                 live_at[point].insert(alias_id);

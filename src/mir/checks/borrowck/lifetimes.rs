@@ -31,8 +31,18 @@ pub struct Alias {
 
 #[derive(Default, Debug)]
 pub struct Lifetimes {
-    pub aliases: HashMap<AliasId, Alias>,
-    pub live_ranges: HashMap<BasicBlock, HashMap<AliasId, Range<usize>>>,
+    aliases: HashMap<AliasId, Alias>,
+    live_ranges: HashMap<BasicBlock, HashMap<AliasId, Range<usize>>>,
+}
+
+impl Lifetimes {
+    pub fn aliases(&self) -> &HashMap<AliasId, Alias> {
+        &self.aliases
+    }
+
+    pub fn live_ranges_in(&self, block: BasicBlock) -> Option<&HashMap<AliasId, Range<usize>>> {
+        self.live_ranges.get(&block)
+    }
 }
 
 pub type LifetimesMap = HashMap<(DefId, Option<AnyMode>), Lifetimes>;

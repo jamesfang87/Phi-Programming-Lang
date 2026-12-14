@@ -18,9 +18,9 @@ pub fn check(session: &Session, tcx: &TyCtx, mir: &Mir, lifetimes: &LifetimesMap
 }
 
 fn check_body(session: &Session, tcx: &TyCtx, body: &Body, lifetimes: &Lifetimes) {
-    let tainted = compute_tainted_locals(tcx, body, &lifetimes.aliases);
+    let tainted = compute_tainted_locals(tcx, body, lifetimes.aliases());
 
-    for alias in lifetimes.aliases.values() {
+    for alias in lifetimes.aliases().values() {
         if !alias
             .attached
             .iter()
@@ -28,7 +28,7 @@ fn check_body(session: &Session, tcx: &TyCtx, body: &Body, lifetimes: &Lifetimes
         {
             continue;
         }
-        if reaches_local(body, &lifetimes.aliases, &tainted, &alias.register) {
+        if reaches_local(body, lifetimes.aliases(), &tainted, &alias.register) {
             report_returned_local_reference(
                 session,
                 find_local_name(body, &alias.register),
