@@ -314,119 +314,78 @@ impl<'s> Parser<'s> {
             .boxed()
     }
 
-    pub fn item_parser<'a>(&'a self) -> BoxedP<'a, ParsedItem> {
-        let ident = self.ident_parser();
-        let (expr, block) = self.expr_and_block_parsers();
-        let type_p = self.type_parser_with_expr(expr);
-
-        let visibility = self.visibility_parser();
-
-        let generic = self.generic_parser(ident.clone(), type_p.clone());
-
-        let generics = generic
-            .separated_by(self.kind(TokenKind::Comma))
-            .allow_trailing()
-            .collect::<Vec<_>>();
-
-        let param = self.param_parser(ident.clone(), type_p.clone());
-
-        let params = param
-            .separated_by(self.kind(TokenKind::Comma))
-            .allow_trailing()
-            .collect::<Vec<_>>();
-
-        let self_param = self.self_param_parser();
-
-        let receiver_and_params = choice((
-            self_param
-                .clone()
-                .then_ignore(self.kind(TokenKind::Comma))
-                .then(params.clone())
-                .map(|(receiver, params)| (Some(receiver), params)),
-            self_param
-                .clone()
-                .map(|receiver| (Some(receiver), Vec::new())),
-            params.clone().map(|params| (None, params)),
-        ))
-        .boxed();
-
-        let ret_ty = self
-            .kind(TokenKind::Arrow)
-            .ignore_then(type_p.clone())
-            .or_not();
-
-        let function_decl = |allow_no_impl: bool| {
-            visibility
-                .clone()
-                .then(self.kind(TokenKind::FunKw))
-                .then(ident.clone())
-                .then(
-                    self.kind(TokenKind::OpenAngle)
-                        .ignore_then(generics.clone())
-                        .then_ignore(self.kind(TokenKind::CloseAngle))
-                        .or_not(),
-                )
-                .then_ignore(self.kind(TokenKind::OpenParen))
-                .then(receiver_and_params.clone())
-                .then_ignore(self.kind(TokenKind::CloseParen))
-                .then(ret_ty.clone())
-                .then(if allow_no_impl {
-                    choice((
-                        block.clone().map(|b: Block| (Some(b), None::<Token>)),
-                        self.kind(TokenKind::Semicolon)
-                            .map(|semi| (None, Some(semi))),
-                    ))
-                    .boxed()
-                } else {
-                    block
-                        .clone()
-                        .map(|b: Block| (Some(b), None::<Token>))
-                        .boxed()
-                })
-                .map(
-                    |(
-                        (((((vis, fun_tok), name), generics), (self_param, params)), ret),
-                        (body, semi),
-                    )| {
-                        let begin = vis.1.map_or(fun_tok.span, |pub_tok| pub_tok.span);
-                        let end = body
-                            .as_ref()
-                            .map(|b| b.span)
-                            .or_else(|| semi.as_ref().map(|t| t.span))
-                            .unwrap_or(name.span);
-                        let span = begin.merge(end);
-
-                        Function {
-                            id: self.session.next_node_id(),
-                            visibility: vis.0,
-                            name,
-                            generics: generics.unwrap_or_default(),
-                            self_param,
-                            params,
-                            ret,
-                            block: body,
-                            span,
-                        }
-                    },
-                )
-                .boxed()
-        };
-
-        let field = self.field_parser(ident.clone(), type_p.clone());
-
-        let fields = field
+    #[allow(clippy::too_many_arguments)]
+    fn function_decl_parser<'a>(
+        &'a self,
+        visibility: BoxedP<'a, (Visibility, Option<Token>)>,
+        ident: BoxedP<'a, Ident>,
+        generics: BoxedP<'a, Vec<Generic>>,
+        receiver_and_params: BoxedP<'a, (Option<SelfParam>, Vec<Param>)>,
+        ret_ty: BoxedP<'a, Option<Ty>>,
+        block: BoxedP<'a, Block>,
+        allow_no_impl: bool,
+    ) -> BoxedP<'a, Function> {
+        visibility
             .clone()
-            .separated_by(self.kind(TokenKind::Comma))
-            .allow_trailing()
-            .collect::<Vec<_>>();
+            .then(self.kind(TokenKind::FunKw))
+            .then(ident.clone())
+            .then(
+                self.kind(TokenKind::OpenAngle)
+                    .ignore_then(generics.clone())
+                    .then_ignore(self.kind(TokenKind::CloseAngle))
+                    .or_not(),
+            )
+            .then_ignore(self.kind(TokenKind::OpenParen))
+            .then(receiver_and_params.clone())
+            .then_ignore(self.kind(TokenKind::CloseParen))
+            .then(ret_ty.clone())
+            .then(if allow_no_impl {
+                choice((
+                    block.clone().map(|b: Block| (Some(b), None::<Token>)),
+                    self.kind(TokenKind::Semicolon)
+                        .map(|semi| (None, Some(semi))),
+                ))
+                .boxed()
+            } else {
+                block
+                    .clone()
+                    .map(|b: Block| (Some(b), None::<Token>))
+                    .boxed()
+            })
+            .map(
+                |(
+                    (((((vis, fun_tok), name), generics), (self_param, params)), ret),
+                    (body, semi),
+                )| {
+                    let begin = vis.1.map_or(fun_tok.span, |pub_tok| pub_tok.span);
+                    let end = body
+                        .as_ref()
+                        .map(|b| b.span)
+                        .or_else(|| semi.as_ref().map(|t| t.span))
+                        .unwrap_or(name.span);
+                    let span = begin.merge(end);
 
-        let struct_decl = self.struct_decl_parser(
-            visibility.clone(),
-            ident.clone(),
-            generics.clone().boxed(),
-            fields.clone().boxed(),
-        );
+                    Function {
+                        id: self.session.next_node_id(),
+                        visibility: vis.0,
+                        name,
+                        generics: generics.unwrap_or_default(),
+                        self_param,
+                        params,
+                        ret,
+                        block: body,
+                        span,
+                    }
+                },
+            )
+            .boxed()
+    }
 
+    fn variants_parser<'a>(
+        &'a self,
+        ident: BoxedP<'a, Ident>,
+        type_p: BoxedP<'a, Ty>,
+    ) -> BoxedP<'a, Vec<Variant>> {
         let regular_payload = ident
             .clone()
             .then(
@@ -499,16 +458,89 @@ impl<'s> Parser<'s> {
             })
             .boxed();
 
-        let variant = choice((record_payload, regular_payload))
+        choice((record_payload, regular_payload))
+            .separated_by(self.kind(TokenKind::Comma))
+            .allow_trailing()
+            .collect::<Vec<_>>()
+            .boxed()
+    }
+
+    pub fn item_parser<'a>(&'a self) -> BoxedP<'a, ParsedItem> {
+        let ident = self.ident_parser();
+        let (expr, block) = self.expr_and_block_parsers();
+        let type_p = self.type_parser_with_expr(expr);
+
+        let visibility = self.visibility_parser();
+
+        let generic = self.generic_parser(ident.clone(), type_p.clone());
+
+        let generics = generic
             .separated_by(self.kind(TokenKind::Comma))
             .allow_trailing()
             .collect::<Vec<_>>();
+
+        let param = self.param_parser(ident.clone(), type_p.clone());
+
+        let params = param
+            .separated_by(self.kind(TokenKind::Comma))
+            .allow_trailing()
+            .collect::<Vec<_>>();
+
+        let self_param = self.self_param_parser();
+
+        let receiver_and_params = choice((
+            self_param
+                .clone()
+                .then_ignore(self.kind(TokenKind::Comma))
+                .then(params.clone())
+                .map(|(receiver, params)| (Some(receiver), params)),
+            self_param
+                .clone()
+                .map(|receiver| (Some(receiver), Vec::new())),
+            params.clone().map(|params| (None, params)),
+        ))
+        .boxed();
+
+        let ret_ty = self
+            .kind(TokenKind::Arrow)
+            .ignore_then(type_p.clone())
+            .or_not()
+            .boxed();
+
+        let function_decl = |allow_no_impl: bool| {
+            self.function_decl_parser(
+                visibility.clone(),
+                ident.clone(),
+                generics.clone().boxed(),
+                receiver_and_params.clone(),
+                ret_ty.clone(),
+                block.clone(),
+                allow_no_impl,
+            )
+        };
+
+        let field = self.field_parser(ident.clone(), type_p.clone());
+
+        let fields = field
+            .clone()
+            .separated_by(self.kind(TokenKind::Comma))
+            .allow_trailing()
+            .collect::<Vec<_>>();
+
+        let struct_decl = self.struct_decl_parser(
+            visibility.clone(),
+            ident.clone(),
+            generics.clone().boxed(),
+            fields.clone().boxed(),
+        );
+
+        let variant = self.variants_parser(ident.clone(), type_p.clone());
 
         let enum_decl = self.enum_decl_parser(
             visibility.clone(),
             ident.clone(),
             generics.clone().boxed(),
-            variant.boxed(),
+            variant,
         );
 
         let associated_type_decl = self
