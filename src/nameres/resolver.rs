@@ -57,6 +57,31 @@ impl<'ast> Resolver<'ast> {
         }
     }
 
+    fn within_scope<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        self.table.push_scope();
+        let result = f(self);
+        self.table.pop_scope();
+        result
+    }
+
+    fn within_generics<R>(
+        &mut self,
+        generics: &'ast [Generic],
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.push_generics(generics);
+        let result = f(self);
+        self.table.pop_generics();
+        result
+    }
+
+    fn within_self_type<R>(&mut self, ty: TypeRes, f: impl FnOnce(&mut Self) -> R) -> R {
+        self.table.insert_self(ty);
+        let result = f(self);
+        self.table.pop_self();
+        result
+    }
+
     fn push_generics(&mut self, generics: &'ast [Generic]) {
         self.table.push_generics();
         for g in generics {
@@ -192,67 +217,56 @@ impl<'ast> Visitor<'ast> for Resolver<'ast> {
     }
 
     fn visit_function(&mut self, f: &'ast Function) {
-        self.push_generics(&f.generics);
+        self.within_generics(&f.generics, |r| {
+            for p in &f.params {
+                r.visit_param(p);
+            }
+            if let Some(ret) = &f.ret {
+                r.visit_ty(ret);
+            }
 
-        for p in &f.params {
-            self.visit_param(p);
-        }
-        if let Some(ret) = &f.ret {
-            self.visit_ty(ret);
-        }
-
-        self.table.push_scope();
-        if let Some(self_param) = &f.self_param {
-            self.table.insert_local(
-                ident_for_lowercase_self(self.session, self_param.span),
-                LocalRes::SelfParam(self_param.id),
-            );
-        }
-        for p in &f.params {
-            self.table.insert_local(p.name, LocalRes::Param(p.id));
-        }
-        if let Some(block) = &f.block {
-            self.visit_block(block);
-        }
-        self.table.pop_scope();
-
-        self.table.pop_generics();
+            r.within_scope(|r| {
+                if let Some(self_param) = &f.self_param {
+                    r.table.insert_local(
+                        ident_for_lowercase_self(r.session, self_param.span),
+                        LocalRes::SelfParam(self_param.id),
+                    );
+                }
+                for p in &f.params {
+                    r.table.insert_local(p.name, LocalRes::Param(p.id));
+                }
+                if let Some(block) = &f.block {
+                    r.visit_block(block);
+                }
+            });
+        });
     }
 
     fn visit_struct(&mut self, s: &'ast Struct) {
         let item_id = self
             .current_item
             .expect("visit_struct is reached only through visit_item, which sets current_item");
-        self.table
-            .insert_self(TypeRes::Def(TyDefRes::Struct(item_id)));
-        self.push_generics(&s.generics);
-        visit::walk_struct(self, s);
-        self.table.pop_generics();
-        self.table.pop_self();
+        self.within_self_type(TypeRes::Def(TyDefRes::Struct(item_id)), |r| {
+            r.within_generics(&s.generics, |r| visit::walk_struct(r, s));
+        });
     }
 
     fn visit_enum(&mut self, e: &'ast Enum) {
         let item_id = self
             .current_item
             .expect("visit_enum is reached only through visit_item, which sets current_item");
-        self.table
-            .insert_self(TypeRes::Def(TyDefRes::Enum(item_id)));
-        self.push_generics(&e.generics);
-        visit::walk_enum(self, e);
-        self.table.pop_generics();
-        self.table.pop_self();
+        self.within_self_type(TypeRes::Def(TyDefRes::Enum(item_id)), |r| {
+            r.within_generics(&e.generics, |r| visit::walk_enum(r, e));
+        });
     }
 
     fn visit_trait(&mut self, t: &'ast Trait) {
         let item_id = self
             .current_item
             .expect("visit_trait is reached only through visit_item, which sets current_item");
-        self.table
-            .insert_self(TypeRes::Def(TyDefRes::Trait(item_id)));
-        self.push_generics(&t.generics);
-        visit::walk_trait(self, t);
-        self.table.pop_generics();
-        self.table.pop_self();
+        self.within_self_type(TypeRes::Def(TyDefRes::Trait(item_id)), |r| {
+            r.within_generics(&t.generics, |r| visit::walk_trait(r, t));
+        });
     }
 
     fn visit_impl_block(&mut self, e: &'ast ImplBlock) {
@@ -260,68 +274,67 @@ impl<'ast> Visitor<'ast> for Resolver<'ast> {
             .current_item
             .expect("visit_impl_block is reached only through visit_item, which sets current_item");
 
-        self.push_generics(&e.impl_generics);
+        self.within_generics(&e.impl_generics, |r| {
+            if let Some(trait_path) = &e.trait_path {
+                let self_ty_names_itself = match &e.self_ty.kind {
+                    TyKind::Path { path, .. } => path == trait_path,
+                    _ => false,
+                };
+                if self_ty_names_itself {
+                    report_self_impl(
+                        r.session,
+                        *trait_path
+                            .segments
+                            .last()
+                            .expect("a path always has at least one segment"),
+                    );
+                } else {
+                    let trait_res = r.table.lookup_type_path(r.current_module, trait_path);
+                    r.results.record(item_id, trait_path.clone(), trait_res);
+                }
+            }
 
-        if let Some(trait_path) = &e.trait_path {
-            let self_ty_names_itself = match &e.self_ty.kind {
-                TyKind::Path { path, .. } => path == trait_path,
+            r.visit_ty(&e.self_ty);
+            let self_res = match &e.self_ty.kind {
+                TyKind::Path { path, .. } => r.results.get(e.self_ty.id, path),
+                TyKind::SelfTy => r
+                    .results
+                    .get(e.self_ty.id, &Path::self_kw(r.session, e.self_ty.span)),
+                _ => None,
+            };
+
+            let pushed_self = match self_res {
+                Some(Res::Type(ty @ (TypeRes::Def(_) | TypeRes::Prim(_)))) => {
+                    r.table.insert_self(ty);
+                    true
+                }
+                Some(Res::Err) => {
+                    r.table.insert_self_unresolved();
+                    true
+                }
+                None if !matches!(e.self_ty.kind, TyKind::Path { .. }) => {
+                    r.table.insert_self_unresolved();
+                    true
+                }
                 _ => false,
             };
-            if self_ty_names_itself {
-                report_self_impl(
-                    self.session,
-                    *trait_path
-                        .segments
-                        .last()
-                        .expect("a path always has at least one segment"),
-                );
-            } else {
-                let trait_res = self.table.lookup_type_path(self.current_module, trait_path);
-                self.results.record(item_id, trait_path.clone(), trait_res);
-            }
-        }
 
-        self.visit_ty(&e.self_ty);
-        let self_res = match &e.self_ty.kind {
-            TyKind::Path { path, .. } => self.results.get(e.self_ty.id, path),
-            TyKind::SelfTy => self
-                .results
-                .get(e.self_ty.id, &Path::self_kw(self.session, e.self_ty.span)),
-            _ => None,
-        };
+            if let Some(generics) = &e.trait_generics {
+                for ty in generics {
+                    r.visit_ty(ty);
+                }
+            }
+            for associated in &e.associated_types {
+                r.visit_ty(&associated.ty);
+            }
+            for m in &e.methods {
+                r.visit_function(m);
+            }
 
-        let pushed_self = match self_res {
-            Some(Res::Type(ty @ (TypeRes::Def(_) | TypeRes::Prim(_)))) => {
-                self.table.insert_self(ty);
-                true
+            if pushed_self {
+                r.table.pop_self();
             }
-            Some(Res::Err) => {
-                self.table.insert_self_unresolved();
-                true
-            }
-            None if !matches!(e.self_ty.kind, TyKind::Path { .. }) => {
-                self.table.insert_self_unresolved();
-                true
-            }
-            _ => false,
-        };
-
-        if let Some(generics) = &e.trait_generics {
-            for ty in generics {
-                self.visit_ty(ty);
-            }
-        }
-        for associated in &e.associated_types {
-            self.visit_ty(&associated.ty);
-        }
-        for m in &e.methods {
-            self.visit_function(m);
-        }
-
-        if pushed_self {
-            self.table.pop_self();
-        }
-        self.table.pop_generics();
+        });
     }
 
     //------------------------------------------------------------------------
@@ -437,9 +450,7 @@ impl<'ast> Visitor<'ast> for Resolver<'ast> {
                 return;
             }
             ExprKind::IfLet { .. } => {
-                self.table.push_scope();
-                visit::walk_expr(self, expr);
-                self.table.pop_scope();
+                self.within_scope(|r| visit::walk_expr(r, expr));
                 return;
             }
             _ => {}
@@ -448,23 +459,17 @@ impl<'ast> Visitor<'ast> for Resolver<'ast> {
     }
 
     fn visit_block(&mut self, block: &'ast Block) {
-        self.table.push_scope();
-        visit::walk_block(self, block);
-        self.table.pop_scope();
+        self.within_scope(|r| visit::walk_block(r, block));
     }
 
     fn visit_arm(&mut self, arm: &'ast Arm) {
-        self.table.push_scope();
-        visit::walk_arm(self, arm);
-        self.table.pop_scope();
+        self.within_scope(|r| visit::walk_arm(r, arm));
     }
 
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         match &stmt.kind {
             StmtKind::While { .. } | StmtKind::WhileLet { .. } | StmtKind::For { .. } => {
-                self.table.push_scope();
-                visit::walk_stmt(self, stmt);
-                self.table.pop_scope();
+                self.within_scope(|r| visit::walk_stmt(r, stmt));
             }
             _ => visit::walk_stmt(self, stmt),
         }
@@ -490,9 +495,7 @@ impl<'ast> Visitor<'ast> for Resolver<'ast> {
         ret: Option<&'ast Ty>,
         body: &'ast Expr,
     ) {
-        self.table.push_scope();
-        visit::walk_closure(self, params, ret, body);
-        self.table.pop_scope();
+        self.within_scope(|r| visit::walk_closure(r, params, ret, body));
     }
 
     fn visit_closure_param(&mut self, p: &'ast ClosureParam) {

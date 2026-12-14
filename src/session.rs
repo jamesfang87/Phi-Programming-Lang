@@ -122,6 +122,11 @@ impl Session {
         self.interner.borrow().resolve(symbol)
     }
 
+    #[cfg(test)]
+    pub fn clear_interner(&self) {
+        self.interner.borrow_mut().clear();
+    }
+
     // ---------------------------------------------------------------
     // Diagnostics
     // ---------------------------------------------------------------

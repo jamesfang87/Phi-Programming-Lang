@@ -1,6 +1,5 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::ops::ControlFlow;
 
 use crate::nameres::PrimTy;
@@ -31,20 +30,14 @@ impl Unifier {
         }
     }
 
-    pub fn find_deep(&mut self, tcx: &mut TyCtx, ty: Ty) -> Ty {
+    pub fn find_deep(&self, tcx: &mut TyCtx, ty: Ty) -> Ty {
         visitor::fold_ty(tcx, ty, &mut |tcx, ty| {
             let root = self.find_shallow(ty);
             (root != ty).then(|| self.find_deep(tcx, root))
         })
     }
 
-    fn find_shallow(&mut self, ty: Ty) -> Ty {
-        if let Entry::Vacant(e) = self.parents.entry(ty) {
-            e.insert(ty);
-            self.sizes.insert(ty, 1);
-            return ty;
-        }
-
+    fn find_shallow(&self, ty: Ty) -> Ty {
         let mut current = ty;
         while let Some(&parent) = self.parents.get(&current) {
             if parent == current {
@@ -52,16 +45,7 @@ impl Unifier {
             }
             current = parent;
         }
-        let root = current;
-
-        let mut current = ty;
-        while current != root {
-            let parent = self.parents[&current];
-            self.parents.insert(current, root);
-            current = parent;
-        }
-
-        root
+        current
     }
 
     pub fn unify(&mut self, tcx: &TyCtx, expected: Ty, found: Ty) -> Result<(), UnifyError> {
@@ -126,14 +110,18 @@ impl Unifier {
             Ordering::Less => Some((u, t)),
             Ordering::Greater => Some((t, u)),
             Ordering::Equal if constraint(tcx, t) == Constraint::Concrete => None,
-            Ordering::Equal if self.sizes[&t] < self.sizes[&u] => Some((u, t)),
+            Ordering::Equal if self.size_of(t) < self.size_of(u) => Some((u, t)),
             Ordering::Equal => Some((t, u)),
         }
     }
 
+    fn size_of(&self, ty: Ty) -> u32 {
+        self.sizes.get(&ty).copied().unwrap_or(1)
+    }
+
     fn merge_classes(&mut self, root: Ty, child: Ty) {
-        self.sizes
-            .insert(root, self.sizes[&root] + self.sizes[&child]);
+        let size = self.size_of(root) + self.size_of(child);
+        self.sizes.insert(root, size);
         self.parents.insert(child, root);
     }
 
@@ -142,8 +130,8 @@ impl Unifier {
     }
 
     fn decompose(&self, tcx: &TyCtx, t: Ty, u: Ty) -> Result<Vec<(Ty, Ty)>, UnifyError> {
-        debug_assert_eq!(self.parents.get(&t), Some(&t));
-        debug_assert_eq!(self.parents.get(&u), Some(&u));
+        debug_assert_eq!(self.find_shallow(t), t);
+        debug_assert_eq!(self.find_shallow(u), u);
 
         if let Some(components) = self.decompose_inference_variables(tcx, t, u) {
             return components;
@@ -203,7 +191,7 @@ fn expect_float(prim: PrimTy, var: Ty, found: Ty) -> Result<Vec<(Ty, Ty)>, Unify
 }
 
 struct OccursCheck<'a> {
-    unifier: &'a mut Unifier,
+    unifier: &'a Unifier,
     var: Ty,
 }
 
@@ -288,7 +276,7 @@ mod tests {
         let mut tcx = TyCtx::new();
         let var = tcx.next_infer_var();
         let open = tcx.mk_tuple(vec![var]);
-        let mut unifier = Unifier::new();
+        let unifier = Unifier::new();
 
         assert_eq!(unifier.find_deep(&mut tcx, var), var);
         assert_eq!(unifier.find_deep(&mut tcx, open), open);

@@ -791,7 +791,9 @@ impl<'ast> SymbolTable<'ast> {
     }
 
     pub fn pop_scope(&mut self) {
-        self.local_scopes.pop();
+        self.local_scopes
+            .pop()
+            .expect("pop_scope called without a matching push_scope");
     }
 
     pub fn insert_local(&mut self, name: Ident, local: LocalRes) {
@@ -815,7 +817,9 @@ impl<'ast> SymbolTable<'ast> {
     }
 
     pub fn pop_generics(&mut self) {
-        self.generic_scopes.pop();
+        self.generic_scopes
+            .pop()
+            .expect("pop_generics called without a matching push_generics");
     }
 
     pub fn insert_generic(&mut self, name: Symbol, ty: TypeRes) {
@@ -849,7 +853,9 @@ impl<'ast> SymbolTable<'ast> {
     }
 
     pub fn pop_self(&mut self) {
-        self.self_scopes.pop();
+        self.self_scopes
+            .pop()
+            .expect("pop_self called without a matching self scope");
     }
 
     /// Returns the current self entry if present and None if not

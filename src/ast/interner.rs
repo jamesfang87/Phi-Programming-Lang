@@ -38,6 +38,11 @@ impl Interner {
     pub fn resolve(&self, sym: Symbol) -> &'static str {
         self.strings[sym.id() as usize]
     }
+
+    pub fn clear(&mut self) {
+        self.strings.clear();
+        self.lookup.clear();
+    }
 }
 
 #[cfg(test)]
