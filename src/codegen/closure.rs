@@ -181,7 +181,7 @@ fn get_or_build_thunk<'ctx>(
     sret: bool,
 ) -> FunctionValue<'ctx> {
     let name = format!("fun.thunk.{}", function.get_name().to_string_lossy());
-    if let Some(&thunk) = cx.fun_thunks.borrow().get(&name) {
+    if let Some(&thunk) = cx.fun_thunks.get(&name) {
         return thunk;
     }
 
@@ -209,7 +209,7 @@ fn declare_thunk<'ctx>(
     let thunk = cx
         .module
         .add_function(name, thunk_ty, Some(inkwell::module::Linkage::Internal));
-    cx.fun_thunks.borrow_mut().insert(name.to_string(), thunk);
+    cx.fun_thunks.insert(name.to_string(), thunk);
     thunk
 }
 

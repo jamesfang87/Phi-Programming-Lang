@@ -27,13 +27,13 @@ pub fn classify_abi(tcx: &TyCtx, ty: Ty) -> AbiClass {
 }
 
 pub fn llvm_type<'ctx>(
-    cx: &CodegenCtx<'ctx>,
+    cx: &mut CodegenCtx<'ctx>,
     tcx: &mut TyCtx,
     mir: &Mir,
     ty: Ty,
 ) -> BasicTypeEnum<'ctx> {
-    if let Some(cached) = cx.types.borrow().get(&ty) {
-        return *cached;
+    if let Some(&cached) = cx.types.get(&ty) {
+        return cached;
     }
 
     let computed = match tcx.kind(ty).clone() {
@@ -56,7 +56,7 @@ pub fn llvm_type<'ctx>(
         other => unreachable!("no LLVM representation for {other:?} at codegen time"),
     };
 
-    cx.types.borrow_mut().insert(ty, computed);
+    cx.types.insert(ty, computed);
     computed
 }
 
@@ -96,7 +96,7 @@ fn fat_pointer_type<'ctx>(cx: &CodegenCtx<'ctx>) -> BasicTypeEnum<'ctx> {
 }
 
 fn struct_llvm_type<'ctx>(
-    cx: &CodegenCtx<'ctx>,
+    cx: &mut CodegenCtx<'ctx>,
     tcx: &mut TyCtx,
     mir: &Mir,
     elems: &[Ty],
@@ -109,7 +109,7 @@ fn struct_llvm_type<'ctx>(
 }
 
 fn array_llvm_type<'ctx>(
-    cx: &CodegenCtx<'ctx>,
+    cx: &mut CodegenCtx<'ctx>,
     tcx: &mut TyCtx,
     mir: &Mir,
     elem: Ty,
@@ -120,7 +120,7 @@ fn array_llvm_type<'ctx>(
 }
 
 fn adt_llvm_type<'ctx>(
-    cx: &CodegenCtx<'ctx>,
+    cx: &mut CodegenCtx<'ctx>,
     tcx: &mut TyCtx,
     mir: &Mir,
     def: crate::hir::DefId,
@@ -135,7 +135,7 @@ fn adt_llvm_type<'ctx>(
 
 /// Returns an enum's LLVM type as a `{ tag, pad, payload }` struct.
 fn enum_llvm_type<'ctx>(
-    cx: &CodegenCtx<'ctx>,
+    cx: &mut CodegenCtx<'ctx>,
     tcx: &mut TyCtx,
     mir: &Mir,
     def: crate::hir::DefId,
@@ -173,7 +173,7 @@ pub(super) fn tag_llvm_type<'ctx>(
 
 /// Returns a struct's LLVM type as one field per declared field.
 fn adt_struct_llvm_type<'ctx>(
-    cx: &CodegenCtx<'ctx>,
+    cx: &mut CodegenCtx<'ctx>,
     tcx: &mut TyCtx,
     mir: &Mir,
     def: crate::hir::DefId,
@@ -192,7 +192,7 @@ fn adt_struct_llvm_type<'ctx>(
 }
 
 pub fn function_type<'ctx>(
-    cx: &CodegenCtx<'ctx>,
+    cx: &mut CodegenCtx<'ctx>,
     tcx: &mut TyCtx,
     mir: &Mir,
     body: &Body,
@@ -220,7 +220,7 @@ pub fn function_type<'ctx>(
 }
 
 pub(super) fn push_param_types<'ctx>(
-    cx: &CodegenCtx<'ctx>,
+    cx: &mut CodegenCtx<'ctx>,
     tcx: &mut TyCtx,
     mir: &Mir,
     ty: Ty,
@@ -245,10 +245,11 @@ mod tests {
     fn primitive_ints_map_directly() {
         let llvm = inkwell::context::Context::create();
         let (hir, mut tcx, _types, mir, _instances) = crate::testing::lower_to_mir("fun f() {}");
-        let cx = super::super::ctx::CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
+        let mut cx =
+            super::super::ctx::CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
         let i32_ty = tcx.mk_prim(crate::nameres::PrimTy::I32);
         assert_eq!(
-            llvm_type(&cx, &mut tcx, &mir, i32_ty),
+            llvm_type(&mut cx, &mut tcx, &mir, i32_ty),
             llvm.i32_type().into()
         );
     }
@@ -257,10 +258,11 @@ mod tests {
     fn bool_is_i1_in_registers() {
         let llvm = inkwell::context::Context::create();
         let (hir, mut tcx, _types, mir, _instances) = crate::testing::lower_to_mir("fun f() {}");
-        let cx = super::super::ctx::CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
+        let mut cx =
+            super::super::ctx::CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
         let bool_ty = tcx.mk_prim(crate::nameres::PrimTy::Bool);
         assert_eq!(
-            llvm_type(&cx, &mut tcx, &mir, bool_ty),
+            llvm_type(&mut cx, &mut tcx, &mir, bool_ty),
             llvm.bool_type().into()
         );
     }
@@ -269,11 +271,12 @@ mod tests {
     fn slice_reference_is_ptr_and_len() {
         let llvm = inkwell::context::Context::create();
         let (hir, mut tcx, _types, mir, _instances) = crate::testing::lower_to_mir("fun f() {}");
-        let cx = super::super::ctx::CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
+        let mut cx =
+            super::super::ctx::CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
         let u8_ty = tcx.mk_prim(crate::nameres::PrimTy::U8);
         let arr = tcx.mk_array(u8_ty, None);
         let slice_ref = tcx.mk_ref(arr, crate::ast::Mutability::Immutable);
-        let got = llvm_type(&cx, &mut tcx, &mir, slice_ref);
+        let got = llvm_type(&mut cx, &mut tcx, &mir, slice_ref);
         let expected = llvm.struct_type(
             &[
                 llvm.ptr_type(Default::default()).into(),
@@ -288,10 +291,11 @@ mod tests {
     fn unit_is_an_empty_struct() {
         let llvm = inkwell::context::Context::create();
         let (hir, mut tcx, _types, mir, _instances) = crate::testing::lower_to_mir("fun f() {}");
-        let cx = super::super::ctx::CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
+        let mut cx =
+            super::super::ctx::CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
         let unit = tcx.unit();
         assert_eq!(
-            llvm_type(&cx, &mut tcx, &mir, unit),
+            llvm_type(&mut cx, &mut tcx, &mir, unit),
             llvm.struct_type(&[], false).into()
         );
     }
@@ -300,11 +304,12 @@ mod tests {
     fn tuple_is_a_struct_of_its_elements() {
         let llvm = inkwell::context::Context::create();
         let (hir, mut tcx, _types, mir, _instances) = crate::testing::lower_to_mir("fun f() {}");
-        let cx = super::super::ctx::CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
+        let mut cx =
+            super::super::ctx::CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
         let i32_ty = tcx.mk_prim(crate::nameres::PrimTy::I32);
         let bool_ty = tcx.mk_prim(crate::nameres::PrimTy::Bool);
         let tuple = tcx.mk_tuple(vec![i32_ty, bool_ty]);
-        let got = llvm_type(&cx, &mut tcx, &mir, tuple);
+        let got = llvm_type(&mut cx, &mut tcx, &mir, tuple);
         let expected = llvm.struct_type(&[llvm.i32_type().into(), llvm.bool_type().into()], false);
         assert_eq!(got, expected.into());
     }
@@ -314,10 +319,11 @@ mod tests {
         let llvm = inkwell::context::Context::create();
         let (hir, mut tcx, _types, mir, _instances) =
             crate::testing::lower_to_mir("fun f(a: [i32; 4]) {}");
-        let cx = super::super::ctx::CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
+        let mut cx =
+            super::super::ctx::CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
         let i32_ty = tcx.mk_prim(crate::nameres::PrimTy::I32);
         let arr = tcx.mk_array(i32_ty, Some(4));
-        let got = llvm_type(&cx, &mut tcx, &mir, arr);
+        let got = llvm_type(&mut cx, &mut tcx, &mir, arr);
         assert_eq!(got, llvm.i32_type().array_type(4).into());
     }
 
@@ -326,10 +332,11 @@ mod tests {
         let (hir, mut tcx, _types, mir, _instances) =
             crate::testing::lower_to_mir("struct Point { x: i32, y: i32 }\nfun f() {}");
         let llvm = inkwell::context::Context::create();
-        let cx = super::super::ctx::CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
+        let mut cx =
+            super::super::ctx::CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
         let def = find_struct_def(&hir, "Point");
         let adt = tcx.mk_adt(def, Vec::new());
-        let got = llvm_type(&cx, &mut tcx, &mir, adt);
+        let got = llvm_type(&mut cx, &mut tcx, &mir, adt);
         let BasicTypeEnum::StructType(struct_ty) = got else {
             panic!("expected a struct type, got {got:?}");
         };
@@ -349,10 +356,11 @@ mod tests {
         let (hir, mut tcx, _types, mir, _instances) =
             crate::testing::lower_to_mir("enum E { A, C: i64 }\nfun f() {}");
         let llvm = inkwell::context::Context::create();
-        let cx = super::super::ctx::CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
+        let mut cx =
+            super::super::ctx::CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
         let def = find_enum_def(&hir, "E");
         let adt = tcx.mk_adt(def, Vec::new());
-        let got = llvm_type(&cx, &mut tcx, &mir, adt);
+        let got = llvm_type(&mut cx, &mut tcx, &mir, adt);
         let BasicTypeEnum::StructType(struct_ty) = got else {
             panic!("expected a struct type, got {got:?}");
         };
@@ -380,9 +388,10 @@ mod tests {
             "struct Pair { a: i32, b: i32 }\nfun make() -> Pair { return Pair { a: 1, b: 2 }; }",
         );
         let llvm = inkwell::context::Context::create();
-        let cx = super::super::ctx::CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
+        let mut cx =
+            super::super::ctx::CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
         let body = find_body(&hir, &instances, "make");
-        let fn_ty = function_type(&cx, &mut tcx, &mir, body);
+        let fn_ty = function_type(&mut cx, &mut tcx, &mir, body);
         assert_eq!(fn_ty.get_return_type(), None, "indirect return is void");
         assert_eq!(fn_ty.count_param_types(), 1, "one hidden out-pointer param");
     }
@@ -392,9 +401,10 @@ mod tests {
         let (hir, mut tcx, _types, mir, instances) =
             crate::testing::lower_to_mir("fun add(a: i32, b: i32) -> i32 { return a; }");
         let llvm = inkwell::context::Context::create();
-        let cx = super::super::ctx::CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
+        let mut cx =
+            super::super::ctx::CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
         let body = find_body(&hir, &instances, "add");
-        let fn_ty = function_type(&cx, &mut tcx, &mir, body);
+        let fn_ty = function_type(&mut cx, &mut tcx, &mir, body);
         assert_eq!(fn_ty.count_param_types(), 2);
         assert_eq!(fn_ty.get_return_type(), Some(llvm.i32_type().into()));
     }

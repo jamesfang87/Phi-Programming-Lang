@@ -43,7 +43,7 @@ pub fn codegen<'ctx>(
 
     for (instance, body) in instances {
         let name = cx.mangle(tcx, instance);
-        let fn_type = ty::function_type(&cx, tcx, mir, body);
+        let fn_type = ty::function_type(&mut cx, tcx, mir, body);
         let function = cx.module.add_function(&name, fn_type, None);
         cx.functions.insert(name, function);
     }

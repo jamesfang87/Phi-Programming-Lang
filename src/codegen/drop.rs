@@ -59,9 +59,9 @@ fn get_or_build_glue_function<'ctx>(
     structural: bool,
 ) -> FunctionValue<'ctx> {
     let cached = if structural {
-        cx.structural_drop_glues.borrow().get(&ty).copied()
+        cx.structural_drop_glues.get(&ty).copied()
     } else {
-        cx.drop_glues.borrow().get(&ty).copied()
+        cx.drop_glues.get(&ty).copied()
     };
     if let Some(glue) = cached {
         return glue;
@@ -82,9 +82,9 @@ fn get_or_build_glue_function<'ctx>(
         Some(Linkage::Internal),
     );
     if structural {
-        cx.structural_drop_glues.borrow_mut().insert(ty, glue);
+        cx.structural_drop_glues.insert(ty, glue);
     } else {
-        cx.drop_glues.borrow_mut().insert(ty, glue);
+        cx.drop_glues.insert(ty, glue);
     }
 
     let resume_at = cx.builder.get_insert_block();
@@ -909,7 +909,7 @@ mod tests {
         scratch_function(&cx);
 
         let handle_ty = adt_named(&hir, &mut tcx, "Handle");
-        let llvm_ty = llvm_ty::llvm_type(&cx, &mut tcx, &mir, handle_ty);
+        let llvm_ty = llvm_ty::llvm_type(&mut cx, &mut tcx, &mir, handle_ty);
         let alloca = cx.builder.build_alloca(llvm_ty, "h").unwrap();
 
         emit_structural_drop_glue(&mut cx, &mut tcx, &mir, alloca, handle_ty);
@@ -930,7 +930,7 @@ mod tests {
         let i32_ty = tcx.mk_prim(crate::nameres::PrimTy::I32);
         let elem_ty = tcx.mk_iso(i32_ty);
         let array_ty = tcx.mk_array(elem_ty, Some(2));
-        let llvm_array_ty = llvm_ty::llvm_type(&cx, &mut tcx, &mir, array_ty);
+        let llvm_array_ty = llvm_ty::llvm_type(&mut cx, &mut tcx, &mir, array_ty);
         let alloca = cx.builder.build_alloca(llvm_array_ty, "a").unwrap();
 
         emit_array_drop(&mut cx, &mut tcx, &mir, alloca, elem_ty, 2);

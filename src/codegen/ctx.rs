@@ -1,4 +1,3 @@
-use std::cell::RefCell;
 use std::collections::HashMap;
 
 use inkwell::builder::Builder;
@@ -26,13 +25,13 @@ pub struct CodegenCtx<'ctx> {
     pub module: Module<'ctx>,
     pub builder: Builder<'ctx>,
     pub functions: HashMap<String, FunctionValue<'ctx>>,
-    pub types: RefCell<HashMap<Ty, BasicTypeEnum<'ctx>>>,
-    pub strings: RefCell<HashMap<Symbol, PointerValue<'ctx>>>,
+    pub(super) types: HashMap<Ty, BasicTypeEnum<'ctx>>,
+    pub(super) strings: HashMap<Symbol, PointerValue<'ctx>>,
     pub libc: Libc<'ctx>,
-    pub vtables: RefCell<HashMap<VtableKey, PointerValue<'ctx>>>,
-    pub drop_glues: RefCell<HashMap<Ty, FunctionValue<'ctx>>>,
-    pub structural_drop_glues: RefCell<HashMap<Ty, FunctionValue<'ctx>>>,
-    pub fun_thunks: RefCell<HashMap<String, FunctionValue<'ctx>>>,
+    pub(super) vtables: HashMap<VtableKey, PointerValue<'ctx>>,
+    pub(super) drop_glues: HashMap<Ty, FunctionValue<'ctx>>,
+    pub(super) structural_drop_glues: HashMap<Ty, FunctionValue<'ctx>>,
+    pub(super) fun_thunks: HashMap<String, FunctionValue<'ctx>>,
 }
 
 impl<'ctx> CodegenCtx<'ctx> {
@@ -51,13 +50,13 @@ impl<'ctx> CodegenCtx<'ctx> {
             module,
             builder: llvm.create_builder(),
             functions: HashMap::new(),
-            types: RefCell::new(HashMap::new()),
-            strings: RefCell::new(HashMap::new()),
+            types: HashMap::new(),
+            strings: HashMap::new(),
             libc,
-            vtables: RefCell::new(HashMap::new()),
-            drop_glues: RefCell::new(HashMap::new()),
-            structural_drop_glues: RefCell::new(HashMap::new()),
-            fun_thunks: RefCell::new(HashMap::new()),
+            vtables: HashMap::new(),
+            drop_glues: HashMap::new(),
+            structural_drop_glues: HashMap::new(),
+            fun_thunks: HashMap::new(),
         }
     }
 

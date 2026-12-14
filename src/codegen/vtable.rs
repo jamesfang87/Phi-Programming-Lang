@@ -32,7 +32,7 @@ pub fn vtable_for<'ctx>(
     trait_args: &[Ty],
 ) -> PointerValue<'ctx> {
     let key = (concrete, trait_, trait_args.to_vec());
-    if let Some(&ptr) = cx.vtables.borrow().get(&key) {
+    if let Some(&ptr) = cx.vtables.get(&key) {
         return ptr;
     }
 
@@ -65,7 +65,7 @@ pub fn vtable_for<'ctx>(
     ));
 
     let vtable_ptr = build_vtable_global(cx, trait_, concrete, trait_args, &fields);
-    cx.vtables.borrow_mut().insert(key, vtable_ptr);
+    cx.vtables.insert(key, vtable_ptr);
     vtable_ptr
 }
 

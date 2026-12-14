@@ -10,7 +10,7 @@ use crate::typeck::ty::ctx::TyCtx;
 use crate::typeck::ty::{Ty, TyKind};
 
 pub fn lower_place<'ctx>(
-    cx: &CodegenCtx<'ctx>,
+    cx: &mut CodegenCtx<'ctx>,
     tcx: &mut TyCtx,
     mir: &Mir,
     locals: &HashMap<Local, PointerValue<'ctx>>,
@@ -27,7 +27,7 @@ pub fn lower_place<'ctx>(
 
 #[allow(clippy::too_many_arguments)]
 fn lower_projection<'ctx>(
-    cx: &CodegenCtx<'ctx>,
+    cx: &mut CodegenCtx<'ctx>,
     tcx: &mut TyCtx,
     mir: &Mir,
     locals: &HashMap<Local, PointerValue<'ctx>>,
@@ -62,7 +62,7 @@ fn lower_deref_projection<'ctx>(
 }
 
 fn lower_field_projection<'ctx>(
-    cx: &CodegenCtx<'ctx>,
+    cx: &mut CodegenCtx<'ctx>,
     tcx: &mut TyCtx,
     mir: &Mir,
     ptr: PointerValue<'ctx>,
@@ -78,7 +78,7 @@ fn lower_field_projection<'ctx>(
 }
 
 fn lower_index_projection<'ctx>(
-    cx: &CodegenCtx<'ctx>,
+    cx: &mut CodegenCtx<'ctx>,
     tcx: &mut TyCtx,
     mir: &Mir,
     locals: &HashMap<Local, PointerValue<'ctx>>,
@@ -94,7 +94,7 @@ fn lower_index_projection<'ctx>(
 }
 
 fn lower_constant_index_projection<'ctx>(
-    cx: &CodegenCtx<'ctx>,
+    cx: &mut CodegenCtx<'ctx>,
     tcx: &mut TyCtx,
     mir: &Mir,
     ptr: PointerValue<'ctx>,
@@ -106,7 +106,7 @@ fn lower_constant_index_projection<'ctx>(
 }
 
 fn lower_array_element<'ctx>(
-    cx: &CodegenCtx<'ctx>,
+    cx: &mut CodegenCtx<'ctx>,
     tcx: &mut TyCtx,
     mir: &Mir,
     ptr: PointerValue<'ctx>,
@@ -124,7 +124,7 @@ fn lower_array_element<'ctx>(
 }
 
 fn lower_downcast_projection<'ctx>(
-    cx: &CodegenCtx<'ctx>,
+    cx: &mut CodegenCtx<'ctx>,
     tcx: &mut TyCtx,
     mir: &Mir,
     ptr: PointerValue<'ctx>,
@@ -193,12 +193,12 @@ mod tests {
         let (hir, mut tcx, _types, mir, _instances) =
             crate::testing::lower_to_mir("struct Point { x: i32, y: i32 }\nfun f() {}");
         let llvm = inkwell::context::Context::create();
-        let cx = CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
+        let mut cx = CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
         function_with_entry(&cx);
 
         let def = find_struct_def(&hir, "Point");
         let adt = tcx.mk_adt(def, Vec::new());
-        let struct_llvm_ty = ty::llvm_type(&cx, &mut tcx, &mir, adt).into_struct_type();
+        let struct_llvm_ty = ty::llvm_type(&mut cx, &mut tcx, &mir, adt).into_struct_type();
         let alloca = cx.builder.build_alloca(struct_llvm_ty, "point").unwrap();
 
         let local = crate::mir::Local::from_usize(0);
@@ -214,7 +214,8 @@ mod tests {
             local,
             projections: vec![Projection::Field(0)],
         };
-        let (ptr, field_ty_got) = lower_place(&cx, &mut tcx, &mir, &locals, &local_decls, &place);
+        let (ptr, field_ty_got) =
+            lower_place(&mut cx, &mut tcx, &mir, &locals, &local_decls, &place);
 
         let i32_ty = tcx.mk_prim(PrimTy::I32);
         assert_eq!(field_ty_got, i32_ty);
@@ -228,7 +229,7 @@ mod tests {
     fn deref_projection_loads_the_pointee_address() {
         let (hir, mut tcx, _types, mir, _instances) = crate::testing::lower_to_mir("fun f() {}");
         let llvm = inkwell::context::Context::create();
-        let cx = CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
+        let mut cx = CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
         function_with_entry(&cx);
 
         let i32_ty = tcx.mk_prim(PrimTy::I32);
@@ -249,7 +250,7 @@ mod tests {
             local,
             projections: vec![Projection::Deref],
         };
-        let (ptr, deref_ty) = lower_place(&cx, &mut tcx, &mir, &locals, &local_decls, &place);
+        let (ptr, deref_ty) = lower_place(&mut cx, &mut tcx, &mir, &locals, &local_decls, &place);
 
         assert_eq!(deref_ty, i32_ty);
         assert_eq!(
@@ -263,12 +264,12 @@ mod tests {
         let (hir, mut tcx, _types, mir, _instances) =
             crate::testing::lower_to_mir("enum E { A, C: i64 }\nfun f() {}");
         let llvm = inkwell::context::Context::create();
-        let cx = CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
+        let mut cx = CodegenCtx::new(crate::testing::session(), &hir, &llvm, "t");
         function_with_entry(&cx);
 
         let def = find_enum_def(&hir, "E");
         let adt = tcx.mk_adt(def, Vec::new());
-        let enum_llvm_ty = ty::llvm_type(&cx, &mut tcx, &mir, adt).into_struct_type();
+        let enum_llvm_ty = ty::llvm_type(&mut cx, &mut tcx, &mir, adt).into_struct_type();
         let alloca = cx.builder.build_alloca(enum_llvm_ty, "e").unwrap();
 
         let local = crate::mir::Local::from_usize(0);
@@ -287,7 +288,8 @@ mod tests {
                 Projection::Field(0),
             ],
         };
-        let (ptr, field_ty_got) = lower_place(&cx, &mut tcx, &mir, &locals, &local_decls, &place);
+        let (ptr, field_ty_got) =
+            lower_place(&mut cx, &mut tcx, &mir, &locals, &local_decls, &place);
 
         let i64_ty = tcx.mk_prim(PrimTy::I64);
         assert_eq!(field_ty_got, i64_ty);

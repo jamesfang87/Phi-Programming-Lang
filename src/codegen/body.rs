@@ -914,7 +914,7 @@ fn slice_elem(tcx: &mut TyCtx, ty: Ty) -> Ty {
 }
 
 fn elem_size<'ctx>(
-    cx: &CodegenCtx<'ctx>,
+    cx: &mut CodegenCtx<'ctx>,
     tcx: &mut TyCtx,
     mir: &Mir,
     elem: Ty,
@@ -958,7 +958,7 @@ fn peel_indirections(tcx: &mut TyCtx, ty: Ty) -> (Ty, u32) {
 }
 
 fn dyn_method_fn_type<'ctx>(
-    cx: &CodegenCtx<'ctx>,
+    cx: &mut CodegenCtx<'ctx>,
     tcx: &mut TyCtx,
     mir: &Mir,
     sig_ty: Ty,
@@ -2180,7 +2180,7 @@ fn push_call_arg<'ctx>(
 }
 
 fn indirect_fn_type<'ctx>(
-    cx: &CodegenCtx<'ctx>,
+    cx: &mut CodegenCtx<'ctx>,
     tcx: &mut TyCtx,
     mir: &Mir,
     fn_ty: Ty,
@@ -2209,7 +2209,7 @@ fn indirect_fn_type<'ctx>(
 }
 
 fn push_call_param_type<'ctx>(
-    cx: &CodegenCtx<'ctx>,
+    cx: &mut CodegenCtx<'ctx>,
     tcx: &mut TyCtx,
     mir: &Mir,
     ty: Ty,
