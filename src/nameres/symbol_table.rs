@@ -60,46 +60,58 @@ pub struct SymbolTable<'ast> {
     ast: &'ast Ast,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ModuleBinding {
+    Function(NodeId),
+    Type(TyDefRes),
+    Module(NodeId),
+}
+
+impl ModuleBinding {
+    fn node_id(self) -> NodeId {
+        match self {
+            ModuleBinding::Function(id) | ModuleBinding::Module(id) => id,
+            ModuleBinding::Type(def) => def.node_id(),
+        }
+    }
+}
+
 struct ModuleScope {
-    functions: HashMap<Symbol, NodeId>,
-    types: HashMap<Symbol, TyDefRes>,
-    mods: HashMap<Symbol, NodeId>,
+    bindings: HashMap<(Namespace, Symbol), ModuleBinding>,
 }
 
 impl ModuleScope {
     fn new() -> Self {
         Self {
-            functions: HashMap::new(),
-            types: HashMap::new(),
-            mods: HashMap::new(),
+            bindings: HashMap::new(),
+        }
+    }
+
+    fn insert(
+        &mut self,
+        session: &Session,
+        namespace: Namespace,
+        name: Ident,
+        binding: ModuleBinding,
+    ) {
+        match self.bindings.entry((namespace, name.text)) {
+            Entry::Occupied(_) => report_conflict(session, name),
+            Entry::Vacant(e) => {
+                e.insert(binding);
+            }
         }
     }
 
     fn insert_function(&mut self, session: &Session, name: Ident, id: NodeId) {
-        match self.functions.entry(name.text) {
-            Entry::Occupied(_) => report_conflict(session, name),
-            Entry::Vacant(e) => {
-                e.insert(id);
-            }
-        }
+        self.insert(session, Namespace::Value, name, ModuleBinding::Function(id));
     }
 
     fn insert_type(&mut self, session: &Session, name: Ident, def: TyDefRes) {
-        match self.types.entry(name.text) {
-            Entry::Occupied(_) => report_conflict(session, name),
-            Entry::Vacant(e) => {
-                e.insert(def);
-            }
-        }
+        self.insert(session, Namespace::Type, name, ModuleBinding::Type(def));
     }
 
     fn insert_mod(&mut self, session: &Session, name: Ident, id: NodeId) {
-        match self.mods.entry(name.text) {
-            Entry::Occupied(_) => report_conflict(session, name),
-            Entry::Vacant(e) => {
-                e.insert(id);
-            }
-        }
+        self.insert(session, Namespace::Module, name, ModuleBinding::Module(id));
     }
 }
 
@@ -328,26 +340,12 @@ impl<'ast> SymbolTable<'ast> {
         import: &Import,
         reported: &mut HashSet<(NodeId, Symbol, Namespace)>,
     ) -> bool {
-        let (functions, types, mods) = {
-            let source_scope = self
-                .module_scopes
-                .get(&source)
-                .expect("every module in the tree has a scope by the time imports resolve");
-            (
-                source_scope.functions.clone(),
-                source_scope.types.clone(),
-                source_scope.mods.clone(),
-            )
-        };
-
-        let functions: Vec<_> = functions
-            .into_iter()
-            .filter(|(_, id)| self.is_visible_from(into, source, self.visibility(*id)))
-            .collect();
-        let types: Vec<_> = types
-            .into_iter()
-            .filter(|(_, def)| self.is_visible_from(into, source, self.visibility(def.node_id())))
-            .collect();
+        let bindings = self
+            .module_scopes
+            .get(&source)
+            .expect("every module in the tree has a scope by the time imports resolve")
+            .bindings
+            .clone();
 
         let mut changed = false;
         let ident = |text| Ident {
@@ -355,57 +353,32 @@ impl<'ast> SymbolTable<'ast> {
             span: import.span,
         };
 
-        for (text, id) in functions {
-            match self.lookup_function(into, text) {
-                Some(existing) if existing == id => {}
-                Some(_) => {
-                    if reported.insert((into, text, Namespace::Value)) {
-                        report_conflict(self.session, ident(text));
-                    }
-                }
-                None => {
-                    self.module_scopes.get_mut(&into).unwrap().insert_function(
-                        self.session,
-                        ident(text),
-                        id,
-                    );
-                    changed = true;
-                }
+        for ((namespace, text), binding) in bindings {
+            if namespace != Namespace::Module
+                && !self.is_visible_from(into, source, self.visibility(binding.node_id()))
+            {
+                continue;
             }
-        }
-
-        for (text, def) in types {
-            match self.lookup_type(into, text) {
-                Some(existing) if existing == def => {}
+            let existing = match namespace {
+                Namespace::Value => self
+                    .lookup_function(into, text)
+                    .map(ModuleBinding::Function),
+                Namespace::Type => self.lookup_type(into, text).map(ModuleBinding::Type),
+                Namespace::Module => self.lookup_mod(into, text).map(ModuleBinding::Module),
+            };
+            match existing {
+                Some(existing) if existing == binding => {}
                 Some(_) => {
-                    if reported.insert((into, text, Namespace::Type)) {
+                    if reported.insert((into, text, namespace)) {
                         report_conflict(self.session, ident(text));
                     }
                 }
                 None => {
-                    self.module_scopes.get_mut(&into).unwrap().insert_type(
+                    self.module_scopes.get_mut(&into).unwrap().insert(
                         self.session,
+                        namespace,
                         ident(text),
-                        def,
-                    );
-                    changed = true;
-                }
-            }
-        }
-
-        for (text, id) in mods {
-            match self.lookup_mod(into, text) {
-                Some(existing) if existing == id => {}
-                Some(_) => {
-                    if reported.insert((into, text, Namespace::Module)) {
-                        report_conflict(self.session, ident(text));
-                    }
-                }
-                None => {
-                    self.module_scopes.get_mut(&into).unwrap().insert_mod(
-                        self.session,
-                        ident(text),
-                        id,
+                        binding,
                     );
                     changed = true;
                 }
@@ -636,19 +609,39 @@ impl<'ast> SymbolTable<'ast> {
     //-------------------------------------------------------------------------
 
     pub fn lookup_function(&self, module: NodeId, name: Symbol) -> Option<NodeId> {
-        self.module_scopes
+        match self
+            .module_scopes
             .get(&module)?
-            .functions
-            .get(&name)
-            .copied()
+            .bindings
+            .get(&(Namespace::Value, name))
+        {
+            Some(ModuleBinding::Function(id)) => Some(*id),
+            _ => None,
+        }
     }
 
     pub fn lookup_type(&self, module: NodeId, name: Symbol) -> Option<TyDefRes> {
-        self.module_scopes.get(&module)?.types.get(&name).copied()
+        match self
+            .module_scopes
+            .get(&module)?
+            .bindings
+            .get(&(Namespace::Type, name))
+        {
+            Some(ModuleBinding::Type(def)) => Some(*def),
+            _ => None,
+        }
     }
 
     pub fn lookup_mod(&self, module: NodeId, name: Symbol) -> Option<NodeId> {
-        self.module_scopes.get(&module)?.mods.get(&name).copied()
+        match self
+            .module_scopes
+            .get(&module)?
+            .bindings
+            .get(&(Namespace::Module, name))
+        {
+            Some(ModuleBinding::Module(id)) => Some(*id),
+            _ => None,
+        }
     }
 
     //-------------------------------------------------------------------------
@@ -773,27 +766,16 @@ impl<'ast> SymbolTable<'ast> {
         let Some(scope) = self.module_scopes.get(&module) else {
             return Vec::new();
         };
-        match namespace {
-            Namespace::Value => scope
-                .functions
-                .iter()
-                .filter(|(_, id)| self.is_visible_from(from, module, self.visibility(**id)))
-                .map(|(name, _)| self.session.resolve(*name).to_owned())
-                .collect(),
-            Namespace::Type => scope
-                .types
-                .iter()
-                .filter(|(_, def)| {
-                    self.is_visible_from(from, module, self.visibility(def.node_id()))
-                })
-                .map(|(name, _)| self.session.resolve(*name).to_owned())
-                .collect(),
-            Namespace::Module => scope
-                .mods
-                .keys()
-                .map(|name| self.session.resolve(*name).to_owned())
-                .collect(),
-        }
+        scope
+            .bindings
+            .iter()
+            .filter(|((bound_namespace, _), _)| *bound_namespace == namespace)
+            .filter(|(_, binding)| match namespace {
+                Namespace::Module => true,
+                _ => self.is_visible_from(from, module, self.visibility(binding.node_id())),
+            })
+            .map(|((_, name), _)| self.session.resolve(*name).to_owned())
+            .collect()
     }
 
     fn last_segment_text(&self, path: &Path) -> Option<&'static str> {
