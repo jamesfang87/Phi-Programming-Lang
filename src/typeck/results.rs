@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::hir::{BindingMode, DefId, HirId};
 use crate::typeck::ty::Ty;
@@ -30,6 +30,25 @@ pub enum DerefMode {
 pub struct PatAdjust {
     pub derefs: u32,
     pub mode: BindingMode,
+}
+
+#[derive(Default)]
+pub struct CopyFacts {
+    types: HashSet<Ty>,
+}
+
+impl CopyFacts {
+    pub fn new() -> Self {
+        CopyFacts::default()
+    }
+
+    pub fn mark(&mut self, ty: Ty) {
+        self.types.insert(ty);
+    }
+
+    pub fn is_copy(&self, ty: Ty) -> bool {
+        self.types.contains(&ty)
+    }
 }
 
 #[derive(Default)]

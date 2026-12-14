@@ -8,6 +8,7 @@ use crate::mir::{
     StatementKind, Terminator, TerminatorKind, checks::lattice, lower::Mir,
 };
 use crate::session::Session;
+use crate::typeck::results::CopyFacts;
 use crate::typeck::ty::TyKind;
 use crate::typeck::ty::ctx::TyCtx;
 
@@ -18,7 +19,7 @@ type Movable = [bool];
 
 pub fn check(session: &Session, tcx: &TyCtx, mir: &Mir) {
     for body in mir.bodies.values() {
-        check_body(session, tcx, body);
+        check_body(session, tcx, &mir.copies, body);
     }
 }
 
@@ -30,19 +31,19 @@ fn meet(predecessor_states: &[&DeadRegisters]) -> DeadRegisters {
     merged
 }
 
-fn check_body(session: &Session, tcx: &TyCtx, body: &Body) {
-    let movable = movable_locals(tcx, body);
+fn check_body(session: &Session, tcx: &TyCtx, copies: &CopyFacts, body: &Body) {
+    let movable = movable_locals(tcx, copies, body);
     let dead_states = solve_fixed_point(body, &movable);
     report_body(session, body, &movable, &dead_states);
 }
 
-fn movable_locals(tcx: &TyCtx, body: &Body) -> Vec<bool> {
+fn movable_locals(tcx: &TyCtx, copies: &CopyFacts, body: &Body) -> Vec<bool> {
     let environment_free = environment_free_fun_locals(tcx, body);
     body.local_decls
         .iter()
         .enumerate()
         .map(|(index, decl)| {
-            decl.name.is_some() && !tcx.is_copy(decl.ty) && !environment_free[index]
+            decl.name.is_some() && !copies.is_copy(decl.ty) && !environment_free[index]
         })
         .collect()
 }

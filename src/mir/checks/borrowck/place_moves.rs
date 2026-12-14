@@ -10,16 +10,17 @@ use crate::hir::Hir;
 use crate::mir::{Body, Operand, Rvalue, StatementKind, lower::Mir, place_ty};
 use crate::mir::{Place, Projection};
 use crate::session::Session;
+use crate::typeck::results::CopyFacts;
 use crate::typeck::ty::ctx::TyCtx;
 use crate::typeck::ty::{Ty, TyKind};
 
 pub fn check(session: &Session, hir: &Hir, tcx: &mut TyCtx, mir: &Mir) {
     for body in mir.bodies.values() {
-        check_body(session, hir, tcx, body);
+        check_body(session, hir, tcx, &mir.copies, body);
     }
 }
 
-fn check_body(session: &Session, hir: &Hir, tcx: &mut TyCtx, body: &Body) {
+fn check_body(session: &Session, hir: &Hir, tcx: &mut TyCtx, copies: &CopyFacts, body: &Body) {
     let definitions = defining_assignments(body);
     for block in &body.basic_blocks {
         for statement in &block.statements {
@@ -36,12 +37,20 @@ fn check_body(session: &Session, hir: &Hir, tcx: &mut TyCtx, body: &Body) {
                     );
                 }
                 for operand in rvalue.operands() {
-                    check_operand(session, hir, tcx, body, operand, statement.span);
+                    check_operand(session, hir, tcx, copies, body, operand, statement.span);
                 }
             }
         }
         for operand in block.terminator.kind.operands() {
-            check_operand(session, hir, tcx, body, operand, block.terminator.span);
+            check_operand(
+                session,
+                hir,
+                tcx,
+                copies,
+                body,
+                operand,
+                block.terminator.span,
+            );
         }
     }
 }
@@ -114,6 +123,7 @@ fn check_operand(
     session: &Session,
     hir: &Hir,
     tcx: &mut TyCtx,
+    copies: &CopyFacts,
     body: &Body,
     operand: &Operand,
     span: SrcSpan,
@@ -122,7 +132,7 @@ fn check_operand(
         return;
     };
     let moved_ty = place_ty(tcx, &body.local_decls, place);
-    if tcx.is_copy(moved_ty) {
+    if copies.is_copy(moved_ty) {
         return;
     }
     if moves_out_of_reference(tcx, body, place) {

@@ -173,12 +173,17 @@ mod tests {
         let hir = lower_to_hir("fun f() {}");
         crate::testing::clear_diagnostics();
         let checked = crate::typeck::check(crate::testing::session(), &hir);
-        let crate::typeck::TypeckOutput { mut tcx, types } = checked;
+        let crate::typeck::TypeckOutput {
+            mut tcx,
+            types,
+            copies,
+        } = checked;
         let mir = crate::mir::lower::lower(
             crate::testing::session(),
             &hir,
             &mut tcx,
             &types,
+            copies,
             crate::driver::cli::Mode::Debug,
         );
         let _ = &mir;

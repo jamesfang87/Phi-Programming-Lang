@@ -10,7 +10,7 @@ use crate::mir::{
     StatementId, StatementKind, Terminator, TerminatorKind,
 };
 use crate::session::Session;
-use crate::typeck::results::TypeResolutions;
+use crate::typeck::results::{CopyFacts, TypeResolutions};
 use crate::typeck::ty::Ty;
 use crate::typeck::ty::ctx::TyCtx;
 
@@ -38,6 +38,7 @@ pub(crate) struct BodyLowerCtx<'a> {
     pub(crate) hir: &'a Hir,
     pub(crate) tcx: &'a mut TyCtx,
     pub(crate) types: &'a TypeResolutions,
+    pub(crate) copies: &'a mut CopyFacts,
     pub(crate) mode: Mode,
     pub(crate) def_id: DefId,
     pub(crate) any_mode: Option<AnyMode>,
@@ -62,11 +63,13 @@ pub(crate) struct BodyLowerCtx<'a> {
 }
 
 impl<'a> BodyLowerCtx<'a> {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         session: &'a Session,
         hir: &'a Hir,
         tcx: &'a mut TyCtx,
         types: &'a TypeResolutions,
+        copies: &'a mut CopyFacts,
         mode: Mode,
         def_id: DefId,
         any_mode: Option<AnyMode>,
@@ -76,6 +79,7 @@ impl<'a> BodyLowerCtx<'a> {
             hir,
             tcx,
             types,
+            copies,
             mode,
             def_id,
             any_mode,

@@ -10,7 +10,7 @@ use crate::mir::{Body, Instance, Mir};
 use crate::nameres;
 use crate::parser::Parser;
 use crate::session::Session;
-use crate::typeck::results::TypeResolutions;
+use crate::typeck::results::{CopyFacts, TypeResolutions};
 use crate::typeck::ty::ctx::TyCtx;
 
 use super::fixtures::OPS_PREAMBLE;
@@ -61,7 +61,7 @@ fn lowered_hir(ast: Ast) -> Hir {
     Hir::from(session(), &ast, &res)
 }
 
-fn typechecked(sources: &[&str], origin: FileOrigin) -> (Hir, TyCtx, TypeResolutions) {
+fn typechecked(sources: &[&str], origin: FileOrigin) -> (Hir, TyCtx, TypeResolutions, CopyFacts) {
     let hir = lowered_hir(parse_files(sources, origin));
     session().clear_diagnostics();
     let checked = crate::typeck::check(session(), &hir);
@@ -70,16 +70,16 @@ fn typechecked(sources: &[&str], origin: FileOrigin) -> (Hir, TyCtx, TypeResolut
         diagnostics.is_empty(),
         "unexpected diagnostics for {sources:?}: {diagnostics:?}"
     );
-    let crate::typeck::TypeckOutput { tcx, types } = checked;
-    (hir, tcx, types)
+    let crate::typeck::TypeckOutput { tcx, types, copies } = checked;
+    (hir, tcx, types, copies)
 }
 
 fn monomorphized(
     sources: &[&str],
     origin: FileOrigin,
 ) -> (Hir, TyCtx, TypeResolutions, Mir, HashMap<Instance, Body>) {
-    let (hir, mut tcx, types) = typechecked(sources, origin);
-    let program = crate::mir::lower::lower(session(), &hir, &mut tcx, &types, Mode::Debug);
+    let (hir, mut tcx, types, copies) = typechecked(sources, origin);
+    let program = crate::mir::lower::lower(session(), &hir, &mut tcx, &types, copies, Mode::Debug);
     let main = match crate::checks::crate_root_main_candidates(session(), &hir).as_slice() {
         [one] => Some(*one),
         _ => None,
@@ -137,7 +137,8 @@ pub fn typeck_src_as_core(src: &str) -> Vec<String> {
 }
 
 pub fn typecheck_only(src: &str) -> (Hir, TyCtx, TypeResolutions) {
-    typechecked(&[src], FileOrigin::User)
+    let (hir, tcx, types, _) = typechecked(&[src], FileOrigin::User);
+    (hir, tcx, types)
 }
 
 pub fn lower_to_mir(src: &str) -> (Hir, TyCtx, TypeResolutions, Mir, HashMap<Instance, Body>) {

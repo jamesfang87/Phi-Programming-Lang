@@ -589,12 +589,17 @@ mod tests {
             diagnostics.is_empty(),
             "unexpected diagnostics for {src:?}: {diagnostics:?}"
         );
-        let crate::typeck::TypeckOutput { mut tcx, types } = checked;
+        let crate::typeck::TypeckOutput {
+            mut tcx,
+            types,
+            copies,
+        } = checked;
         let program = crate::mir::lower::lower(
             crate::testing::session(),
             &hir,
             &mut tcx,
             &types,
+            copies,
             crate::driver::cli::Mode::Debug,
         );
         (hir, program)

@@ -344,6 +344,7 @@ mod tests {
         let mir = Mir {
             bodies: HashMap::new(),
             vtables: HashMap::new(),
+            copies: Default::default(),
         };
 
         layout_of(&mut tcx, &mir, adt);
@@ -358,6 +359,7 @@ mod tag_and_scalar_tests {
         Mir {
             bodies: std::collections::HashMap::new(),
             vtables: std::collections::HashMap::new(),
+            copies: Default::default(),
         }
     }
 

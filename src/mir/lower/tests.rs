@@ -14,7 +14,7 @@ use crate::nameres;
 use crate::nameres::PrimTy;
 use crate::parser::Parser;
 use crate::testing::{OPS_PREAMBLE, first_function, first_impl_method, first_struct, lower_to_hir};
-use crate::typeck::results::TypeResolutions;
+use crate::typeck::results::{CopyFacts, TypeResolutions};
 use crate::typeck::ty::TyKind;
 use crate::typeck::ty::ctx::TyCtx;
 
@@ -57,12 +57,17 @@ fn lower_mir_src_with_ref_copy(src: &str) -> (Hir, TyCtx, TypeResolutions, Mir) 
         diagnostics.is_empty(),
         "unexpected diagnostics for {src:?}: {diagnostics:?}"
     );
-    let crate::typeck::TypeckOutput { mut tcx, types } = checked;
+    let crate::typeck::TypeckOutput {
+        mut tcx,
+        types,
+        copies,
+    } = checked;
     let program = super::lower(
         crate::testing::session(),
         &hir,
         &mut tcx,
         &types,
+        copies,
         Mode::Debug,
     );
     (hir, tcx, types, program)
@@ -83,12 +88,17 @@ fn lower_mir_src_with_copy_and_drop(src: &str) -> (Hir, TyCtx, TypeResolutions, 
         diagnostics.is_empty(),
         "unexpected diagnostics for {src:?}: {diagnostics:?}"
     );
-    let crate::typeck::TypeckOutput { mut tcx, types } = checked;
+    let crate::typeck::TypeckOutput {
+        mut tcx,
+        types,
+        copies,
+    } = checked;
     let program = super::lower(
         crate::testing::session(),
         &hir,
         &mut tcx,
         &types,
+        copies,
         Mode::Debug,
     );
     (hir, tcx, types, program)
@@ -109,8 +119,19 @@ fn lower_mir_src_with_ops_and_mode(src: &str, mode: Mode) -> (Hir, TyCtx, TypeRe
         diagnostics.is_empty(),
         "unexpected diagnostics for {src:?}: {diagnostics:?}"
     );
-    let crate::typeck::TypeckOutput { mut tcx, types } = checked;
-    let program = super::lower(crate::testing::session(), &hir, &mut tcx, &types, mode);
+    let crate::typeck::TypeckOutput {
+        mut tcx,
+        types,
+        copies,
+    } = checked;
+    let program = super::lower(
+        crate::testing::session(),
+        &hir,
+        &mut tcx,
+        &types,
+        copies,
+        mode,
+    );
     (hir, tcx, types, program)
 }
 
@@ -123,8 +144,19 @@ fn lower_mir_src_with_mode(src: &str, mode: Mode) -> (Hir, TyCtx, TypeResolution
         diagnostics.is_empty(),
         "unexpected diagnostics for {src:?}: {diagnostics:?}"
     );
-    let crate::typeck::TypeckOutput { mut tcx, types } = checked;
-    let program = super::lower(crate::testing::session(), &hir, &mut tcx, &types, mode);
+    let crate::typeck::TypeckOutput {
+        mut tcx,
+        types,
+        copies,
+    } = checked;
+    let program = super::lower(
+        crate::testing::session(),
+        &hir,
+        &mut tcx,
+        &types,
+        copies,
+        mode,
+    );
     (hir, tcx, types, program)
 }
 
@@ -1114,6 +1146,7 @@ fn a_plain_let_binding_allocates_exactly_one_local() {
 fn continue_target_only_returns_obligations_registered_since_the_loop_was_entered() {
     let (hir, mut tcx, types, _program) = lower_mir_src("fun f() {}");
     let def_id = first_function(&hir);
+    let mut copies = CopyFacts::new();
     let unit_ty = tcx.unit();
     let span = hir.def(def_id).span();
 
@@ -1122,6 +1155,7 @@ fn continue_target_only_returns_obligations_registered_since_the_loop_was_entere
         &hir,
         &mut tcx,
         &types,
+        &mut copies,
         Mode::Debug,
         def_id,
         None,
@@ -1734,12 +1768,17 @@ fn lower_mir_src_with_result(src: &str) -> (Hir, TyCtx, TypeResolutions, Mir) {
         diagnostics.is_empty(),
         "unexpected diagnostics for {src:?}: {diagnostics:?}"
     );
-    let crate::typeck::TypeckOutput { mut tcx, types } = checked;
+    let crate::typeck::TypeckOutput {
+        mut tcx,
+        types,
+        copies,
+    } = checked;
     let program = super::lower(
         crate::testing::session(),
         &hir,
         &mut tcx,
         &types,
+        copies,
         Mode::Debug,
     );
     (hir, tcx, types, program)
@@ -1767,12 +1806,17 @@ fn lower_mir_src_with_option_result(src: &str) -> (Hir, TyCtx, TypeResolutions, 
         diagnostics.is_empty(),
         "unexpected diagnostics for {src:?}: {diagnostics:?}"
     );
-    let crate::typeck::TypeckOutput { mut tcx, types } = checked;
+    let crate::typeck::TypeckOutput {
+        mut tcx,
+        types,
+        copies,
+    } = checked;
     let program = super::lower(
         crate::testing::session(),
         &hir,
         &mut tcx,
         &types,
+        copies,
         Mode::Debug,
     );
     (hir, tcx, types, program)

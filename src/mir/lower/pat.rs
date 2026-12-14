@@ -206,7 +206,7 @@ impl<'a> BodyLowerCtx<'a> {
             return;
         }
         let ty = self.pat_ty(pat_id);
-        if self.tcx.is_copy(ty) {
+        if self.copies.is_copy(ty) {
             return;
         }
         let local = self.place_for(pat_id);

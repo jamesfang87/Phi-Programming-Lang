@@ -512,7 +512,7 @@ impl<'a> BodyLowerCtx<'a> {
     }
 
     pub(crate) fn operand_for_place(&self, place: Place, ty: Ty) -> Operand {
-        if self.tcx.is_copy(ty) {
+        if self.copies.is_copy(ty) {
             Operand::Copy(place)
         } else {
             Operand::Move(place)

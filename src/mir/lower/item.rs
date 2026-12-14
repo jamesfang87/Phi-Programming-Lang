@@ -124,12 +124,12 @@ impl<'a> BodyLowerCtx<'a> {
             None | Some(AnyMode::Owned) => inner,
             Some(AnyMode::Ref) => {
                 let reference = self.tcx.mk_ref(inner, Mutability::Immutable);
-                self.tcx.mark_copy(reference);
+                self.copies.mark(reference);
                 reference
             }
             Some(AnyMode::RefMut) => {
                 let reference = self.tcx.mk_ref(inner, Mutability::Mutable);
-                self.tcx.mark_copy(reference);
+                self.copies.mark(reference);
                 reference
             }
         }

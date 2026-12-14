@@ -16,7 +16,7 @@ use crate::mir::lower::ctx::BodyLowerCtx;
 use crate::mir::vtables::{VtableInfo, VtableKey, collect_vtables};
 use crate::mir::{AnyMode, Body};
 use crate::session::Session;
-use crate::typeck::results::TypeResolutions;
+use crate::typeck::results::{CopyFacts, TypeResolutions};
 use crate::typeck::ty::TyKind;
 use crate::typeck::ty::ctx::TyCtx;
 
@@ -44,6 +44,7 @@ impl LoweringTask {
 pub struct Mir {
     pub bodies: HashMap<(DefId, Option<AnyMode>), Body>,
     pub vtables: HashMap<VtableKey, VtableInfo>,
+    pub copies: CopyFacts,
 }
 
 pub(super) fn is_any_specialized(tcx: &TyCtx, types: &TypeResolutions, def_id: DefId) -> bool {
@@ -72,16 +73,19 @@ pub fn lower(
     hir: &Hir,
     tcx: &mut TyCtx,
     types: &TypeResolutions,
+    copies: CopyFacts,
     mode: Mode,
 ) -> Mir {
     let erroneous = collect_erroneous_defs(hir, tcx, types);
     let mut worklist = seed_worklist(hir, tcx, types, &erroneous);
     let mut bodies = HashMap::new();
+    let mut copies = copies;
     lower_worklist(
         session,
         hir,
         tcx,
         types,
+        &mut copies,
         mode,
         &erroneous,
         &mut worklist,
@@ -91,6 +95,7 @@ pub fn lower(
     Mir {
         bodies,
         vtables: collect_vtables(hir, tcx, types),
+        copies,
     }
 }
 
@@ -142,6 +147,7 @@ fn lower_worklist(
     hir: &Hir,
     tcx: &mut TyCtx,
     types: &TypeResolutions,
+    copies: &mut CopyFacts,
     mode: Mode,
     erroneous: &HashSet<DefId>,
     worklist: &mut Vec<LoweringTask>,
@@ -157,6 +163,7 @@ fn lower_worklist(
             hir,
             tcx,
             types,
+            copies,
             mode,
             task.def_id(),
             task.any_mode(),

@@ -75,18 +75,16 @@ fn run_frontend(
         emit_debug::print_hir(session, &hir, options.exclude_core_in_emit);
     }
 
-    let mut checked = typeck::check(session, &hir);
+    let typeck::TypeckOutput {
+        mut tcx,
+        types,
+        copies,
+    } = typeck::check(session, &hir);
     if options.dumps.typeck {
-        emit_debug::print_typeck(
-            session,
-            &hir,
-            &checked.tcx,
-            &checked.types,
-            options.exclude_core_in_emit,
-        );
+        emit_debug::print_typeck(session, &hir, &tcx, &types, options.exclude_core_in_emit);
     }
     crate::checks::check_loop_control(session, &hir);
-    crate::checks::check_mutability(session, &hir, &checked.tcx, &checked.types);
+    crate::checks::check_mutability(session, &hir, &tcx, &types);
     // Signature rules for the entry point run before lowering: a malformed `main` should be
     // reported, not turned into MIR first.
     let main = crate::checks::check_entry_point(session, &hir);
@@ -96,20 +94,20 @@ fn run_frontend(
         return Ok(None);
     }
 
-    let program = mir::lower::lower(session, &hir, &mut checked.tcx, &checked.types, config.mode);
-    mir::checks::run_checks(session, &hir, &mut checked.tcx, &program);
+    let program = mir::lower::lower(session, &hir, &mut tcx, &types, copies, config.mode);
+    mir::checks::run_checks(session, &hir, &mut tcx, &program);
     if session.has_errors() {
         session.report();
         return Ok(None);
     }
-    let instances = mir::monomorphize::monomorphize(&mut checked.tcx, &program, main);
-    let instances = mir::drop_elaboration::elaborate_drops(&mut checked.tcx, instances);
+    let instances = mir::monomorphize::monomorphize(&mut tcx, &program, main);
+    let instances = mir::drop_elaboration::elaborate_drops(&mut tcx, instances);
 
     if options.dumps.mir {
         emit_debug::print_mir(
             session,
             &hir,
-            &checked.tcx,
+            &tcx,
             &instances,
             options.exclude_core_in_emit,
         );
@@ -121,7 +119,7 @@ fn run_frontend(
 
     Ok(Some(FrontendOutput {
         hir,
-        tcx: checked.tcx,
+        tcx,
         program,
         instances,
     }))

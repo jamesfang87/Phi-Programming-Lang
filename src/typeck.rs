@@ -13,7 +13,7 @@ use crate::diagnostics::typeck::report_recursive_type;
 use crate::hir::{DefId, ExprKind, Hir, HirId, Node, OwnerNode};
 use crate::session::Session;
 use crate::typeck::check::expr::DerefTarget;
-use crate::typeck::results::TypeResolutions;
+use crate::typeck::results::{CopyFacts, TypeResolutions};
 use crate::typeck::traits::collect::ImplIndex;
 use crate::typeck::traits::solve::Obligation;
 use crate::typeck::ty::adt;
@@ -27,6 +27,7 @@ pub struct Typeck<'hir> {
 
     tcx: TyCtx,
     types: TypeResolutions,
+    copies: CopyFacts,
     unifier: Unifier,
 
     impls: ImplIndex,
@@ -41,6 +42,7 @@ impl<'hir> Typeck<'hir> {
             hir,
             tcx: TyCtx::with_pointer_width(session.pointer_width()),
             types: TypeResolutions::new(),
+            copies: CopyFacts::new(),
             unifier: Unifier::new(),
             impls: ImplIndex::new(),
             deferred_obligations: BTreeMap::new(),
@@ -146,6 +148,7 @@ impl<'hir> Typeck<'hir> {
 pub struct TypeckOutput {
     pub tcx: TyCtx,
     pub types: TypeResolutions,
+    pub copies: CopyFacts,
 }
 
 /// Returns every type's `Drop::drop` method, keyed by the ADT that implements it.
@@ -201,5 +204,6 @@ pub fn check(session: &Session, hir: &Hir) -> TypeckOutput {
     TypeckOutput {
         tcx: checker.tcx,
         types: checker.types,
+        copies: checker.copies,
     }
 }

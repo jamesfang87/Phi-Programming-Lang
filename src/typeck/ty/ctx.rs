@@ -15,7 +15,6 @@ pub struct TyCtx {
     vars: InferVarSupply,
     pointer_width: PointerWidth,
     adts: HashMap<DefId, AdtDef>,
-    copy: HashSet<Ty>,
     maybe_uninit: Option<DefId>,
     maybe_uninit_set: bool,
     drop_methods: HashMap<DefId, DefId>,
@@ -53,7 +52,6 @@ impl TyCtx {
             vars: InferVarSupply::default(),
             pointer_width,
             adts: HashMap::new(),
-            copy: HashSet::new(),
             maybe_uninit: None,
             maybe_uninit_set: false,
             drop_methods: HashMap::new(),
@@ -261,14 +259,6 @@ impl TyCtx {
     /// Returns whether `method` is some type's `Drop::drop`.
     pub fn is_drop_method(&self, method: DefId) -> bool {
         self.drop_methods.values().any(|&drop| drop == method)
-    }
-
-    pub fn mark_copy(&mut self, ty: Ty) {
-        self.copy.insert(ty);
-    }
-
-    pub fn is_copy(&self, ty: Ty) -> bool {
-        self.copy.contains(&ty)
     }
 
     pub fn contains_ref(&self, ty: Ty) -> bool {
