@@ -493,133 +493,199 @@ fn lower_libc_call<'ctx>(
     function: LibcFunction,
     args: &[Operand],
 ) -> BasicValueEnum<'ctx> {
-    match function {
-        LibcFunction::Malloc => {
-            let elem = array_elem_of_iso(tcx, dest_ty);
-            let elem_size = elem_size(cx, tcx, mir, elem);
-            let count = lower_operand(cx, tcx, mir, locals, local_decls, &args[0]).into_int_value();
-            let total = cx
-                .builder
-                .build_int_mul(elem_size, count, "malloc_size")
-                .unwrap();
-            let call = cx
-                .builder
-                .build_call(cx.libc.malloc, &[total.into()], "malloc")
-                .unwrap();
-            let data = call
-                .try_as_basic_value()
-                .unwrap_basic()
-                .into_pointer_value();
-            build_fat_pointer(cx, data, count)
+    let mut call = LibcCall {
+        cx,
+        tcx,
+        mir,
+        locals,
+        local_decls,
+        dest_ty,
+        args,
+    };
+    call.lower(function)
+}
+
+struct LibcCall<'a, 'ctx> {
+    cx: &'a mut CodegenCtx<'ctx>,
+    tcx: &'a mut TyCtx,
+    mir: &'a Mir,
+    locals: &'a HashMap<Local, PointerValue<'ctx>>,
+    local_decls: &'a [LocalDecl],
+    dest_ty: Ty,
+    args: &'a [Operand],
+}
+
+impl<'ctx> LibcCall<'_, 'ctx> {
+    fn lower(&mut self, function: LibcFunction) -> BasicValueEnum<'ctx> {
+        match function {
+            LibcFunction::Malloc => self.malloc(),
+            LibcFunction::Free => self.free(),
+            LibcFunction::Realloc => self.realloc(),
+            LibcFunction::Memcpy => self.memcpy(),
+            LibcFunction::Memset => self.memset(),
+            LibcFunction::Memcmp => self.memcmp(),
+            LibcFunction::Read | LibcFunction::Write => self.read_or_write(function),
         }
-        LibcFunction::Free => {
-            let buffer = lower_operand(cx, tcx, mir, locals, local_decls, &args[0]);
-            let data = fat_pointer_data(cx, buffer);
-            cx.builder
-                .build_call(cx.libc.free, &[data.into()], "free")
-                .unwrap();
-            unit_value(cx)
-        }
-        LibcFunction::Realloc => {
-            let buffer_ty = operand_ty(tcx, local_decls, &args[0]);
-            let elem = array_elem_of_iso(tcx, buffer_ty);
-            let elem_size = elem_size(cx, tcx, mir, elem);
-            let buffer = lower_operand(cx, tcx, mir, locals, local_decls, &args[0]);
-            let data = fat_pointer_data(cx, buffer);
-            let count = lower_operand(cx, tcx, mir, locals, local_decls, &args[1]).into_int_value();
-            let total = cx
-                .builder
-                .build_int_mul(elem_size, count, "realloc_size")
-                .unwrap();
-            let call = cx
-                .builder
-                .build_call(cx.libc.realloc, &[data.into(), total.into()], "realloc")
-                .unwrap();
-            let data = call
-                .try_as_basic_value()
-                .unwrap_basic()
-                .into_pointer_value();
-            build_fat_pointer(cx, data, count)
-        }
-        LibcFunction::Memcpy => {
-            let dst_ty = operand_ty(tcx, local_decls, &args[0]);
-            let elem = slice_elem(tcx, dst_ty);
-            let elem_size = elem_size(cx, tcx, mir, elem);
-            let dst_value = lower_operand(cx, tcx, mir, locals, local_decls, &args[0]);
-            let dst = fat_pointer_data(cx, dst_value);
-            let src_value = lower_operand(cx, tcx, mir, locals, local_decls, &args[1]);
-            let src = fat_pointer_data(cx, src_value);
-            let count = lower_operand(cx, tcx, mir, locals, local_decls, &args[2]).into_int_value();
-            let bytes = cx
-                .builder
-                .build_int_mul(elem_size, count, "memcpy_size")
-                .unwrap();
-            cx.builder
-                .build_call(
-                    cx.libc.memcpy,
-                    &[dst.into(), src.into(), bytes.into()],
-                    "memcpy",
-                )
-                .unwrap();
-            unit_value(cx)
-        }
-        LibcFunction::Memset => {
-            let dst_ty = operand_ty(tcx, local_decls, &args[0]);
-            let elem = slice_elem(tcx, dst_ty);
-            let elem_size = elem_size(cx, tcx, mir, elem);
-            let dst_value = lower_operand(cx, tcx, mir, locals, local_decls, &args[0]);
-            let dst = fat_pointer_data(cx, dst_value);
-            let value = lower_operand(cx, tcx, mir, locals, local_decls, &args[1]).into_int_value();
-            let value = cx
-                .builder
-                .build_int_z_extend(value, cx.llvm.i32_type(), "memset_value")
-                .unwrap();
-            let count = lower_operand(cx, tcx, mir, locals, local_decls, &args[2]).into_int_value();
-            let bytes = cx
-                .builder
-                .build_int_mul(elem_size, count, "memset_size")
-                .unwrap();
-            cx.builder
-                .build_call(
-                    cx.libc.memset,
-                    &[dst.into(), value.into(), bytes.into()],
-                    "memset",
-                )
-                .unwrap();
-            unit_value(cx)
-        }
-        LibcFunction::Memcmp => {
-            let left_value = lower_operand(cx, tcx, mir, locals, local_decls, &args[0]);
-            let left = fat_pointer_data(cx, left_value);
-            let right_value = lower_operand(cx, tcx, mir, locals, local_decls, &args[1]);
-            let right = fat_pointer_data(cx, right_value);
-            let count = lower_operand(cx, tcx, mir, locals, local_decls, &args[2]).into_int_value();
-            cx.builder
-                .build_call(
-                    cx.libc.memcmp,
-                    &[left.into(), right.into(), count.into()],
-                    "memcmp",
-                )
-                .unwrap()
-                .try_as_basic_value()
-                .unwrap_basic()
-        }
-        LibcFunction::Read | LibcFunction::Write => {
-            let fd = lower_operand(cx, tcx, mir, locals, local_decls, &args[0]).into_int_value();
-            let buffer_value = lower_operand(cx, tcx, mir, locals, local_decls, &args[1]);
-            let buffer = fat_pointer_data(cx, buffer_value);
-            let count = lower_operand(cx, tcx, mir, locals, local_decls, &args[2]).into_int_value();
-            let function = if function == LibcFunction::Read {
-                cx.libc.read
-            } else {
-                cx.libc.write
-            };
-            cx.builder
-                .build_call(function, &[fd.into(), buffer.into(), count.into()], "io")
-                .unwrap()
-                .try_as_basic_value()
-                .unwrap_basic()
-        }
+    }
+
+    fn operand(&mut self, index: usize) -> BasicValueEnum<'ctx> {
+        lower_operand(
+            self.cx,
+            self.tcx,
+            self.mir,
+            self.locals,
+            self.local_decls,
+            &self.args[index],
+        )
+    }
+
+    fn malloc(&mut self) -> BasicValueEnum<'ctx> {
+        let elem = array_elem_of_iso(self.tcx, self.dest_ty);
+        let elem_size = elem_size(self.cx, self.tcx, self.mir, elem);
+        let count = self.operand(0).into_int_value();
+        let total = self
+            .cx
+            .builder
+            .build_int_mul(elem_size, count, "malloc_size")
+            .unwrap();
+        let call = self
+            .cx
+            .builder
+            .build_call(self.cx.libc.malloc, &[total.into()], "malloc")
+            .unwrap();
+        let data = call
+            .try_as_basic_value()
+            .unwrap_basic()
+            .into_pointer_value();
+        build_fat_pointer(self.cx, data, count)
+    }
+
+    fn free(&mut self) -> BasicValueEnum<'ctx> {
+        let buffer = self.operand(0);
+        let data = fat_pointer_data(self.cx, buffer);
+        self.cx
+            .builder
+            .build_call(self.cx.libc.free, &[data.into()], "free")
+            .unwrap();
+        unit_value(self.cx)
+    }
+
+    fn realloc(&mut self) -> BasicValueEnum<'ctx> {
+        let buffer_ty = operand_ty(self.tcx, self.local_decls, &self.args[0]);
+        let elem = array_elem_of_iso(self.tcx, buffer_ty);
+        let elem_size = elem_size(self.cx, self.tcx, self.mir, elem);
+        let buffer = self.operand(0);
+        let data = fat_pointer_data(self.cx, buffer);
+        let count = self.operand(1).into_int_value();
+        let total = self
+            .cx
+            .builder
+            .build_int_mul(elem_size, count, "realloc_size")
+            .unwrap();
+        let call = self
+            .cx
+            .builder
+            .build_call(
+                self.cx.libc.realloc,
+                &[data.into(), total.into()],
+                "realloc",
+            )
+            .unwrap();
+        let data = call
+            .try_as_basic_value()
+            .unwrap_basic()
+            .into_pointer_value();
+        build_fat_pointer(self.cx, data, count)
+    }
+
+    fn memcpy(&mut self) -> BasicValueEnum<'ctx> {
+        let dst_ty = operand_ty(self.tcx, self.local_decls, &self.args[0]);
+        let elem = slice_elem(self.tcx, dst_ty);
+        let elem_size = elem_size(self.cx, self.tcx, self.mir, elem);
+        let dst_value = self.operand(0);
+        let dst = fat_pointer_data(self.cx, dst_value);
+        let src_value = self.operand(1);
+        let src = fat_pointer_data(self.cx, src_value);
+        let count = self.operand(2).into_int_value();
+        let bytes = self
+            .cx
+            .builder
+            .build_int_mul(elem_size, count, "memcpy_size")
+            .unwrap();
+        self.cx
+            .builder
+            .build_call(
+                self.cx.libc.memcpy,
+                &[dst.into(), src.into(), bytes.into()],
+                "memcpy",
+            )
+            .unwrap();
+        unit_value(self.cx)
+    }
+
+    fn memset(&mut self) -> BasicValueEnum<'ctx> {
+        let dst_ty = operand_ty(self.tcx, self.local_decls, &self.args[0]);
+        let elem = slice_elem(self.tcx, dst_ty);
+        let elem_size = elem_size(self.cx, self.tcx, self.mir, elem);
+        let dst_value = self.operand(0);
+        let dst = fat_pointer_data(self.cx, dst_value);
+        let value = self.operand(1).into_int_value();
+        let value = self
+            .cx
+            .builder
+            .build_int_z_extend(value, self.cx.llvm.i32_type(), "memset_value")
+            .unwrap();
+        let count = self.operand(2).into_int_value();
+        let bytes = self
+            .cx
+            .builder
+            .build_int_mul(elem_size, count, "memset_size")
+            .unwrap();
+        self.cx
+            .builder
+            .build_call(
+                self.cx.libc.memset,
+                &[dst.into(), value.into(), bytes.into()],
+                "memset",
+            )
+            .unwrap();
+        unit_value(self.cx)
+    }
+
+    fn memcmp(&mut self) -> BasicValueEnum<'ctx> {
+        let left_value = self.operand(0);
+        let left = fat_pointer_data(self.cx, left_value);
+        let right_value = self.operand(1);
+        let right = fat_pointer_data(self.cx, right_value);
+        let count = self.operand(2).into_int_value();
+        self.cx
+            .builder
+            .build_call(
+                self.cx.libc.memcmp,
+                &[left.into(), right.into(), count.into()],
+                "memcmp",
+            )
+            .unwrap()
+            .try_as_basic_value()
+            .unwrap_basic()
+    }
+
+    fn read_or_write(&mut self, function: LibcFunction) -> BasicValueEnum<'ctx> {
+        let fd = self.operand(0).into_int_value();
+        let buffer_value = self.operand(1);
+        let buffer = fat_pointer_data(self.cx, buffer_value);
+        let count = self.operand(2).into_int_value();
+        let function = if function == LibcFunction::Read {
+            self.cx.libc.read
+        } else {
+            self.cx.libc.write
+        };
+        self.cx
+            .builder
+            .build_call(function, &[fd.into(), buffer.into(), count.into()], "io")
+            .unwrap()
+            .try_as_basic_value()
+            .unwrap_basic()
     }
 }
 
@@ -635,10 +701,22 @@ fn lower_encode_utf8<'ctx>(
     let code_point = lower_operand(cx, tcx, mir, locals, local_decls, value).into_int_value();
     let buffer_value = lower_operand(cx, tcx, mir, locals, local_decls, buffer);
     let data = fat_pointer_data(cx, buffer_value);
+    let (bytes, count) = encode_utf8_bytes(cx, code_point);
+    write_utf8_bytes(cx, data, bytes);
+    cx.builder
+        .build_int_z_extend(count, cx.llvm.i64_type(), "utf8_len")
+        .unwrap()
+        .into()
+}
 
+fn encode_utf8_bytes<'ctx>(
+    cx: &CodegenCtx<'ctx>,
+    code_point: inkwell::values::IntValue<'ctx>,
+) -> (
+    [inkwell::values::IntValue<'ctx>; 4],
+    inkwell::values::IntValue<'ctx>,
+) {
     let i32_ty = cx.llvm.i32_type();
-    let i8_ty = cx.llvm.i8_type();
-    let i64_ty = cx.llvm.i64_type();
     let mask_3f = i32_ty.const_int(0x3F, false);
     let mark_80 = i32_ty.const_int(0x80, false);
     let mark_c0 = i32_ty.const_int(0xC0, false);
@@ -777,8 +855,17 @@ fn lower_encode_utf8<'ctx>(
         )
         .unwrap()
         .into_int_value();
+    ([byte_0, byte_1, byte_2, byte_3], count)
+}
 
-    for (index, byte) in [byte_0, byte_1, byte_2, byte_3].into_iter().enumerate() {
+fn write_utf8_bytes<'ctx>(
+    cx: &CodegenCtx<'ctx>,
+    data: PointerValue<'ctx>,
+    bytes: [inkwell::values::IntValue<'ctx>; 4],
+) {
+    let i8_ty = cx.llvm.i8_type();
+    let i64_ty = cx.llvm.i64_type();
+    for (index, byte) in bytes.into_iter().enumerate() {
         let byte = cx
             .builder
             .build_int_truncate(byte, i8_ty, "utf8_byte")
@@ -795,11 +882,6 @@ fn lower_encode_utf8<'ctx>(
         };
         cx.builder.build_store(slot, byte).unwrap();
     }
-
-    cx.builder
-        .build_int_z_extend(count, i64_ty, "utf8_len")
-        .unwrap()
-        .into()
 }
 
 fn lower_str_eq<'ctx>(
