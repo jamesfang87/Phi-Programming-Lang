@@ -9,16 +9,45 @@ use crate::typeck::ty::adt::AdtDef;
 use crate::typeck::ty::visitor::{self, TypeVisitor};
 use crate::typeck::ty::{InferVar, Ty, TyKind};
 
-pub struct TyCtx {
+#[derive(Default)]
+struct TyInterner {
     tykinds: Vec<TyKind>,
     handles: HashMap<TyKind, Ty>,
     vars: InferVarSupply,
-    pointer_width: PointerWidth,
+}
+
+impl TyInterner {
+    fn intern(&mut self, kind: TyKind) -> Ty {
+        if let Some(&ty) = self.handles.get(&kind) {
+            return ty;
+        }
+
+        let ty = Ty::from_usize(self.tykinds.len());
+        self.tykinds.push(kind.clone());
+        self.handles.insert(kind, ty);
+        ty
+    }
+
+    fn kind(&self, ty: Ty) -> &TyKind {
+        self.tykinds
+            .get(ty.index())
+            .expect("a Ty handle from another TyCtx (or one built by hand)")
+    }
+}
+
+#[derive(Default)]
+struct DeclFacts {
     adts: HashMap<DefId, AdtDef>,
     maybe_uninit: Option<DefId>,
     maybe_uninit_set: bool,
     drop_methods: HashMap<DefId, DefId>,
     drop_methods_set: bool,
+}
+
+pub struct TyCtx {
+    interner: TyInterner,
+    pointer_width: PointerWidth,
+    decl_facts: DeclFacts,
 }
 
 impl Default for TyCtx {
@@ -47,15 +76,9 @@ impl TyCtx {
 
     pub fn with_pointer_width(pointer_width: PointerWidth) -> Self {
         TyCtx {
-            tykinds: Vec::new(),
-            handles: HashMap::new(),
-            vars: InferVarSupply::default(),
+            interner: TyInterner::default(),
             pointer_width,
-            adts: HashMap::new(),
-            maybe_uninit: None,
-            maybe_uninit_set: false,
-            drop_methods: HashMap::new(),
-            drop_methods_set: false,
+            decl_facts: DeclFacts::default(),
         }
     }
 
@@ -64,20 +87,11 @@ impl TyCtx {
     }
 
     pub fn intern(&mut self, kind: TyKind) -> Ty {
-        if let Some(&ty) = self.handles.get(&kind) {
-            return ty;
-        }
-
-        let ty = Ty::from_usize(self.tykinds.len());
-        self.tykinds.push(kind.clone());
-        self.handles.insert(kind, ty);
-        ty
+        self.interner.intern(kind)
     }
 
     pub fn kind(&self, ty: Ty) -> &TyKind {
-        self.tykinds
-            .get(ty.index())
-            .expect("a Ty handle from another TyCtx (or one built by hand)")
+        self.interner.kind(ty)
     }
 
     pub fn error(&mut self) -> Ty {
@@ -209,7 +223,8 @@ impl TyCtx {
     }
 
     fn adt(&self, def: DefId) -> &AdtDef {
-        self.adts
+        self.decl_facts
+            .adts
             .get(&def)
             .unwrap_or_else(|| panic!("{def:?} does not name an ADT"))
     }
@@ -227,38 +242,47 @@ impl TyCtx {
 
     pub(crate) fn set_adts(&mut self, adts: HashMap<DefId, AdtDef>) {
         assert!(
-            self.adts.is_empty(),
+            self.decl_facts.adts.is_empty(),
             "Attempt to recollect ADT definitions (which are only to be collected once)"
         );
-        self.adts = adts;
+        self.decl_facts.adts = adts;
     }
 
     pub(crate) fn set_maybe_uninit(&mut self, def: Option<DefId>) {
-        assert!(!self.maybe_uninit_set, "attempt to set MaybeUninit twice");
-        self.maybe_uninit = def;
-        self.maybe_uninit_set = true;
+        assert!(
+            !self.decl_facts.maybe_uninit_set,
+            "attempt to set MaybeUninit twice"
+        );
+        self.decl_facts.maybe_uninit = def;
+        self.decl_facts.maybe_uninit_set = true;
     }
 
     /// Returns whether `def` is `core::mem::MaybeUninit`, whose layout is its argument's and
     /// which is never dropped.
     pub fn is_maybe_uninit(&self, def: DefId) -> bool {
-        self.maybe_uninit == Some(def)
+        self.decl_facts.maybe_uninit == Some(def)
     }
 
     pub(crate) fn set_drop_methods(&mut self, methods: HashMap<DefId, DefId>) {
-        assert!(!self.drop_methods_set, "attempt to set drop methods twice");
-        self.drop_methods = methods;
-        self.drop_methods_set = true;
+        assert!(
+            !self.decl_facts.drop_methods_set,
+            "attempt to set drop methods twice"
+        );
+        self.decl_facts.drop_methods = methods;
+        self.decl_facts.drop_methods_set = true;
     }
 
     /// Returns the `Drop::drop` method `def`'s type implements, if it has one.
     pub fn drop_method_for(&self, def: DefId) -> Option<DefId> {
-        self.drop_methods.get(&def).copied()
+        self.decl_facts.drop_methods.get(&def).copied()
     }
 
     /// Returns whether `method` is some type's `Drop::drop`.
     pub fn is_drop_method(&self, method: DefId) -> bool {
-        self.drop_methods.values().any(|&drop| drop == method)
+        self.decl_facts
+            .drop_methods
+            .values()
+            .any(|&drop| drop == method)
     }
 
     pub fn contains_ref(&self, ty: Ty) -> bool {
@@ -279,17 +303,17 @@ impl TyCtx {
     }
 
     pub fn next_infer_var(&mut self) -> Ty {
-        let var = InferVar::Any(self.vars.fresh_var());
+        let var = InferVar::Any(self.interner.vars.fresh_var());
         self.intern(TyKind::Var(var))
     }
 
     pub fn next_int_var(&mut self) -> Ty {
-        let var = InferVar::Int(self.vars.fresh_var());
+        let var = InferVar::Int(self.interner.vars.fresh_var());
         self.intern(TyKind::Var(var))
     }
 
     pub fn next_float_var(&mut self) -> Ty {
-        let var = InferVar::Float(self.vars.fresh_var());
+        let var = InferVar::Float(self.interner.vars.fresh_var());
         self.intern(TyKind::Var(var))
     }
 }
