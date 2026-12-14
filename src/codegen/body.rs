@@ -10,6 +10,7 @@ use inkwell::{FloatPredicate, IntPredicate};
 
 use super::ctx::CodegenCtx;
 use super::konst::IntegerSignedness;
+use super::ty::ReturnStrategy;
 use super::{konst, layout, place, ty};
 use crate::ast::{BinaryOp, UnaryOp};
 use crate::hir::DefId;
@@ -32,12 +33,9 @@ pub fn lower_body<'ctx>(
     let entry = cx.llvm.append_basic_block(function, "entry");
     cx.builder.position_at_end(entry);
 
-    let sret = matches!(
-        ty::classify_abi(tcx, body.local_decls[0].ty),
-        ty::AbiClass::Indirect
-    );
-    let locals = alloca_locals(cx, mir, tcx, body, function, sret);
-    unpack_params(cx, mir, tcx, body, function, &locals, sret);
+    let return_strategy = ReturnStrategy::from_abi(ty::classify_abi(tcx, body.local_decls[0].ty));
+    let locals = alloca_locals(cx, mir, tcx, body, function, return_strategy);
+    unpack_params(cx, mir, tcx, body, function, &locals, return_strategy);
 
     let blocks = create_basic_blocks(cx, function, body);
     cx.builder.build_unconditional_branch(blocks[0]).unwrap();
@@ -52,7 +50,7 @@ pub fn lower_body<'ctx>(
             &body.local_decls,
             &blocks,
             basic_block,
-            sret,
+            return_strategy,
         );
     }
 }
@@ -78,7 +76,7 @@ fn lower_basic_block<'ctx>(
     local_decls: &[LocalDecl],
     blocks: &[BasicBlock<'ctx>],
     basic_block: &crate::mir::BasicBlockData,
-    sret: bool,
+    return_strategy: ReturnStrategy,
 ) {
     for stmt in &basic_block.statements {
         lower_statement(cx, mir, tcx, locals, local_decls, stmt);
@@ -91,7 +89,7 @@ fn lower_basic_block<'ctx>(
         local_decls,
         blocks,
         &basic_block.terminator,
-        sret,
+        return_strategy,
     );
 }
 
@@ -101,10 +99,10 @@ fn alloca_locals<'ctx>(
     tcx: &mut TyCtx,
     body: &Body,
     function: FunctionValue<'ctx>,
-    sret: bool,
+    return_strategy: ReturnStrategy,
 ) -> HashMap<Local, PointerValue<'ctx>> {
     let mut locals = std::collections::HashMap::new();
-    let skip = if sret {
+    let skip = if return_strategy.has_return_slot() {
         locals.insert(
             Local::from_usize(0),
             function.get_nth_param(0).unwrap().into_pointer_value(),
@@ -128,9 +126,9 @@ fn unpack_params<'ctx>(
     body: &Body,
     function: FunctionValue<'ctx>,
     locals: &HashMap<Local, PointerValue<'ctx>>,
-    sret: bool,
+    return_strategy: ReturnStrategy,
 ) {
-    let mut llvm_idx = sret as usize;
+    let mut llvm_idx = usize::from(return_strategy.has_return_slot());
     for local_idx in 1..=body.param_count {
         let decl = &body.local_decls[local_idx];
         let dest = locals[&Local::from_usize(local_idx)];
@@ -1760,11 +1758,11 @@ fn lower_terminator<'ctx>(
     local_decls: &[LocalDecl],
     blocks: &[inkwell::basic_block::BasicBlock<'ctx>],
     terminator: &Terminator,
-    sret: bool,
+    return_strategy: ReturnStrategy,
 ) {
     match &terminator.kind {
         TerminatorKind::Goto { target } => branch_to_target(cx, blocks, Some(*target)),
-        TerminatorKind::Return => lower_return(cx, mir, tcx, locals, local_decls, sret),
+        TerminatorKind::Return => lower_return(cx, mir, tcx, locals, local_decls, return_strategy),
         TerminatorKind::SwitchInt { discr, targets } => {
             lower_switch_int(cx, mir, tcx, locals, local_decls, blocks, discr, targets);
         }
@@ -1850,9 +1848,11 @@ fn lower_return<'ctx>(
     tcx: &mut TyCtx,
     locals: &HashMap<Local, PointerValue<'ctx>>,
     local_decls: &[LocalDecl],
-    sret: bool,
+    return_strategy: ReturnStrategy,
 ) {
-    if sret || matches!(ty::classify_abi(tcx, local_decls[0].ty), ty::AbiClass::Void) {
+    if return_strategy.has_return_slot()
+        || matches!(ty::classify_abi(tcx, local_decls[0].ty), ty::AbiClass::Void)
+    {
         cx.builder.build_return(None).unwrap();
         return;
     }

@@ -2,6 +2,7 @@ use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, FunctionValue, PointerValue, StructValue};
 
 use super::ctx::CodegenCtx;
+use super::ty::ReturnStrategy;
 use super::{drop, layout, ty as llvm_ty};
 use crate::hir::DefId;
 use crate::mir::{Instance, Mir};
@@ -144,9 +145,9 @@ fn build_closure_pair<'ctx>(
 pub fn reify<'ctx>(
     cx: &mut CodegenCtx<'ctx>,
     function: FunctionValue<'ctx>,
-    sret: bool,
+    return_strategy: ReturnStrategy,
 ) -> BasicValueEnum<'ctx> {
-    let thunk = build_thunk(cx, function, sret)
+    let thunk = build_thunk(cx, function, return_strategy)
         .as_global_value()
         .as_pointer_value();
     let null_env = cx.llvm.i64_type().const_zero();
@@ -178,15 +179,20 @@ pub fn unpack<'ctx>(
 fn build_thunk<'ctx>(
     cx: &mut CodegenCtx<'ctx>,
     function: FunctionValue<'ctx>,
-    sret: bool,
+    return_strategy: ReturnStrategy,
 ) -> FunctionValue<'ctx> {
     let name = format!("fun.thunk.{}", function.get_name().to_string_lossy());
     if let Some(&thunk) = cx.fun_thunks.get(&name) {
         return thunk;
     }
 
-    let thunk = declare_thunk(cx, &name, function, sret);
-    emit_thunk_forwarder(cx, thunk, function, usize::from(sret));
+    let thunk = declare_thunk(cx, &name, function, return_strategy);
+    emit_thunk_forwarder(
+        cx,
+        thunk,
+        function,
+        usize::from(return_strategy.has_return_slot()),
+    );
     thunk
 }
 
@@ -196,11 +202,11 @@ fn declare_thunk<'ctx>(
     cx: &mut CodegenCtx<'ctx>,
     name: &str,
     function: FunctionValue<'ctx>,
-    sret: bool,
+    return_strategy: ReturnStrategy,
 ) -> FunctionValue<'ctx> {
     let target_ty = function.get_type();
     let mut params: Vec<inkwell::types::BasicMetadataTypeEnum<'ctx>> = target_ty.get_param_types();
-    let env_at = usize::from(sret);
+    let env_at = usize::from(return_strategy.has_return_slot());
     params.insert(env_at, cx.llvm.ptr_type(Default::default()).into());
     let thunk_ty = match target_ty.get_return_type() {
         Some(ret) => ret.fn_type(&params, false),

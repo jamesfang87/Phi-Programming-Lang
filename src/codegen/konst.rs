@@ -72,12 +72,18 @@ fn lower_function_reference<'ctx>(
     };
     let name = cx.mangle(tcx, &instance);
     let function = cx.functions[&name];
-    let sret = matches!(
-        tcx.kind(fn_ty).clone(),
+    let return_strategy = match tcx.kind(fn_ty).clone() {
         TyKind::Fun { ret: Some(ret), .. }
-            if matches!(super::ty::classify_abi(tcx, ret), super::ty::AbiClass::Indirect)
-    );
-    super::closure::reify(cx, function, sret)
+            if matches!(
+                super::ty::classify_abi(tcx, ret),
+                super::ty::AbiClass::Indirect
+            ) =>
+        {
+            super::ty::ReturnStrategy::Indirect
+        }
+        _ => super::ty::ReturnStrategy::Direct,
+    };
+    super::closure::reify(cx, function, return_strategy)
 }
 
 fn select_int_llvm_type<'ctx>(

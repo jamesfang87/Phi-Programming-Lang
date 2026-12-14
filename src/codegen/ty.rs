@@ -15,6 +15,25 @@ pub enum AbiClass {
     Void,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ReturnStrategy {
+    Direct,
+    Indirect,
+}
+
+impl ReturnStrategy {
+    pub(super) fn from_abi(class: AbiClass) -> Self {
+        match class {
+            AbiClass::Indirect => ReturnStrategy::Indirect,
+            _ => ReturnStrategy::Direct,
+        }
+    }
+
+    pub(super) fn has_return_slot(self) -> bool {
+        self == ReturnStrategy::Indirect
+    }
+}
+
 pub fn classify_abi(tcx: &TyCtx, ty: Ty) -> AbiClass {
     match tcx.kind(ty) {
         TyKind::Unit | TyKind::Never => AbiClass::Void,

@@ -61,6 +61,11 @@ fn run_frontend(
     collect_sources(session, &config.src_dir)?;
     let ast = parse(session, lex(session));
 
+    let emit_filter = if options.exclude_core_in_emit {
+        emit_debug::EmitFilter::UserOnly
+    } else {
+        emit_debug::EmitFilter::All
+    };
     if options.dumps.ast {
         emit_debug::print_ast(session, &ast);
     }
@@ -72,7 +77,7 @@ fn run_frontend(
 
     let hir = Hir::from(session, &ast, &res);
     if options.dumps.hir {
-        emit_debug::print_hir(session, &hir, options.exclude_core_in_emit);
+        emit_debug::print_hir(session, &hir, emit_filter);
     }
 
     let typeck::TypeckOutput {
@@ -81,7 +86,7 @@ fn run_frontend(
         copies,
     } = typeck::check(session, &hir);
     if options.dumps.typeck {
-        emit_debug::print_typeck(session, &hir, &tcx, &types, options.exclude_core_in_emit);
+        emit_debug::print_typeck(session, &hir, &tcx, &types, emit_filter);
     }
     crate::checks::check_loop_control(session, &hir);
     crate::checks::check_mutability(session, &hir, &tcx, &types);
@@ -104,13 +109,7 @@ fn run_frontend(
     let instances = mir::drop_elaboration::elaborate_drops(&mut tcx, instances);
 
     if options.dumps.mir {
-        emit_debug::print_mir(
-            session,
-            &hir,
-            &tcx,
-            &instances,
-            options.exclude_core_in_emit,
-        );
+        emit_debug::print_mir(session, &hir, &tcx, &instances, emit_filter);
     }
 
     if session.report() {

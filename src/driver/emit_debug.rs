@@ -236,8 +236,20 @@ fn fmt_mod_path(session: &Session, module: &Module) -> String {
         .join("::")
 }
 
-pub fn print_hir(session: &Session, hir: &Hir, exclude_core_in_emit: bool) {
-    if !exclude_core_in_emit {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum EmitFilter {
+    All,
+    UserOnly,
+}
+
+impl EmitFilter {
+    pub fn includes_core(self) -> bool {
+        self == EmitFilter::All
+    }
+}
+
+pub fn print_hir(session: &Session, hir: &Hir, filter: EmitFilter) {
+    if filter.includes_core() {
         println!("{hir:#?}");
         return;
     }
@@ -256,9 +268,9 @@ pub fn print_typeck(
     hir: &Hir,
     tcx: &TyCtx,
     results: &TypeResolutions,
-    exclude_core_in_emit: bool,
+    filter: EmitFilter,
 ) {
-    let keep = |def_id: DefId| !exclude_core_in_emit || is_user_def(session, hir, def_id);
+    let keep = |def_id: DefId| filter.includes_core() || is_user_def(session, hir, def_id);
 
     println!("=== TypeCk results ===");
     for (hir_id, ty) in results.tys_iter().filter(|(id, _)| keep(id.owner)) {
@@ -276,13 +288,13 @@ pub fn print_mir(
     hir: &Hir,
     tcx: &TyCtx,
     instances: &HashMap<Instance, Body>,
-    exclude_core_in_emit: bool,
+    filter: EmitFilter,
 ) {
     println!("=== MIR ===");
 
     let mut sections: Vec<(String, &Instance, &Body)> = instances
         .iter()
-        .filter(|(instance, _)| !exclude_core_in_emit || is_user_def(session, hir, instance.def))
+        .filter(|(instance, _)| filter.includes_core() || is_user_def(session, hir, instance.def))
         .map(|(instance, body)| {
             (
                 crate::codegen::mangle::mangle(hir, session, tcx, instance),
@@ -659,6 +671,6 @@ mod tests {
     fn an_unfiltered_hir_dump_prints_the_debug_arena() {
         let hir = lower_to_hir("struct S { value: i32 }");
 
-        print_hir(session(), &hir, false);
+        print_hir(session(), &hir, EmitFilter::All);
     }
 }
