@@ -123,7 +123,7 @@ fn collect_warnings(
 }
 
 fn emit_warnings(session: &Session, mut warnings: Vec<NeverReadWarning>) {
-    warnings.sort_by_key(|warning| warning.span.get_begin());
+    warnings.sort_by_key(|warning| warning.span.begin());
     for warning in warnings {
         match warning.kind {
             NeverReadKind::Parameter => {

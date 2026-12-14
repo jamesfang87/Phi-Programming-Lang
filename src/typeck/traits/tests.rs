@@ -159,7 +159,7 @@ fn an_unmet_bound_points_at_the_bound_that_requires_it() {
     assert_eq!(declared.message, "required by this bound");
 
     let primary = unmet.span.expect("an unmet bound names a place");
-    assert!(declared.span.get_begin() < primary.get_begin());
+    assert!(declared.span.begin() < primary.begin());
 }
 
 #[test]

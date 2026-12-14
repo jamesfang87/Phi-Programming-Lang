@@ -7,7 +7,7 @@ pub(crate) enum Descriptor {
 }
 
 impl Descriptor {
-    pub(crate) fn of(kind: TokenKind) -> Self {
+    pub(crate) fn from_token_kind(kind: TokenKind) -> Self {
         match kind {
             TokenKind::Eof => Descriptor::Named("end of file"),
             TokenKind::AnyKw => Descriptor::Spelling("any"),

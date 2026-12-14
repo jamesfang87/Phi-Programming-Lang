@@ -20,6 +20,8 @@ use crate::typeck::ty::{Ty, TyKind};
 
 mod checks;
 
+use checks::check_no_args;
+
 impl<'hir> Typeck<'hir> {
     pub fn lower_ty(&mut self, id: TyId) -> Ty {
         let ty = self.hir.ty(id);
@@ -74,7 +76,7 @@ impl<'hir> Typeck<'hir> {
     }
 
     fn lower_self_ty(&mut self, id: TyId, args: &[TyId], span: SrcSpan) -> Ty {
-        Self::check_no_args(self.session, args, span, "`Self`");
+        check_no_args(self.session, args, span, "`Self`");
         self.self_ty(id.owner(), span)
     }
 
@@ -446,11 +448,11 @@ impl<'hir> Typeck<'hir> {
     fn lower_base(&mut self, id: TyId, res: Res, args: &[TyId], span: SrcSpan) -> Ty {
         match res {
             Res::Type(Type::Prim(prim)) => {
-                Self::check_no_args(self.session, args, span, "a primitive type");
+                check_no_args(self.session, args, span, "a primitive type");
                 self.tcx.mk_prim(prim)
             }
             Res::Type(Type::Generic(param)) => {
-                Self::check_no_args(self.session, args, span, "a generic type parameter");
+                check_no_args(self.session, args, span, "a generic type parameter");
                 self.tcx.mk_generic(param)
             }
             Res::Type(Type::Def(TyDef::Struct(def) | TyDef::Enum(def))) => {
@@ -615,7 +617,7 @@ impl<'hir> Typeck<'hir> {
         match adt_res {
             Res::Type(Type::Def(tydef)) => self.tcx.mk_adt(tydef.def_id(), args),
             Res::Type(Type::Prim(prim)) => {
-                Self::check_no_args(self.session, &hir_args, span, "a primitive type");
+                check_no_args(self.session, &hir_args, span, "a primitive type");
                 self.tcx.mk_prim(prim)
             }
             _ => self.tcx.error(),

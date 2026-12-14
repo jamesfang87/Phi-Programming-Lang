@@ -3,7 +3,7 @@ use crate::diagnostics::Diagnostic;
 use crate::diagnostics::codes;
 use crate::diagnostics::display::DisplayCtx;
 use crate::diagnostics::typeck::show_optional_self_mode;
-use crate::diagnostics::typeck::traits::get_name_of_trait;
+use crate::diagnostics::typeck::traits::name_of_trait;
 use crate::driver::source::SrcSpan;
 use crate::hir::{DefId, Function, Hir, HirId};
 use crate::session::Session;
@@ -31,7 +31,7 @@ pub fn report_missing_methods(
     let mut diag = Diagnostic::error(
         format!(
             "missing method{plural} in the implementation of trait `{}` for `{}`: {}",
-            get_name_of_trait(cx.session(), hir, trait_ref.def),
+            name_of_trait(cx.session(), hir, trait_ref.def),
             cx.show(self_ty),
             names.join(", ")
         ),
@@ -63,7 +63,7 @@ pub fn report_not_a_member(
 ) {
     let method = hir.function(method);
     let name = cx.resolve(method.name.text);
-    let declared_trait_name = get_name_of_trait(cx.session(), hir, trait_ref.def);
+    let declared_trait_name = name_of_trait(cx.session(), hir, trait_ref.def);
 
     cx.emit(
         Diagnostic::error(

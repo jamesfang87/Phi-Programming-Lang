@@ -740,7 +740,11 @@ mod tests {
     fn every_keyword_round_trips_through_its_own_token_kind() {
         for (spelling, kind) in KEYWORDS {
             assert_eq!(kinds(spelling), vec![*kind], "lexing {spelling:?}");
-            assert_eq!(Descriptor::of(*kind).name(), *spelling, "for {kind:?}");
+            assert_eq!(
+                Descriptor::from_token_kind(*kind).name(),
+                *spelling,
+                "for {kind:?}"
+            );
         }
     }
 

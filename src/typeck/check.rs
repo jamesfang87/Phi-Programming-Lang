@@ -584,7 +584,7 @@ impl<'hir> Typeck<'hir> {
 
         let declared_in_library = self
             .session
-            .file_containing(span.get_begin())
+            .file_containing(span.begin())
             .is_some_and(|file| file.origin.is_library());
         let is_intrinsic = LangItem::ALL
             .iter()

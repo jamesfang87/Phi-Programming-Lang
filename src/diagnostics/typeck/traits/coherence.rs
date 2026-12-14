@@ -2,7 +2,7 @@ use crate::ast::Symbol;
 use crate::diagnostics::Diagnostic;
 use crate::diagnostics::codes;
 use crate::diagnostics::display::DisplayCtx;
-use crate::diagnostics::typeck::traits::get_name_of_trait;
+use crate::diagnostics::typeck::traits::name_of_trait;
 use crate::driver::source::SrcSpan;
 use crate::hir::Hir;
 use crate::typeck::traits::collect::ImplHeader;
@@ -26,7 +26,7 @@ pub fn report_conflicting_impl_blocks(
         Diagnostic::error(
             format!(
                 "conflicting implementations of trait `{}` for type `{}`",
-                get_name_of_trait(cx.session(), hir, trait_ref.def),
+                name_of_trait(cx.session(), hir, trait_ref.def),
                 cx.show(second.self_ty)
             ),
             impl_header_span(hir, second),

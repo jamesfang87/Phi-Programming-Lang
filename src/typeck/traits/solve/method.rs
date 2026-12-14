@@ -5,13 +5,13 @@ use crate::ast::{Ident, Mutability, SelfMode, Symbol, UnaryOp};
 use crate::diagnostics::typeck::expr::{
     report_untrusted_intrinsic, report_variant_base_not_a_type,
 };
-use crate::diagnostics::typeck::traits::get_name_of_trait;
 use crate::diagnostics::typeck::traits::method::{
     function_name_span, report_ambiguous_method, report_call_arg_count, report_call_arg_mismatch,
     report_dyn_method_mentions_self, report_dyn_self_by_value, report_field_is_a_method,
     report_no_method, report_no_receiver, report_not_callable, report_receiver_mode,
     report_receiver_not_a_place, report_receiver_type_unknown,
 };
+use crate::diagnostics::typeck::traits::name_of_trait;
 use crate::diagnostics::typeck::{report_no_field, report_private_field, report_private_method};
 use crate::driver::source::SrcSpan;
 use crate::hir::{AccessArgs, DefId, ExprId, ExprKind, HirId, Node, OwnerNode, PayloadField, Res};
@@ -219,7 +219,7 @@ impl<'hir> Typeck<'hir> {
         let span = self.hir.expr(id).span;
         let in_library = self
             .session
-            .file_containing(span.get_begin())
+            .file_containing(span.begin())
             .is_some_and(|file| file.origin.is_library());
         if !in_library {
             report_untrusted_intrinsic(self.session, span);
@@ -758,7 +758,7 @@ impl<'hir> Typeck<'hir> {
             CandidateSource::Trait(_) => true,
         });
 
-        Self::without_duplicates(candidates)
+        deduplicate_candidates(candidates)
     }
 
     /// Returns whether `base` declares an inherent method named `member` that `owner` may not call.
@@ -835,16 +835,6 @@ impl<'hir> Typeck<'hir> {
             .collect()
     }
 
-    /// Keeps the first candidate for each method, so a method reachable through several routes is
-    /// offered once.
-    fn without_duplicates(candidates: Vec<Candidate>) -> Vec<Candidate> {
-        let mut seen = HashSet::new();
-        candidates
-            .into_iter()
-            .filter(|candidate| seen.insert(candidate.method))
-            .collect()
-    }
-
     fn candidate_from_impl_block(
         &mut self,
         block: DefId,
@@ -854,7 +844,7 @@ impl<'hir> Typeck<'hir> {
         let subst = self.header_applies(block, base)?;
         let generics = self.declared_generics(block);
 
-        let provided = self.get_method_in_block(block, member);
+        let provided = self.method_in_block(block, member);
         let block_origin = Some((block, self.instantiated_generics(generics, &subst)));
 
         let Some(trait_ref) = self.impls.trait_of(block).cloned() else {
@@ -933,7 +923,7 @@ impl<'hir> Typeck<'hir> {
                             );
                         };
                         (
-                            get_name_of_trait(self.session, self.hir, def),
+                            name_of_trait(self.session, self.hir, def),
                             function_name_span(self.hir, candidate.method),
                         )
                     })
@@ -1220,6 +1210,16 @@ impl<'hir> Typeck<'hir> {
         }
         self.tcx.error()
     }
+}
+
+/// Keeps the first candidate for each method, so a method reachable through several routes is
+/// offered once.
+fn deduplicate_candidates(candidates: Vec<Candidate>) -> Vec<Candidate> {
+    let mut seen = HashSet::new();
+    candidates
+        .into_iter()
+        .filter(|candidate| seen.insert(candidate.method))
+        .collect()
 }
 
 #[cfg(test)]

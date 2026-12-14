@@ -21,34 +21,6 @@ pub(super) struct MoveState {
 }
 
 impl MoveState {
-    fn meet(predecessors: &[&MoveState]) -> MoveState {
-        let mut maybe_moved = HashSet::new();
-        for state in predecessors {
-            maybe_moved.extend(state.maybe_moved.iter().cloned());
-        }
-        let mut definitely_moved: HashSet<Register> = match predecessors.first() {
-            Some(first) => first.definitely_moved.clone(),
-            None => HashSet::new(),
-        };
-        for state in &predecessors[predecessors.len().min(1)..] {
-            definitely_moved.retain(|register| state.definitely_moved.contains(register));
-        }
-        debug_assert!(definitely_moved.is_subset(&maybe_moved));
-        MoveState {
-            maybe_moved,
-            definitely_moved,
-        }
-    }
-
-    fn covers(set: &HashSet<Register>, register: &Register, from: usize) -> bool {
-        (from..=register.subregister.len()).any(|len| {
-            set.contains(&Register {
-                owner: register.owner,
-                subregister: register.subregister[..len].to_vec(),
-            })
-        })
-    }
-
     pub(super) fn ownership_of(&self, place: &Place) -> Ownership {
         self.ownership_from(&to_register(place), 0)
     }
@@ -64,9 +36,9 @@ impl MoveState {
     }
 
     fn ownership_from(&self, register: &Register, from: usize) -> Ownership {
-        if Self::covers(&self.definitely_moved, register, from) {
+        if covers(&self.definitely_moved, register, from) {
             Ownership::Moved
-        } else if Self::covers(&self.maybe_moved, register, from) {
+        } else if covers(&self.maybe_moved, register, from) {
             Ownership::MaybeMoved
         } else {
             Ownership::Owned
@@ -149,13 +121,41 @@ impl MoveState {
     }
 }
 
+fn meet(predecessors: &[&MoveState]) -> MoveState {
+    let mut maybe_moved = HashSet::new();
+    for state in predecessors {
+        maybe_moved.extend(state.maybe_moved.iter().cloned());
+    }
+    let mut definitely_moved: HashSet<Register> = match predecessors.first() {
+        Some(first) => first.definitely_moved.clone(),
+        None => HashSet::new(),
+    };
+    for state in &predecessors[predecessors.len().min(1)..] {
+        definitely_moved.retain(|register| state.definitely_moved.contains(register));
+    }
+    debug_assert!(definitely_moved.is_subset(&maybe_moved));
+    MoveState {
+        maybe_moved,
+        definitely_moved,
+    }
+}
+
+fn covers(set: &HashSet<Register>, register: &Register, from: usize) -> bool {
+    (from..=register.subregister.len()).any(|len| {
+        set.contains(&Register {
+            owner: register.owner,
+            subregister: register.subregister[..len].to_vec(),
+        })
+    })
+}
+
 /// Returns the move state on entry to every block of `body`.
 pub(super) fn analyze(droppable: &[bool], body: &Body) -> Vec<MoveState> {
     let solved = crate::mir::checks::lattice::solve(
         body,
         MoveState::default(),
         MoveState::default(),
-        |_current, pred_states| MoveState::meet(pred_states),
+        |_current, pred_states| meet(pred_states),
         |entry, _id, block| {
             let mut state = entry.clone();
             for stmt in &block.statements {

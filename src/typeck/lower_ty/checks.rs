@@ -47,10 +47,10 @@ impl<'hir> Typeck<'hir> {
             report_unsized_dyn(self.display_cx(), ty, span);
         }
     }
+}
 
-    pub(crate) fn check_no_args(session: &Session, args: &[TyId], span: SrcSpan, kind: &str) {
-        if !args.is_empty() {
-            report_unexpected_generic_args(session, kind, span);
-        }
+pub(crate) fn check_no_args(session: &Session, args: &[TyId], span: SrcSpan, kind: &str) {
+    if !args.is_empty() {
+        report_unexpected_generic_args(session, kind, span);
     }
 }

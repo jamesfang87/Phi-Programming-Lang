@@ -250,7 +250,7 @@ impl<'hir> Typeck<'hir> {
     }
 
     /// Returns the method named `name` that `block` provides, if any.
-    pub(crate) fn get_method_in_block(&self, block: DefId, method_name: Symbol) -> Option<DefId> {
+    pub(crate) fn method_in_block(&self, block: DefId, method_name: Symbol) -> Option<DefId> {
         self.hir
             .impl_block(block)
             .methods

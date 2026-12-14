@@ -33,7 +33,7 @@ struct InferVarSupply {
 }
 
 impl InferVarSupply {
-    fn fresh(&mut self) -> u32 {
+    fn fresh_var(&mut self) -> u32 {
         let id = self.next_id;
         self.next_id += 1;
         id
@@ -279,17 +279,17 @@ impl TyCtx {
     }
 
     pub fn next_infer_var(&mut self) -> Ty {
-        let var = InferVar::Any(self.vars.fresh());
+        let var = InferVar::Any(self.vars.fresh_var());
         self.intern(TyKind::Var(var))
     }
 
     pub fn next_int_var(&mut self) -> Ty {
-        let var = InferVar::Int(self.vars.fresh());
+        let var = InferVar::Int(self.vars.fresh_var());
         self.intern(TyKind::Var(var))
     }
 
     pub fn next_float_var(&mut self) -> Ty {
-        let var = InferVar::Float(self.vars.fresh());
+        let var = InferVar::Float(self.vars.fresh_var());
         self.intern(TyKind::Var(var))
     }
 }

@@ -1068,9 +1068,9 @@ mod tests {
         ];
 
         let mut starters: Vec<TokenKind> = ITEM_STARTERS.to_vec();
-        starters.sort_by_key(|kind| Descriptor::of(*kind).name());
+        starters.sort_by_key(|kind| Descriptor::from_token_kind(*kind).name());
         let mut fixture_kinds: Vec<TokenKind> = fixtures.iter().map(|(kind, _)| *kind).collect();
-        fixture_kinds.sort_by_key(|kind| Descriptor::of(*kind).name());
+        fixture_kinds.sort_by_key(|kind| Descriptor::from_token_kind(*kind).name());
         assert_eq!(starters, fixture_kinds, "fixture list is out of sync");
 
         for (kind, src) in fixtures {

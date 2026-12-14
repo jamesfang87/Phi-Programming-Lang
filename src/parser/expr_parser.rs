@@ -753,7 +753,7 @@ impl<'a, 's> Grammar<'a, 's> {
                 let dot = text
                     .find('.')
                     .expect("the filter above keeps only floats with a '.'");
-                let begin = t.span.get_begin();
+                let begin = t.span.begin();
                 let first = Ident {
                     text: self
                         .parser
@@ -766,7 +766,7 @@ impl<'a, 's> Grammar<'a, 's> {
                         .parser
                         .session
                         .intern(&strip_digit_separators(&text[dot + 1..])),
-                    span: SrcSpan::new(begin + dot + 1, t.span.get_end()),
+                    span: SrcSpan::new(begin + dot + 1, t.span.end()),
                 };
                 (first, second)
             });

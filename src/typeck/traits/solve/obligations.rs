@@ -232,7 +232,7 @@ mod tests {
         assert_eq!(bound.message, "required by this bound");
 
         let primary = unmet.span.expect("an unmet bound names a place");
-        assert!(bound.span.get_begin() < primary.get_begin());
+        assert!(bound.span.begin() < primary.begin());
     }
 
     #[test]

@@ -47,7 +47,7 @@ impl Expected {
     }
 
     pub(crate) fn of_kind(kind: TokenKind) -> Self {
-        Descriptor::of(kind).into()
+        Descriptor::from_token_kind(kind).into()
     }
 
     fn spelling(&self) -> Option<&str> {
@@ -62,7 +62,7 @@ impl Expected {
     }
 
     pub(crate) fn accepts(&self, kind: TokenKind) -> bool {
-        let descriptor = Descriptor::of(kind);
+        let descriptor = Descriptor::from_token_kind(kind);
         match (self, descriptor.spelling()) {
             (Expected::Spelling(spelling), Some(expected)) => spelling == expected,
             (Expected::Named(name), None) => name == descriptor.name(),
@@ -81,7 +81,7 @@ impl Expected {
 pub(crate) fn message(expected: &[Expected], found: Option<TokenKind>) -> String {
     let found_text = found.map_or_else(
         || "end of file".to_string(),
-        |kind| Descriptor::of(kind).describe(),
+        |kind| Descriptor::from_token_kind(kind).describe(),
     );
     match render_alternatives(expected) {
         Some(named) => format!("expected {named}, found {found_text}"),
@@ -156,7 +156,7 @@ pub(crate) fn help_for(
     if let Some(keyword) = suggested_keyword(session, expected, found) {
         return Some(format!("did you mean `{keyword}`?"));
     }
-    if accepts(TokenKind::Identifier) && Descriptor::of(found.kind).is_word() {
+    if accepts(TokenKind::Identifier) && Descriptor::from_token_kind(found.kind).is_word() {
         let word = found.kind;
         return Some(format!(
             "`{word}` is a keyword, so it cannot be used as a name"

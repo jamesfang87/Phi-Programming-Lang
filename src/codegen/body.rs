@@ -515,7 +515,7 @@ fn lower_libc_call<'ctx>(
         }
         LibcFunction::Free => {
             let buffer = lower_operand(cx, tcx, mir, locals, local_decls, &args[0]);
-            let data = fat_data(cx, buffer);
+            let data = fat_pointer_data(cx, buffer);
             cx.builder
                 .build_call(cx.libc.free, &[data.into()], "free")
                 .unwrap();
@@ -526,7 +526,7 @@ fn lower_libc_call<'ctx>(
             let elem = array_elem_of_iso(tcx, buffer_ty);
             let elem_size = elem_size(cx, tcx, mir, elem);
             let buffer = lower_operand(cx, tcx, mir, locals, local_decls, &args[0]);
-            let data = fat_data(cx, buffer);
+            let data = fat_pointer_data(cx, buffer);
             let count = lower_operand(cx, tcx, mir, locals, local_decls, &args[1]).into_int_value();
             let total = cx
                 .builder
@@ -547,9 +547,9 @@ fn lower_libc_call<'ctx>(
             let elem = slice_elem(tcx, dst_ty);
             let elem_size = elem_size(cx, tcx, mir, elem);
             let dst_value = lower_operand(cx, tcx, mir, locals, local_decls, &args[0]);
-            let dst = fat_data(cx, dst_value);
+            let dst = fat_pointer_data(cx, dst_value);
             let src_value = lower_operand(cx, tcx, mir, locals, local_decls, &args[1]);
-            let src = fat_data(cx, src_value);
+            let src = fat_pointer_data(cx, src_value);
             let count = lower_operand(cx, tcx, mir, locals, local_decls, &args[2]).into_int_value();
             let bytes = cx
                 .builder
@@ -569,7 +569,7 @@ fn lower_libc_call<'ctx>(
             let elem = slice_elem(tcx, dst_ty);
             let elem_size = elem_size(cx, tcx, mir, elem);
             let dst_value = lower_operand(cx, tcx, mir, locals, local_decls, &args[0]);
-            let dst = fat_data(cx, dst_value);
+            let dst = fat_pointer_data(cx, dst_value);
             let value = lower_operand(cx, tcx, mir, locals, local_decls, &args[1]).into_int_value();
             let value = cx
                 .builder
@@ -591,9 +591,9 @@ fn lower_libc_call<'ctx>(
         }
         LibcFunction::Memcmp => {
             let left_value = lower_operand(cx, tcx, mir, locals, local_decls, &args[0]);
-            let left = fat_data(cx, left_value);
+            let left = fat_pointer_data(cx, left_value);
             let right_value = lower_operand(cx, tcx, mir, locals, local_decls, &args[1]);
-            let right = fat_data(cx, right_value);
+            let right = fat_pointer_data(cx, right_value);
             let count = lower_operand(cx, tcx, mir, locals, local_decls, &args[2]).into_int_value();
             cx.builder
                 .build_call(
@@ -608,7 +608,7 @@ fn lower_libc_call<'ctx>(
         LibcFunction::Read | LibcFunction::Write => {
             let fd = lower_operand(cx, tcx, mir, locals, local_decls, &args[0]).into_int_value();
             let buffer_value = lower_operand(cx, tcx, mir, locals, local_decls, &args[1]);
-            let buffer = fat_data(cx, buffer_value);
+            let buffer = fat_pointer_data(cx, buffer_value);
             let count = lower_operand(cx, tcx, mir, locals, local_decls, &args[2]).into_int_value();
             let function = if function == LibcFunction::Read {
                 cx.libc.read
@@ -635,7 +635,7 @@ fn lower_encode_utf8<'ctx>(
 ) -> BasicValueEnum<'ctx> {
     let code_point = lower_operand(cx, tcx, mir, locals, local_decls, value).into_int_value();
     let buffer_value = lower_operand(cx, tcx, mir, locals, local_decls, buffer);
-    let data = fat_data(cx, buffer_value);
+    let data = fat_pointer_data(cx, buffer_value);
 
     let i32_ty = cx.llvm.i32_type();
     let i8_ty = cx.llvm.i8_type();
@@ -814,10 +814,10 @@ fn lower_str_eq<'ctx>(
 ) -> BasicValueEnum<'ctx> {
     let left_value = lower_operand(cx, tcx, mir, locals, local_decls, left);
     let right_value = lower_operand(cx, tcx, mir, locals, local_decls, right);
-    let left_data = fat_data(cx, left_value);
-    let right_data = fat_data(cx, right_value);
-    let left_len = fat_len(cx, left_value);
-    let right_len = fat_len(cx, right_value);
+    let left_data = fat_pointer_data(cx, left_value);
+    let right_data = fat_pointer_data(cx, right_value);
+    let left_len = fat_pointer_len(cx, left_value);
+    let right_len = fat_pointer_len(cx, right_value);
 
     let len_eq = cx
         .builder
@@ -858,7 +858,7 @@ fn lower_str_eq<'ctx>(
         .into()
 }
 
-fn fat_len<'ctx>(
+fn fat_pointer_len<'ctx>(
     cx: &CodegenCtx<'ctx>,
     value: BasicValueEnum<'ctx>,
 ) -> inkwell::values::IntValue<'ctx> {
@@ -881,7 +881,10 @@ fn lower_type_info<'ctx>(
     cx.llvm.i64_type().const_int(value, false).into()
 }
 
-fn fat_data<'ctx>(cx: &CodegenCtx<'ctx>, value: BasicValueEnum<'ctx>) -> PointerValue<'ctx> {
+fn fat_pointer_data<'ctx>(
+    cx: &CodegenCtx<'ctx>,
+    value: BasicValueEnum<'ctx>,
+) -> PointerValue<'ctx> {
     cx.builder
         .build_extract_value(value.into_struct_value(), 0, "data")
         .unwrap()

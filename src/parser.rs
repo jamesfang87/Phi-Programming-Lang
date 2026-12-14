@@ -86,7 +86,7 @@ impl<'s> Parser<'s> {
     ) -> impl ChumskyParser<'a, &'a [Token], Token, Extra<'a>> + Clone {
         any()
             .filter(move |t: &Token| t.kind == k)
-            .labelled(Descriptor::of(k).describe())
+            .labelled(Descriptor::from_token_kind(k).describe())
     }
 
     fn ident_parser<'a>(&'a self) -> BoxedP<'a, Ident> {

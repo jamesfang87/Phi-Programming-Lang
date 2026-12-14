@@ -86,10 +86,10 @@ fn fmt_node_summary(session: &Session, hir: &Hir, hir_id: HirId) -> String {
     let kind = node_kind(node);
     let span = node.span();
 
-    let Some(file) = session.file_containing(span.get_begin()) else {
+    let Some(file) = session.file_containing(span.begin()) else {
         return kind;
     };
-    let (line, col) = file.line_col(span.get_begin());
+    let (line, col) = file.line_col(span.begin());
     let location = format!("{}:{line}:{col}", file.name);
 
     match session.text_of(span) {
@@ -105,7 +105,7 @@ fn pad(indent: usize) -> String {
     INDENT.repeat(indent)
 }
 
-fn block(open: &str, close: &str, items: &[String], indent: usize) -> String {
+fn format_block(open: &str, close: &str, items: &[String], indent: usize) -> String {
     if items.is_empty() {
         return format!("{open}{close}");
     }
@@ -131,7 +131,7 @@ fn fmt_ty(session: &Session, hir: &Hir, tcx: &TyCtx, ty: Ty, indent: usize) -> S
                 .iter()
                 .map(|a| fmt_ty(session, hir, tcx, *a, indent + 1))
                 .collect();
-            format!("{name}{}", block("<", ">", &args, indent))
+            format!("{name}{}", format_block("<", ">", &args, indent))
         }
         TyKind::Generic(id) => format!("Generic({id:?})"),
         TyKind::SelfTy(def) => format!("SelfTy({})", fmt_def(session, hir, *def)),
@@ -150,7 +150,7 @@ fn fmt_ty(session: &Session, hir: &Hir, tcx: &TyCtx, ty: Ty, indent: usize) -> S
                 .iter()
                 .map(|e| fmt_ty(session, hir, tcx, *e, indent + 1))
                 .collect();
-            block("(", ")", &elems, indent)
+            format_block("(", ")", &elems, indent)
         }
         TyKind::Array { elem, len } => {
             let inner = pad(indent + 1);
@@ -168,7 +168,7 @@ fn fmt_ty(session: &Session, hir: &Hir, tcx: &TyCtx, ty: Ty, indent: usize) -> S
             let ret = ret
                 .map(|r| fmt_ty(session, hir, tcx, r, indent))
                 .unwrap_or_else(|| "()".to_string());
-            format!("{} -> {ret}", block("fun(", ")", &params, indent))
+            format!("{} -> {ret}", format_block("fun(", ")", &params, indent))
         }
         TyKind::Dyn { trait_, args } => {
             let name = format!("dyn {}", fmt_def(session, hir, *trait_));
@@ -179,7 +179,7 @@ fn fmt_ty(session: &Session, hir: &Hir, tcx: &TyCtx, ty: Ty, indent: usize) -> S
                 .iter()
                 .map(|a| fmt_ty(session, hir, tcx, *a, indent + 1))
                 .collect();
-            format!("{name}{}", block("<", ">", &args, indent))
+            format!("{name}{}", format_block("<", ">", &args, indent))
         }
         TyKind::Never => "Never".to_string(),
         TyKind::Unit => "Unit".to_string(),
@@ -190,7 +190,7 @@ fn fmt_ty(session: &Session, hir: &Hir, tcx: &TyCtx, ty: Ty, indent: usize) -> S
 fn is_user_span(session: &Session, span: SrcSpan) -> bool {
     matches!(
         session
-            .file_containing(span.get_begin())
+            .file_containing(span.begin())
             .map(|file| file.origin),
         Some(FileOrigin::User)
     )
@@ -404,9 +404,9 @@ impl<'ast> AstVisitor<'ast> for DebugNameTable<'ast> {
 }
 
 fn res_location(session: &Session, span: SrcSpan) -> String {
-    match session.file_containing(span.get_begin()) {
+    match session.file_containing(span.begin()) {
         Some(file) => {
-            let (line, col) = file.line_col(span.get_begin());
+            let (line, col) = file.line_col(span.begin());
             format!("{}:{line}:{col}", file.name)
         }
         None => "<unknown>".to_string(),
@@ -518,7 +518,7 @@ pub fn nameres_to_string(session: &Session, ast: &Ast, results: &NameResolutions
                 .map(|(path, res)| (path.span(), path, *res))
         })
         .collect();
-    entries.sort_by_key(|(span, _, _)| span.get_begin());
+    entries.sort_by_key(|(span, _, _)| span.begin());
 
     let mut out = String::new();
     out.push_str("=== NameResolution results ===\n");

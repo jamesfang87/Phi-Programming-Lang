@@ -188,7 +188,7 @@ impl<'hir> Typeck<'hir> {
         // no way to prove such a borrow outlives the field, so only library code may store one.
         let in_library = self
             .session
-            .file_containing(span.get_begin())
+            .file_containing(span.begin())
             .is_some_and(|file| file.origin.is_library());
         if !in_library && self.tcx.contains_ref(ty) {
             report_reference_field(self.display_cx(), ty, span);

@@ -162,7 +162,7 @@ impl Diagnostic {
                 SECONDARY_COLOR,
             ));
         }
-        labelled.sort_by_key(|(span, ..)| (span.get_begin(), span.get_end()));
+        labelled.sort_by_key(|(span, ..)| (span.begin(), span.end()));
         labelled
             .into_iter()
             .map(|(_, at, message, color)| (at, message, color))
@@ -206,12 +206,12 @@ struct Located {
 
 impl Located {
     fn of(sources: &SrcMap, span: SrcSpan) -> Option<Self> {
-        let file = sources.file_containing(span.get_begin())?;
+        let file = sources.file_containing(span.begin())?;
         let (text, byte_offsets) = byte_source(&file.content);
 
         let last = byte_offsets.len() - 1;
-        let local_begin = (span.get_begin() - file.global_offset).min(last);
-        let local_end = (span.get_end() - file.global_offset).clamp(local_begin, last);
+        let local_begin = (span.begin() - file.global_offset).min(last);
+        let local_end = (span.end() - file.global_offset).clamp(local_begin, last);
 
         Some(Located {
             name: file.name.as_str(),
@@ -299,7 +299,7 @@ impl Diagnostics {
 }
 
 pub(crate) fn report_order(mut diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
-    diagnostics.sort_by_key(|diag| diag.span.map(|span| (span.get_begin(), span.get_end())));
+    diagnostics.sort_by_key(|diag| diag.span.map(|span| (span.begin(), span.end())));
     diagnostics
 }
 

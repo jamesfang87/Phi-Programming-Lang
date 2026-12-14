@@ -238,7 +238,7 @@ impl std::fmt::Display for Token {
 
 impl std::fmt::Display for TokenKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(Descriptor::of(*self).name())
+        f.write_str(Descriptor::from_token_kind(*self).name())
     }
 }
 

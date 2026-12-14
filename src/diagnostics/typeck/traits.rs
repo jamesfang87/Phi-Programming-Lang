@@ -11,7 +11,7 @@ use crate::hir::{DefId, Hir};
 use crate::session::Session;
 use crate::typeck::traits::solve::Goal;
 
-pub fn get_name_of_trait(session: &Session, hir: &Hir, def: DefId) -> &'static str {
+pub fn name_of_trait(session: &Session, hir: &Hir, def: DefId) -> &'static str {
     session.resolve(hir.trait_(def).name.text)
 }
 
@@ -29,6 +29,6 @@ pub fn show_goal(hir: &Hir, cx: DisplayCtx<'_>, goal: &Goal) -> String {
     format!(
         "`{}: {}{args}`",
         cx.show(goal.self_ty),
-        get_name_of_trait(cx.session(), hir, goal.trait_.def)
+        name_of_trait(cx.session(), hir, goal.trait_.def)
     )
 }

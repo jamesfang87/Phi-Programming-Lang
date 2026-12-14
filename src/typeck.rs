@@ -172,8 +172,7 @@ fn collect_drop_methods(checker: &Typeck<'_>) -> HashMap<DefId, DefId> {
         let TyKind::Adt { def, .. } = *checker.tcx.kind(checker.implemented_type(block)) else {
             continue;
         };
-        let Some(method) = checker.get_method_in_block(block, checker.session.intern("drop"))
-        else {
+        let Some(method) = checker.method_in_block(block, checker.session.intern("drop")) else {
             continue;
         };
         methods.insert(def, method);

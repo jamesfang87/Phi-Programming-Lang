@@ -146,7 +146,7 @@ pub fn reify<'ctx>(
     function: FunctionValue<'ctx>,
     sret: bool,
 ) -> BasicValueEnum<'ctx> {
-    let thunk = get_or_build_thunk(cx, function, sret)
+    let thunk = build_thunk(cx, function, sret)
         .as_global_value()
         .as_pointer_value();
     let null_env = cx.llvm.i64_type().const_zero();
@@ -175,7 +175,7 @@ pub fn unpack<'ctx>(
 }
 
 /// Returns the forwarding thunk for `function`, declaring and emitting it on first request.
-fn get_or_build_thunk<'ctx>(
+fn build_thunk<'ctx>(
     cx: &mut CodegenCtx<'ctx>,
     function: FunctionValue<'ctx>,
     sret: bool,

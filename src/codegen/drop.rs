@@ -18,7 +18,7 @@ pub fn emit_drop_glue<'ctx>(
     if !tcx.needs_drop(ty) {
         return;
     }
-    let glue = get_or_build_glue_function(cx, tcx, mir, ty, false);
+    let glue = build_glue_function(cx, tcx, mir, ty, false);
     cx.builder.build_call(glue, &[ptr.into()], "").unwrap();
 }
 
@@ -34,7 +34,7 @@ pub fn emit_structural_drop_glue<'ctx>(
     if !tcx.needs_drop(ty) {
         return;
     }
-    let glue = get_or_build_glue_function(cx, tcx, mir, ty, true);
+    let glue = build_glue_function(cx, tcx, mir, ty, true);
     cx.builder.build_call(glue, &[ptr.into()], "").unwrap();
 }
 
@@ -45,13 +45,13 @@ pub fn find_glue_pointer<'ctx>(
     ty: Ty,
 ) -> Option<PointerValue<'ctx>> {
     tcx.needs_drop(ty).then(|| {
-        get_or_build_glue_function(cx, tcx, mir, ty, false)
+        build_glue_function(cx, tcx, mir, ty, false)
             .as_global_value()
             .as_pointer_value()
     })
 }
 
-fn get_or_build_glue_function<'ctx>(
+fn build_glue_function<'ctx>(
     cx: &mut CodegenCtx<'ctx>,
     tcx: &mut TyCtx,
     mir: &Mir,

@@ -20,14 +20,7 @@ impl<'hir> Typeck<'hir> {
     /// Checks that every bound for a type parameter is a trait.
     fn check_generic_bounds_are_traits(&self, generic: HirId) {
         for bound in &self.hir.generic(generic).bounds {
-            Self::check_bound_is_a_trait(self.session, &bound.path);
-        }
-    }
-
-    fn check_bound_is_a_trait(session: &Session, path: &Path) {
-        match path.res {
-            Res::Type(Type::Def(TyDef::Trait(_))) | Res::Err => {}
-            _ => report_bound_is_not_a_trait(session, path),
+            check_bound_is_a_trait(self.session, &bound.path);
         }
     }
 
@@ -92,6 +85,13 @@ impl<'hir> Typeck<'hir> {
             OwnerNode::Trait(trait_) => declared - trait_.associated_types.len(),
             _ => declared,
         }
+    }
+}
+
+fn check_bound_is_a_trait(session: &Session, path: &Path) {
+    match path.res {
+        Res::Type(Type::Def(TyDef::Trait(_))) | Res::Err => {}
+        _ => report_bound_is_not_a_trait(session, path),
     }
 }
 

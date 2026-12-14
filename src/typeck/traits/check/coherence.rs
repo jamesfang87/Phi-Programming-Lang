@@ -129,7 +129,7 @@ mod tests {
         assert_eq!(first.message, "`Foo` is already implemented here");
 
         let primary = conflict.span.expect("a conflict names a place");
-        assert!(first.span.get_begin() < primary.get_begin());
+        assert!(first.span.begin() < primary.begin());
     }
 
     #[test]

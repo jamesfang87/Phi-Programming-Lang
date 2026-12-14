@@ -14,11 +14,11 @@ impl SrcSpan {
         SrcSpan { begin, end }
     }
 
-    pub fn get_begin(&self) -> usize {
+    pub fn begin(&self) -> usize {
         self.begin
     }
 
-    pub fn get_end(&self) -> usize {
+    pub fn end(&self) -> usize {
         self.end
     }
 
@@ -27,10 +27,7 @@ impl SrcSpan {
     }
 
     pub fn merge(self, other: SrcSpan) -> SrcSpan {
-        SrcSpan::new(
-            self.begin.min(other.get_begin()),
-            self.end.max(other.get_end()),
-        )
+        SrcSpan::new(self.begin.min(other.begin()), self.end.max(other.end()))
     }
 }
 
@@ -140,9 +137,9 @@ impl SrcMap {
     ///
     /// Returns `None` if `span` doesn't fall within any registered file.
     pub fn chars_of(&self, span: SrcSpan) -> Option<&'static [char]> {
-        let file = self.file_containing(span.get_begin())?;
-        let begin = span.get_begin() - file.global_offset;
-        let end = span.get_end() - file.global_offset;
+        let file = self.file_containing(span.begin())?;
+        let begin = span.begin() - file.global_offset;
+        let end = span.end() - file.global_offset;
         Some(&file.content[begin..end])
     }
 
