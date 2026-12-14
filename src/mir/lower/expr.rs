@@ -23,11 +23,11 @@ impl<'a> BodyLowerCtx<'a> {
 
     fn take_unsize_target(&mut self, expr_id: impl Into<HirId>) -> Option<Ty> {
         let expr_id = expr_id.into();
-        if self.coerced.contains(&expr_id) {
+        if self.is_coerced(expr_id) {
             return None;
         }
         let target = self.types.unsize(expr_id)?;
-        self.coerced.insert(expr_id);
+        self.mark_coerced(expr_id);
         Some(target)
     }
 

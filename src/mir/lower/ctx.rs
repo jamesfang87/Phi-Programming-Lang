@@ -57,12 +57,24 @@ pub(crate) struct BodyLowerCtx<'a> {
 
     block_scopes: Vec<Vec<ExitObligation>>,
 
-    pub(crate) discovered: Vec<LoweringTask>,
+    discovered: Vec<LoweringTask>,
 
-    pub(crate) coerced: HashSet<HirId>,
+    coerced: HashSet<HirId>,
 }
 
 impl<'a> BodyLowerCtx<'a> {
+    pub(crate) fn take_discovered(&mut self) -> Vec<LoweringTask> {
+        std::mem::take(&mut self.discovered)
+    }
+
+    pub(crate) fn is_coerced(&self, id: HirId) -> bool {
+        self.coerced.contains(&id)
+    }
+
+    pub(crate) fn mark_coerced(&mut self, id: HirId) {
+        self.coerced.insert(id);
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         session: &'a Session,

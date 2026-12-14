@@ -169,7 +169,7 @@ fn lower_worklist(
             task.any_mode(),
         );
         let body = ctx.lower_item(task);
-        worklist.append(&mut ctx.discovered);
+        worklist.append(&mut ctx.take_discovered());
         bodies.insert(key, body);
     }
 }
