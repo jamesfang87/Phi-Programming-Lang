@@ -177,7 +177,7 @@ impl<'hir> Typeck<'hir> {
         callee: impl Into<HirId>,
         args: &[ExprId],
         span: SrcSpan,
-    ) -> Ty {
+    ) -> (Ty, Option<(HirId, Option<CallInstantiation>)>) {
         let (id, callee) = (id.into(), callee.into());
         self.check_library_only_intrinsic_call(id, callee);
         let (sig, instantiation) = self.callee_sig(callee);
@@ -191,12 +191,12 @@ impl<'hir> Typeck<'hir> {
             if !matches!(self.tcx.kind(sig), TyKind::Error) {
                 report_not_callable(self.display_cx(), sig, span);
             }
-            return self.tcx.error();
+            return (self.tcx.error(), None);
         };
 
         self.check_args(&params, args, "this call", span);
-        self.record_call_resolution(id, callee, instantiation, span);
-        ret.unwrap_or_else(|| self.tcx.unit())
+        let ret = ret.unwrap_or_else(|| self.tcx.unit());
+        (ret, Some((callee, instantiation)))
     }
 
     /// Reports a direct call to a compiler intrinsic when the call is written outside the
@@ -228,7 +228,7 @@ impl<'hir> Typeck<'hir> {
 
     /// Records what a checked call resolved to: the target the MIR addresses it by, and the
     /// bounds its instantiation raises.
-    fn record_call_resolution(
+    pub(crate) fn record_call_resolution(
         &mut self,
         id: HirId,
         callee: HirId,
@@ -530,7 +530,7 @@ impl<'hir> Typeck<'hir> {
 
     /// Instantiates `chosen`'s signature at this call site, checks the receiver against its
     /// self mode, and checks the argument list against its parameters. Returns the call's type
-    /// and what the call resolved to, for [`Typeck::record_resolved_method`] to record.
+    /// and what the call resolved to.
     fn check_chosen_method(
         &mut self,
         id: HirId,
@@ -542,12 +542,31 @@ impl<'hir> Typeck<'hir> {
     ) -> (Ty, ResolvedMethodCall) {
         let span = self.hir.expr(id).span;
         let mode = self.receiver_mode(chosen.method);
+        let block_subst = self.method_block_subst(chosen);
 
-        // A block's parameters need not all appear in its self type, such as `V` in
-        // `impl<V, T: Index<usize, V>> iso T with Index<usize, V>`. Those are inferred from
-        // the call's arguments and result, so the chosen call starts them as fresh variables.
-        // A parameter the self type mentions is fixed by the header instead, even when the
-        // header match recorded no binding for it.
+        let mut subst = chosen.subst.clone();
+        subst.extend(block_subst.iter().map(|(&param, &ty)| (param, ty)));
+
+        let (params, ret, fresh) = self.instantiate_method(chosen.method, &subst, chosen.self_ty);
+        self.check_chosen_method_receiver(chosen, mode, receiver, layers, member, span);
+
+        // A method's `self` counts as its first parameter (see
+        // [`collect_function`](Typeck::collect_function)), and it was already checked above by
+        // `check_receiver`, so the written arguments start at index one.
+        let expected = &params[usize::from(mode.is_some())..];
+        let name = format!("`{}`", self.session.resolve(member.text));
+        self.check_args(expected, args, &name, span);
+
+        let resolved = self.resolve_chosen_method_call(chosen, &subst, &block_subst, &fresh);
+        (ret.unwrap_or_else(|| self.tcx.unit()), resolved)
+    }
+
+    // A block's parameters need not all appear in its self type, such as `V` in
+    // `impl<V, T: Index<usize, V>> iso T with Index<usize, V>`. Those are inferred from
+    // the call's arguments and result, so the chosen call starts them as fresh variables.
+    // A parameter the self type mentions is fixed by the header instead, even when the
+    // header match recorded no binding for it.
+    fn method_block_subst(&mut self, chosen: &Candidate) -> HashMap<HirId, Ty> {
         let mut block_subst = HashMap::new();
         if let Some((block, origin_args)) = &chosen.impl_block_origin {
             let generics = self.declared_generics(*block);
@@ -574,12 +593,18 @@ impl<'hir> Typeck<'hir> {
                 }
             }
         }
+        block_subst
+    }
 
-        let mut subst = chosen.subst.clone();
-        subst.extend(block_subst.iter().map(|(&param, &ty)| (param, ty)));
-
-        let (params, ret, fresh) = self.instantiate_method(chosen.method, &subst, chosen.self_ty);
-
+    fn check_chosen_method_receiver(
+        &mut self,
+        chosen: &Candidate,
+        mode: Option<SelfMode>,
+        receiver: HirId,
+        layers: &[Layer],
+        member: Ident,
+        span: SrcSpan,
+    ) {
         let mut layers = layers.to_vec();
         if mode == Some(SelfMode::Mutable)
             && let ExprKind::Index { base, index } = self.hir.expr(receiver).kind.clone()
@@ -602,31 +627,31 @@ impl<'hir> Typeck<'hir> {
         if let TyKind::Dyn { .. } = self.tcx.kind(chosen.self_ty) {
             self.check_dyn_method_usable(chosen.method, mode, member);
         }
+    }
 
-        // A method's `self` counts as its first parameter (see
-        // [`collect_function`](Typeck::collect_function)), and it was already checked above by
-        // `check_receiver`, so the written arguments start at index one.
-        let expected = &params[usize::from(mode.is_some())..];
-        let name = format!("`{}`", self.session.resolve(member.text));
-        self.check_args(expected, args, &name, span);
-
+    fn resolve_chosen_method_call(
+        &mut self,
+        chosen: &Candidate,
+        subst: &HashMap<HirId, Ty>,
+        block_subst: &HashMap<HirId, Ty>,
+        fresh: &[Ty],
+    ) -> ResolvedMethodCall {
         let trait_args: Vec<Ty> = chosen
             .trait_args
             .iter()
-            .map(|&arg| self.subst_ty(arg, &subst))
+            .map(|&arg| self.subst_ty(arg, subst))
             .collect();
         let impl_block = chosen.impl_block_origin.as_ref().map(|(block, _)| {
-            let args = self.instantiated_generics(self.declared_generics(*block), &block_subst);
+            let args = self.instantiated_generics(self.declared_generics(*block), block_subst);
             (*block, self.resolve_all(&args))
         });
-        let resolved = ResolvedMethodCall {
+        ResolvedMethodCall {
             method: chosen.method,
-            generics: self.resolve_all(&fresh),
+            generics: self.resolve_all(fresh),
             impl_block,
             trait_args: self.resolve_all(&trait_args),
             self_ty: chosen.self_ty,
-        };
-        (ret.unwrap_or_else(|| self.tcx.unit()), resolved)
+        }
     }
 
     /// Returns whether an `impl` block or bound supplies the operator method `member` for

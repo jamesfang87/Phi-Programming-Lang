@@ -1083,68 +1083,8 @@ impl<'hir> Typeck<'hir> {
                          module, or Self"
                 ),
             },
-            ExprKind::Unary {
-                op: UnaryOp::Deref,
-                operand,
-            } => self.check_deref(id, *operand, expr.span),
-            ExprKind::Unary { op, operand } => {
-                let operand_ty = self.ty_of(*operand);
-                let resolved = self.unifier.find_deep(&mut self.tcx, operand_ty);
-
-                let item = match op {
-                    UnaryOp::Neg => LangItem::Neg,
-                    UnaryOp::Not => LangItem::Not,
-                    UnaryOp::Deref => unreachable!("handled by the arm above"),
-                };
-
-                if !self.is_undefaulted_numeric_var(resolved)
-                    && !self.implements_operator(item, resolved, id.owner, expr.span)
-                {
-                    return self.tcx.error();
-                }
-                self.record_operator_call(id, (*operand).into(), resolved, resolved, item);
-                resolved
-            }
-            ExprKind::Binary { op, lhs, rhs } => {
-                let lhs_expr = *lhs;
-                let (lhs_ty, rhs_ty) = (self.ty_of(lhs_expr), self.ty_of(*rhs));
-                if *op == BinaryOp::Add {
-                    if let Err(error) = self.unifier.unify(&self.tcx, lhs_ty, rhs_ty) {
-                        let mixed_ok = self.operator_trait_has_generics(LangItem::Add)
-                            && self.operator_holds(LangItem::Add, lhs_ty, rhs_ty, id.owner);
-                        if !mixed_ok {
-                            report_binary_operand_mismatch(
-                                self.display_cx(),
-                                error,
-                                lhs_ty,
-                                rhs_ty,
-                                expr.span,
-                            );
-                            return self.tcx.error();
-                        }
-                    }
-                } else if let Err(error) = self.unifier.unify(&self.tcx, lhs_ty, rhs_ty) {
-                    report_binary_operand_mismatch(
-                        self.display_cx(),
-                        error,
-                        lhs_ty,
-                        rhs_ty,
-                        expr.span,
-                    );
-                    return self.tcx.error();
-                }
-                let resolved_lhs = self.unifier.find_deep(&mut self.tcx, lhs_ty);
-                let resolved_rhs = self.unifier.find_deep(&mut self.tcx, rhs_ty);
-                self.check_operator(
-                    id,
-                    lhs_expr.into(),
-                    *op,
-                    resolved_lhs,
-                    resolved_rhs,
-                    id.owner,
-                    expr.span,
-                )
-            }
+            ExprKind::Unary { op, operand } => self.check_unary(id, *op, *operand, expr.span),
+            ExprKind::Binary { op, lhs, rhs } => self.check_binary(id, *op, *lhs, *rhs, expr.span),
             ExprKind::Assign { lhs, rhs } => self.check_assign(id, *lhs, *rhs, expr.span),
             ExprKind::AssignOp { op, lhs, rhs } => {
                 self.check_assign_op(id, *op, *lhs, *rhs, expr.span)
@@ -1154,7 +1094,10 @@ impl<'hir> Typeck<'hir> {
                 operand,
             } => self.check_borrow(*mutability, *operand, expected),
             ExprKind::Call { callee, args } => {
-                let ret = self.check_call(id, *callee, args, expr.span);
+                let (ret, resolution) = self.check_call(id, *callee, args, expr.span);
+                if let Some((callee, instantiation)) = resolution {
+                    self.record_call_resolution(id, callee, instantiation, expr.span);
+                }
                 self.resolve_any_call_return(ret, args, expected)
             }
             ExprKind::Access { base, member, args } => {
@@ -1198,6 +1141,63 @@ impl<'hir> Typeck<'hir> {
             }
             ExprKind::Error => self.tcx.error(),
         }
+    }
+
+    fn check_unary(&mut self, id: HirId, op: UnaryOp, operand: ExprId, span: SrcSpan) -> Ty {
+        if op == UnaryOp::Deref {
+            return self.check_deref(id, operand, span);
+        }
+        let operand_ty = self.ty_of(operand);
+        let resolved = self.unifier.find_deep(&mut self.tcx, operand_ty);
+
+        let item = match op {
+            UnaryOp::Neg => LangItem::Neg,
+            UnaryOp::Not => LangItem::Not,
+            UnaryOp::Deref => unreachable!("handled above"),
+        };
+
+        if !self.is_undefaulted_numeric_var(resolved)
+            && !self.implements_operator(item, resolved, id.owner, span)
+        {
+            return self.tcx.error();
+        }
+        self.record_operator_call(id, operand.into(), resolved, resolved, item);
+        resolved
+    }
+
+    fn check_binary(
+        &mut self,
+        id: HirId,
+        op: BinaryOp,
+        lhs: ExprId,
+        rhs: ExprId,
+        span: SrcSpan,
+    ) -> Ty {
+        let (lhs_ty, rhs_ty) = (self.ty_of(lhs), self.ty_of(rhs));
+        if op == BinaryOp::Add {
+            if let Err(error) = self.unifier.unify(&self.tcx, lhs_ty, rhs_ty) {
+                let mixed_ok = self.operator_trait_has_generics(LangItem::Add)
+                    && self.operator_holds(LangItem::Add, lhs_ty, rhs_ty, id.owner);
+                if !mixed_ok {
+                    report_binary_operand_mismatch(self.display_cx(), error, lhs_ty, rhs_ty, span);
+                    return self.tcx.error();
+                }
+            }
+        } else if let Err(error) = self.unifier.unify(&self.tcx, lhs_ty, rhs_ty) {
+            report_binary_operand_mismatch(self.display_cx(), error, lhs_ty, rhs_ty, span);
+            return self.tcx.error();
+        }
+        let resolved_lhs = self.unifier.find_deep(&mut self.tcx, lhs_ty);
+        let resolved_rhs = self.unifier.find_deep(&mut self.tcx, rhs_ty);
+        self.check_operator(
+            id,
+            lhs.into(),
+            op,
+            resolved_lhs,
+            resolved_rhs,
+            id.owner,
+            span,
+        )
     }
 
     /// Returns the type of the function `def` used as a value. A generic function's parameters

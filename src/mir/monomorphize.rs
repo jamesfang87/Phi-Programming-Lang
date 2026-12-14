@@ -186,7 +186,8 @@ fn instantiate_instance(
         output,
         discovered,
     };
-    let concrete = cx.process_body(generic_body, &substitution, &instance);
+    let concrete = cx.substitute_body(generic_body, &substitution, &instance);
+    cx.queue_unsize_vtables(&concrete);
     cx.output.insert(instance, concrete);
 }
 
@@ -211,13 +212,13 @@ fn body_mentions_generic(tcx: &TyCtx, body: &Body) -> bool {
 impl InstantiationCtx<'_> {
     /// Returns `generic_body` with every generic type and `Self` replaced by `instance`'s
     /// arguments and self type.
-    fn process_body(
+    fn substitute_body(
         &mut self,
         generic_body: &Body,
         substitution: &Subst,
         instance: &Instance,
     ) -> Body {
-        let body = Body {
+        Body {
             def_id: generic_body.def_id,
             kind: generic_body.kind,
             basic_blocks: generic_body
@@ -229,9 +230,7 @@ impl InstantiationCtx<'_> {
             param_count: generic_body.param_count,
             generics: generic_body.generics.clone(),
             span: generic_body.span,
-        };
-        self.queue_unsize_vtables(&body);
-        body
+        }
     }
 
     /// Queues the implementation methods whose vtables a body's unsizing coercions reference.
@@ -439,7 +438,9 @@ impl InstantiationCtx<'_> {
         let Some(closure_generic_body) = program.bodies.get(&(def, None)) else {
             return;
         };
-        let closure_body = self.process_body(closure_generic_body, substitution, &closure_instance);
+        let closure_body =
+            self.substitute_body(closure_generic_body, substitution, &closure_instance);
+        self.queue_unsize_vtables(&closure_body);
         self.output.insert(closure_instance, closure_body);
     }
 
