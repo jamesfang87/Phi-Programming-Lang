@@ -33,10 +33,10 @@ impl<'hir> Visitor<'hir> for LoopControl<'hir, '_> {
     fn visit_stmt(&mut self, id: HirId) {
         match &self.hir.stmt(id).kind {
             StmtKind::Break { label, .. } => {
-                self.check_target(*label, id, true);
+                self.check_target(*label, id, LoopTarget::Break);
             }
             StmtKind::Continue { label } => {
-                self.check_target(*label, id, false);
+                self.check_target(*label, id, LoopTarget::Continue);
             }
             _ => visit::walk_stmt(self, id),
         }
@@ -57,8 +57,14 @@ impl<'hir> Visitor<'hir> for LoopControl<'hir, '_> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LoopTarget {
+    Break,
+    Continue,
+}
+
 impl LoopControl<'_, '_> {
-    fn check_target(&mut self, label: Option<crate::ast::Ident>, id: HirId, is_break: bool) {
+    fn check_target(&mut self, label: Option<crate::ast::Ident>, id: HirId, target: LoopTarget) {
         let span = self.hir.stmt(id).span;
         match label {
             Some(label) => {
@@ -71,13 +77,10 @@ impl LoopControl<'_, '_> {
                     report_unknown_loop_label(self.session, label);
                 }
             }
-            None if self.loop_labels.is_empty() => {
-                if is_break {
-                    report_break_outside_loop(self.session, span);
-                } else {
-                    report_continue_outside_loop(self.session, span);
-                }
-            }
+            None if self.loop_labels.is_empty() => match target {
+                LoopTarget::Break => report_break_outside_loop(self.session, span),
+                LoopTarget::Continue => report_continue_outside_loop(self.session, span),
+            },
             None => {}
         }
     }

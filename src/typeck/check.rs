@@ -35,6 +35,26 @@ pub mod pat;
 type OutOfRangeLiterals = Vec<(String, Ty, SrcSpan)>;
 type UnsignedNegations = Vec<(Ty, SrcSpan)>;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LiteralSign {
+    Positive,
+    Negated,
+}
+
+impl LiteralSign {
+    fn from_negated(negated: bool) -> Self {
+        if negated {
+            LiteralSign::Negated
+        } else {
+            LiteralSign::Positive
+        }
+    }
+
+    fn is_negated(self) -> bool {
+        self == LiteralSign::Negated
+    }
+}
+
 enum IntegerLiteralViolation {
     OutOfRange {
         literal: String,
@@ -167,7 +187,8 @@ impl<'hir> Typeck<'hir> {
             let Some((min, max)) = integer_bounds(&self.tcx, ty) else {
                 continue;
             };
-            match self.integer_literal_violation(id, ty, min, max, negated.contains(&id)) {
+            let sign = LiteralSign::from_negated(negated.contains(&id));
+            match self.integer_literal_violation(id, ty, min, max, sign) {
                 Some(IntegerLiteralViolation::OutOfRange { literal, ty, span }) => {
                     out_of_range.push((literal, ty, span));
                 }
@@ -187,10 +208,10 @@ impl<'hir> Typeck<'hir> {
         ty: Ty,
         min: i128,
         max: i128,
-        negated: bool,
+        sign: LiteralSign,
     ) -> Option<IntegerLiteralViolation> {
         match self.hir.node(id) {
-            Node::Expr(expr) => self.expression_literal_violation(expr, ty, min, max, negated),
+            Node::Expr(expr) => self.expression_literal_violation(expr, ty, min, max, sign),
             Node::Pat(pat) => self.pattern_literal_violation(pat, ty, min, max),
             _ => None,
         }
@@ -202,12 +223,12 @@ impl<'hir> Typeck<'hir> {
         ty: Ty,
         min: i128,
         max: i128,
-        negated: bool,
+        sign: LiteralSign,
     ) -> Option<IntegerLiteralViolation> {
         match &expr.kind {
             ExprKind::Literal(Literal::Int { value, .. }) => {
                 let (literal, span) =
-                    self.out_of_range_literal(*value, min, max, negated, expr.span)?;
+                    self.out_of_range_literal(*value, min, max, sign, expr.span)?;
                 Some(IntegerLiteralViolation::OutOfRange { literal, ty, span })
             }
             ExprKind::Unary {
@@ -233,7 +254,7 @@ impl<'hir> Typeck<'hir> {
         match &pat.kind {
             PatKind::Literal(Literal::Int { value, .. }) => {
                 let (literal, span) =
-                    self.out_of_range_literal(*value, min, max, false, pat.span)?;
+                    self.out_of_range_literal(*value, min, max, LiteralSign::Positive, pat.span)?;
                 Some(IntegerLiteralViolation::OutOfRange { literal, ty, span })
             }
             _ => None,
@@ -245,9 +266,10 @@ impl<'hir> Typeck<'hir> {
         value: crate::ast::Symbol,
         min: i128,
         max: i128,
-        negated: bool,
+        sign: LiteralSign,
         span: SrcSpan,
     ) -> Option<(String, SrcSpan)> {
+        let negated = sign.is_negated();
         let literal = self.session.resolve(value);
         let out_of_range = match literal.parse::<i128>() {
             Err(_) => true,

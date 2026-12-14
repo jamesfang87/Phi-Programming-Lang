@@ -10,14 +10,14 @@ use crate::typeck::ty::TyKind;
 use crate::typeck::ty::ctx::TyCtx;
 
 /// Whether an integer constant's value should be sign-extended into its LLVM type.
-#[derive(Clone, Copy)]
-enum IntegerSignedness {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum IntegerSignedness {
     Signed,
     Unsigned,
 }
 
 impl IntegerSignedness {
-    fn sign_extend(self) -> bool {
+    pub(super) fn sign_extend(self) -> bool {
         matches!(self, IntegerSignedness::Signed)
     }
 }

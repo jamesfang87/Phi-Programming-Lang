@@ -711,8 +711,13 @@ impl<'a> BodyLowerCtx<'a> {
             };
             let by_value =
                 self_param.is_some_and(|id| matches!(self.hir.self_param(id).mode, SelfMode::Move));
+            let passing = if by_value {
+                ReceiverPassing::ByValue
+            } else {
+                ReceiverPassing::ByReference
+            };
             operands
-                .push(self.lower_receiver_operand(recv_expr, declared, any_mode, span, by_value));
+                .push(self.lower_receiver_operand(recv_expr, declared, any_mode, span, passing));
         }
         for (i, &arg_expr) in arg_exprs.iter().enumerate() {
             let declared = match params.get(i).and_then(|&id| self.types.ty(id)) {
@@ -730,11 +735,11 @@ impl<'a> BodyLowerCtx<'a> {
         declared_ty: Ty,
         any_mode: Option<AnyMode>,
         span: SrcSpan,
-        by_value: bool,
+        passing: ReceiverPassing,
     ) -> Operand {
         let recv_ty = self.expr_ty(expr_id);
 
-        if by_value {
+        if passing == ReceiverPassing::ByValue {
             if matches!(self.tcx.kind(recv_ty), TyKind::Iso(_)) {
                 let mut place = self.lower_place(expr_id);
                 place.projections.push(Projection::Deref);
@@ -810,7 +815,13 @@ impl<'a> BodyLowerCtx<'a> {
         if matches!(self.tcx.kind(declared_ty), TyKind::Ref { .. })
             && !matches!(self.tcx.kind(arg_ty), TyKind::Ref { .. })
         {
-            return self.lower_receiver_operand(expr_id, declared_ty, any_mode, span, false);
+            return self.lower_receiver_operand(
+                expr_id,
+                declared_ty,
+                any_mode,
+                span,
+                ReceiverPassing::ByReference,
+            );
         }
 
         let (TyKind::Any(inner), Some(mode)) = (self.tcx.kind(declared_ty).clone(), any_mode)
@@ -1015,4 +1026,9 @@ mod tests {
 
         assert_eq!(bindings.get(&generic), Some(&i32_ty));
     }
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReceiverPassing {
+    ByValue,
+    ByReference,
 }

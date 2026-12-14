@@ -9,6 +9,7 @@ use inkwell::values::{
 use inkwell::{FloatPredicate, IntPredicate};
 
 use super::ctx::CodegenCtx;
+use super::konst::IntegerSignedness;
 use super::{konst, layout, place, ty};
 use crate::ast::{BinaryOp, UnaryOp};
 use crate::hir::DefId;
@@ -326,8 +327,8 @@ fn lower_rvalue<'ctx>(
         Rvalue::LibcCall { function, args } => {
             lower_libc_call(cx, tcx, mir, locals, local_decls, dest_ty, *function, args)
         }
-        Rvalue::SizeOf(ty) => lower_type_info(cx, tcx, mir, *ty, true),
-        Rvalue::AlignOf(ty) => lower_type_info(cx, tcx, mir, *ty, false),
+        Rvalue::SizeOf(ty) => lower_type_info(cx, tcx, mir, *ty, LayoutField::Size),
+        Rvalue::AlignOf(ty) => lower_type_info(cx, tcx, mir, *ty, LayoutField::Align),
         Rvalue::EncodeUtf8 { value, buffer } => {
             lower_encode_utf8(cx, tcx, mir, locals, local_decls, value, buffer)
         }
@@ -868,16 +869,25 @@ fn fat_pointer_len<'ctx>(
         .into_int_value()
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LayoutField {
+    Size,
+    Align,
+}
+
 fn lower_type_info<'ctx>(
     cx: &CodegenCtx<'ctx>,
     tcx: &mut TyCtx,
     mir: &Mir,
     ty: Ty,
-    size: bool,
+    field: LayoutField,
 ) -> BasicValueEnum<'ctx> {
     let (size_bytes, align_bytes) =
         super::layout::compute_size_align(tcx, mir, ty, &mut std::collections::HashSet::new());
-    let value = if size { size_bytes } else { align_bytes };
+    let value = match field {
+        LayoutField::Size => size_bytes,
+        LayoutField::Align => align_bytes,
+    };
     cx.llvm.i64_type().const_int(value, false).into()
 }
 
@@ -1142,11 +1152,20 @@ fn lower_primitive_cast<'ctx>(
     let dst_llvm = ty::llvm_type(cx, tcx, mir, dst_ty);
     match (numeric_kind(tcx, src_ty), numeric_kind(tcx, dst_ty)) {
         (NumKind::Float, NumKind::Float) => lower_float_widen(cx, val, dst_llvm),
-        (NumKind::Float, NumKind::Signed) => lower_float_to_int(cx, val, dst_llvm, true),
-        (NumKind::Float, NumKind::Unsigned) => lower_float_to_int(cx, val, dst_llvm, false),
-        (NumKind::Signed, NumKind::Float) => lower_int_to_float(cx, val, dst_llvm, true),
-        (NumKind::Unsigned, NumKind::Float) => lower_int_to_float(cx, val, dst_llvm, false),
-        (src_kind, _) => lower_int_cast(cx, val, dst_llvm, src_kind == NumKind::Signed),
+        (NumKind::Float, NumKind::Signed) => {
+            lower_float_to_int(cx, val, dst_llvm, IntegerSignedness::Signed)
+        }
+        (NumKind::Float, NumKind::Unsigned) => {
+            lower_float_to_int(cx, val, dst_llvm, IntegerSignedness::Unsigned)
+        }
+        (NumKind::Signed, NumKind::Float) => {
+            lower_int_to_float(cx, val, dst_llvm, IntegerSignedness::Signed)
+        }
+        (NumKind::Unsigned, NumKind::Float) => {
+            lower_int_to_float(cx, val, dst_llvm, IntegerSignedness::Unsigned)
+        }
+        (NumKind::Signed, _) => lower_int_cast(cx, val, dst_llvm, IntegerSignedness::Signed),
+        (NumKind::Unsigned, _) => lower_int_cast(cx, val, dst_llvm, IntegerSignedness::Unsigned),
     }
 }
 
@@ -1165,11 +1184,11 @@ fn lower_float_to_int<'ctx>(
     cx: &CodegenCtx<'ctx>,
     val: BasicValueEnum<'ctx>,
     dst_llvm: BasicTypeEnum<'ctx>,
-    signed: bool,
+    signedness: IntegerSignedness,
 ) -> BasicValueEnum<'ctx> {
     let value = val.into_float_value();
     let int_ty = dst_llvm.into_int_type();
-    if signed {
+    if signedness == IntegerSignedness::Signed {
         cx.builder
             .build_float_to_signed_int(value, int_ty, "cast")
             .unwrap()
@@ -1186,11 +1205,11 @@ fn lower_int_to_float<'ctx>(
     cx: &CodegenCtx<'ctx>,
     val: BasicValueEnum<'ctx>,
     dst_llvm: BasicTypeEnum<'ctx>,
-    signed: bool,
+    signedness: IntegerSignedness,
 ) -> BasicValueEnum<'ctx> {
     let value = val.into_int_value();
     let float_ty = dst_llvm.into_float_type();
-    if signed {
+    if signedness == IntegerSignedness::Signed {
         cx.builder
             .build_signed_int_to_float(value, float_ty, "cast")
             .unwrap()
@@ -1207,13 +1226,13 @@ fn lower_int_cast<'ctx>(
     cx: &CodegenCtx<'ctx>,
     val: BasicValueEnum<'ctx>,
     dst_llvm: BasicTypeEnum<'ctx>,
-    sign_extend: bool,
+    signedness: IntegerSignedness,
 ) -> BasicValueEnum<'ctx> {
     cx.builder
         .build_int_cast_sign_flag(
             val.into_int_value(),
             dst_llvm.into_int_type(),
-            sign_extend,
+            signedness.sign_extend(),
             "cast",
         )
         .unwrap()
@@ -1587,10 +1606,15 @@ fn lower_binary_op<'ctx>(
     if is_float(tcx, ty) {
         lower_float_binary(b, op, lhs.into_float_value(), rhs.into_float_value())
     } else {
+        let signedness = if is_signed(tcx, ty) {
+            IntegerSignedness::Signed
+        } else {
+            IntegerSignedness::Unsigned
+        };
         lower_int_binary(
             b,
             op,
-            is_signed(tcx, ty),
+            signedness,
             lhs.into_int_value(),
             rhs.into_int_value(),
         )
@@ -1642,10 +1666,11 @@ fn lower_float_binary<'ctx>(
 fn lower_int_binary<'ctx>(
     b: &inkwell::builder::Builder<'ctx>,
     op: BinaryOp,
-    signed: bool,
+    signedness: IntegerSignedness,
     l: inkwell::values::IntValue<'ctx>,
     r: inkwell::values::IntValue<'ctx>,
 ) -> BasicValueEnum<'ctx> {
+    let signed = signedness == IntegerSignedness::Signed;
     match op {
         BinaryOp::Add => b.build_int_add(l, r, "add").unwrap().into(),
         BinaryOp::Sub => b.build_int_sub(l, r, "sub").unwrap().into(),

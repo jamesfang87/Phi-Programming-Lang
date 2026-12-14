@@ -17,12 +17,18 @@ use super::{
     BoxedP, BraceForms, Extra, Parser, recovery::STATEMENT_RECOVERY, recovery::recover_by_skipping,
 };
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RangeKind {
+    Exclusive,
+    Inclusive,
+}
+
 /// Desugars range literals (ex: `lo..hi`) into explict construction (ex: `std::range::Range { .. }`)
 fn desugar_range(
     session: &Session,
     lo: Option<Expr>,
     hi: Option<Expr>,
-    inclusive: bool,
+    kind: RangeKind,
     span: SrcSpan,
 ) -> Expr {
     let field = |name: &str, value: Expr| PayloadField {
@@ -56,7 +62,7 @@ fn desugar_range(
                     "inclusive",
                     Expr {
                         id: NodeId::next(),
-                        kind: ExprKind::Literal(Literal::Bool(inclusive)),
+                        kind: ExprKind::Literal(Literal::Bool(kind == RangeKind::Inclusive)),
                         span,
                     },
                 ),
@@ -994,22 +1000,22 @@ impl<'a, 's> Grammar<'a, 's> {
         let range_op = choice((
             self.parser
                 .kind(TokenKind::InclRange)
-                .map(|t: Token| (true, t.span)),
+                .map(|t: Token| (RangeKind::Inclusive, t.span)),
             self.parser
                 .kind(TokenKind::ExclRange)
-                .map(|t: Token| (false, t.span)),
+                .map(|t: Token| (RangeKind::Exclusive, t.span)),
         ));
 
         let range_without_lo =
             range_op
                 .clone()
                 .then(logical_or.clone().or_not())
-                .map(|((inclusive, op_span), hi)| {
+                .map(|((kind, op_span), hi)| {
                     let span = match &hi {
                         Some(h) => op_span.merge(h.span),
                         None => op_span,
                     };
-                    desugar_range(self.parser.session, None, hi, inclusive, span)
+                    desugar_range(self.parser.session, None, hi, kind, span)
                 });
 
         let range_with_lo = logical_or
@@ -1017,13 +1023,13 @@ impl<'a, 's> Grammar<'a, 's> {
             .then(range_op.then(logical_or.clone().or_not()).or_not())
             .map(|(lo, rest)| match rest {
                 None => lo,
-                Some(((inclusive, op_span), hi)) => {
+                Some(((kind, op_span), hi)) => {
                     let lo_span = lo.span;
                     let span = match &hi {
                         Some(h) => lo_span.merge(h.span),
                         None => lo_span.merge(op_span),
                     };
-                    desugar_range(self.parser.session, Some(lo), hi, inclusive, span)
+                    desugar_range(self.parser.session, Some(lo), hi, kind, span)
                 }
             });
 

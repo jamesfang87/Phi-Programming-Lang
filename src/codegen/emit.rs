@@ -13,10 +13,21 @@ pub struct EmitOptions {
     pub release: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Optimization {
+    Debug,
+    Release,
+}
+
 /// Returns the path of the linked executable built from `module`.
 pub fn emit(module: &Module, options: &EmitOptions) -> Result<PathBuf, CodegenError> {
     verify_module(module)?;
-    let target_machine = build_target_machine(options.release)?;
+    let optimization = if options.release {
+        Optimization::Release
+    } else {
+        Optimization::Debug
+    };
+    let target_machine = build_target_machine(optimization)?;
 
     let object_path = options.output_path.with_extension("o");
     write_object_file(&target_machine, module, &object_path)?;
@@ -29,7 +40,7 @@ fn verify_module(module: &Module) -> Result<(), CodegenError> {
     })
 }
 
-fn build_target_machine(release: bool) -> Result<TargetMachine, CodegenError> {
+fn build_target_machine(optimization: Optimization) -> Result<TargetMachine, CodegenError> {
     Target::initialize_native(&InitializationConfig::default())
         .map_err(CodegenError::Verification)?;
 
@@ -42,7 +53,7 @@ fn build_target_machine(release: bool) -> Result<TargetMachine, CodegenError> {
         &triple,
         "generic",
         "",
-        select_optimization_level(release),
+        select_optimization_level(optimization),
         RelocMode::PIC,
         CodeModel::Default,
     ) {
@@ -53,11 +64,10 @@ fn build_target_machine(release: bool) -> Result<TargetMachine, CodegenError> {
     }
 }
 
-fn select_optimization_level(release: bool) -> OptimizationLevel {
-    if release {
-        OptimizationLevel::Aggressive
-    } else {
-        OptimizationLevel::None
+fn select_optimization_level(optimization: Optimization) -> OptimizationLevel {
+    match optimization {
+        Optimization::Debug => OptimizationLevel::None,
+        Optimization::Release => OptimizationLevel::Aggressive,
     }
 }
 

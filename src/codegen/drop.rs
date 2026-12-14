@@ -18,7 +18,7 @@ pub fn emit_drop_glue<'ctx>(
     if !tcx.needs_drop(ty) {
         return;
     }
-    let glue = build_glue_function(cx, tcx, mir, ty, false);
+    let glue = build_glue_function(cx, tcx, mir, ty, DropGlueKind::User);
     cx.builder.build_call(glue, &[ptr.into()], "").unwrap();
 }
 
@@ -34,7 +34,7 @@ pub fn emit_structural_drop_glue<'ctx>(
     if !tcx.needs_drop(ty) {
         return;
     }
-    let glue = build_glue_function(cx, tcx, mir, ty, true);
+    let glue = build_glue_function(cx, tcx, mir, ty, DropGlueKind::Structural);
     cx.builder.build_call(glue, &[ptr.into()], "").unwrap();
 }
 
@@ -45,10 +45,16 @@ pub fn find_glue_pointer<'ctx>(
     ty: Ty,
 ) -> Option<PointerValue<'ctx>> {
     tcx.needs_drop(ty).then(|| {
-        build_glue_function(cx, tcx, mir, ty, false)
+        build_glue_function(cx, tcx, mir, ty, DropGlueKind::User)
             .as_global_value()
             .as_pointer_value()
     })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DropGlueKind {
+    User,
+    Structural,
 }
 
 fn build_glue_function<'ctx>(
@@ -56,8 +62,9 @@ fn build_glue_function<'ctx>(
     tcx: &mut TyCtx,
     mir: &Mir,
     ty: Ty,
-    structural: bool,
+    kind: DropGlueKind,
 ) -> FunctionValue<'ctx> {
+    let structural = kind == DropGlueKind::Structural;
     let cached = if structural {
         cx.structural_drop_glues.get(&ty).copied()
     } else {

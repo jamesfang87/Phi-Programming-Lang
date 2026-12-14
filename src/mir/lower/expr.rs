@@ -1177,7 +1177,12 @@ impl<'a> BodyLowerCtx<'a> {
         );
 
         self.switch_to(propagate_block);
-        self.lower_try_propagate(def, is_result, propagate_idx, &scrutinee_place, &args, span);
+        let kind = if is_result {
+            TryKind::Result
+        } else {
+            TryKind::Option
+        };
+        self.lower_try_propagate(def, kind, propagate_idx, &scrutinee_place, &args, span);
 
         self.switch_to(ok_block);
         self.lower_try_ok(ok_idx, scrutinee_place, ok_ty, dest, span);
@@ -1197,7 +1202,7 @@ impl<'a> BodyLowerCtx<'a> {
     fn lower_try_propagate(
         &mut self,
         def: crate::hir::DefId,
-        is_result: bool,
+        kind: TryKind,
         propagate_idx: crate::mir::VariantIdx,
         scrutinee: &Place,
         args: &[Ty],
@@ -1207,11 +1212,12 @@ impl<'a> BodyLowerCtx<'a> {
         propagate_place
             .projections
             .push(Projection::Downcast(propagate_idx));
-        let propagate_operands = if is_result {
-            propagate_place.projections.push(Projection::Field(0));
-            vec![self.operand_for_place(propagate_place, args[1])]
-        } else {
-            vec![]
+        let propagate_operands = match kind {
+            TryKind::Result => {
+                propagate_place.projections.push(Projection::Field(0));
+                vec![self.operand_for_place(propagate_place, args[1])]
+            }
+            TryKind::Option => vec![],
         };
         self.assign(
             Place::from_local(crate::mir::Local::RETURN_PLACE),
@@ -1307,4 +1313,9 @@ fn any_mode_of_ty(tcx: &mut TyCtx, ty: Ty) -> crate::mir::AnyMode {
         TyKind::Ref { .. } => crate::mir::AnyMode::Ref,
         _ => crate::mir::AnyMode::Owned,
     }
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TryKind {
+    Option,
+    Result,
 }
