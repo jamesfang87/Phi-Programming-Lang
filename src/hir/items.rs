@@ -131,6 +131,7 @@ pub struct ImplBlock {
 #[derive(Debug)]
 pub struct Closure {
     pub hir_id: HirId,
+    pub is_move: bool,
     pub params: Vec<HirId>, // -> Node::ClosureParam
     pub ret: Option<TyId>,
     pub block: BlockId,

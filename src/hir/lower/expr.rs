@@ -106,9 +106,12 @@ impl OwnerLowerer<'_, '_> {
             ast::ExprKind::Spawn(block) => ExprKind::Spawn(self.lower_block(block)),
             ast::ExprKind::Concurrent(block) => ExprKind::Concurrent(self.lower_block(block)),
             ast::ExprKind::Block(block) => ExprKind::Block(self.lower_block(block)),
-            ast::ExprKind::Closure { params, ret, body } => {
-                ExprKind::Closure(self.lower_closure(span, params, ret, body))
-            }
+            ast::ExprKind::Closure {
+                is_move,
+                params,
+                ret,
+                body,
+            } => ExprKind::Closure(self.lower_closure(*is_move, span, params, ret, body)),
             ast::ExprKind::Cast { expr, ty } => ExprKind::Cast {
                 expr: self.lower_expr(expr),
                 ty: self.lower_ty(ty),
@@ -169,6 +172,7 @@ impl OwnerLowerer<'_, '_> {
 
     fn lower_closure(
         &mut self,
+        is_move: bool,
         span: SrcSpan,
         params: &[ast::ClosureParam],
         ret: &Option<ast::Ty>,
@@ -184,6 +188,7 @@ impl OwnerLowerer<'_, '_> {
             root,
             OwnerNode::Closure(Closure {
                 hir_id: root,
+                is_move,
                 params,
                 ret,
                 block,

@@ -31,6 +31,7 @@ impl Descriptor {
             TokenKind::LetKw => Descriptor::Spelling("let"),
             TokenKind::MatchKw => Descriptor::Spelling("match"),
             TokenKind::ModuleKw => Descriptor::Spelling("module"),
+            TokenKind::MoveKw => Descriptor::Spelling("move"),
             TokenKind::MutKw => Descriptor::Spelling("mut"),
             TokenKind::NewKw => Descriptor::Spelling("new"),
             TokenKind::PublicKw => Descriptor::Spelling("public"),

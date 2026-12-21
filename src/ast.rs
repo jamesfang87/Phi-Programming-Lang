@@ -608,6 +608,7 @@ pub enum ExprKind {
     Concurrent(Block),
     Block(Block),
     Closure {
+        is_move: bool,
         params: Vec<ClosureParam>,
         ret: Option<Ty>,
         body: Box<Expr>,

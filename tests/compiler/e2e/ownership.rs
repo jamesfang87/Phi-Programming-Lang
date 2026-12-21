@@ -95,6 +95,44 @@ fun main() {
 }
 
 #[test]
+fn move_closures_take_ownership_of_what_they_capture() {
+    run(
+        "move_closure_owns_capture",
+        r#"module app;
+fun make() -> fun() -> i32 {
+    let value = new 7;
+    return move || *value;
+}
+fun main() {
+    let read = make();
+    let base = 10;
+    let add = move |x| x + base;
+    if read() == 7 && add(5) == 15 {
+        core::io::write_bytes(1, "ok" as &[u8]);
+    }
+}
+"#,
+        "ok",
+    );
+}
+
+#[test]
+fn use_after_move_into_a_move_closure_is_rejected() {
+    rejects(
+        "move_closure_use_after_move",
+        r#"module app;
+fun main() {
+    let value = new 7;
+    let read = move || *value;
+    let extra = *value;
+    if read() + extra == 14 {}
+}
+"#,
+        "use of moved value `value`",
+    );
+}
+
+#[test]
 fn compound_assignment_through_a_dereference() {
     run(
         "deref_compound_assign",

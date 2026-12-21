@@ -623,9 +623,6 @@ impl<'a, 's> Grammar<'a, 's> {
         .boxed()
     }
 
-    // TODO: closures have no `move` form (`move |x| ...`), so captures cannot transfer
-    // ownership into the closure. Real MVS/concurrent code needs `move` closures (e.g. to
-    // send owned values into `spawn`ed tasks); every closure borrows today.
     fn closure_parser(&self) -> BoxedP<'a, Expr> {
         let type_p = self.type_parser();
 
@@ -669,7 +666,10 @@ impl<'a, 's> Grammar<'a, 's> {
                 }),
         ));
 
-        closure_params
+        let move_kw = self.parser.kind(TokenKind::MoveKw).or_not();
+
+        move_kw
+            .then(closure_params)
             .then(
                 self.parser
                     .kind(TokenKind::Arrow)
@@ -677,11 +677,13 @@ impl<'a, 's> Grammar<'a, 's> {
                     .or_not(),
             )
             .then(self.expr.clone())
-            .map(|(((params, params_span), ret), body)| {
-                let span = params_span.merge(body.span);
+            .map(|(((move_kw, (params, params_span)), ret), body)| {
+                let start = move_kw.map_or(params_span, |token| token.span);
+                let span = start.merge(body.span);
                 Expr::new(
                     self.parser.session,
                     ExprKind::Closure {
+                        is_move: move_kw.is_some(),
                         params,
                         ret,
                         body: Box::new(body),
@@ -2368,7 +2370,13 @@ mod tests {
     fn parses_closure_with_untyped_params_and_expr_body() {
         let expr = parse_expr("|x, y| x + y");
         match &expr.kind {
-            ExprKind::Closure { params, ret, body } => {
+            ExprKind::Closure {
+                is_move,
+                params,
+                ret,
+                body,
+            } => {
+                assert!(!is_move);
                 assert_eq!(params.len(), 2);
                 assert_eq!(crate::testing::resolve(params[0].name.text), "x");
                 assert!(params[0].ty.is_none());
@@ -2383,12 +2391,54 @@ mod tests {
     fn parses_closure_with_typed_params_return_type_and_block_body() {
         let expr = parse_expr("|x: i32, y: i32| -> i32 { x + y }");
         match &expr.kind {
-            ExprKind::Closure { params, ret, body } => {
+            ExprKind::Closure {
+                is_move,
+                params,
+                ret,
+                body,
+            } => {
+                assert!(!is_move);
                 assert_eq!(params.len(), 2);
                 assert!(params[0].ty.is_some());
                 assert!(params[1].ty.is_some());
                 assert!(ret.is_some());
                 assert!(matches!(body.kind, ExprKind::Block(_)));
+            }
+            other => panic!("expected a closure expr, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_move_closure_without_params() {
+        let expr = parse_expr("move || 42");
+        match &expr.kind {
+            ExprKind::Closure {
+                is_move, params, ..
+            } => {
+                assert!(is_move);
+                assert!(params.is_empty());
+            }
+            other => panic!("expected a closure expr, got {other:?}"),
+        }
+        assert_eq!(
+            expr.span.end() - expr.span.begin(),
+            "move || 42".chars().count()
+        );
+    }
+
+    #[test]
+    fn parses_move_closure_with_params_and_return_type() {
+        let expr = parse_expr("move |x: i32| -> i32 x + 1");
+        match &expr.kind {
+            ExprKind::Closure {
+                is_move,
+                params,
+                ret,
+                ..
+            } => {
+                assert!(is_move);
+                assert_eq!(params.len(), 1);
+                assert!(ret.is_some());
             }
             other => panic!("expected a closure expr, got {other:?}"),
         }

@@ -777,6 +777,7 @@ fn closure_is_lowered_as_its_own_owner() {
     };
     assert_ne!(closure_id, id);
     let c = hir.closure(closure_id);
+    assert!(!c.is_move);
     assert_eq!(c.params.len(), 2);
     assert!(c.ret.is_some());
     let closure_block = hir.block(c.block);
@@ -784,6 +785,20 @@ fn closure_is_lowered_as_its_own_owner() {
         hir.expr(closure_block.expr.unwrap()).kind,
         ExprKind::Binary { .. }
     ));
+}
+
+#[test]
+fn a_move_closure_keeps_its_modifier() {
+    let hir = lower_to_hir("fun f() { let g = move |x: i32| x; }");
+    let (_, f) = only_function(&hir);
+    let body = hir.block(f.block.unwrap());
+    let StmtKind::Let { init, .. } = &hir.stmt(body.stmts[0]).kind else {
+        panic!("expected a let statement")
+    };
+    let ExprKind::Closure(closure_id) = &hir.expr(*init).kind else {
+        panic!("expected a closure expr")
+    };
+    assert!(hir.closure(*closure_id).is_move);
 }
 
 #[test]

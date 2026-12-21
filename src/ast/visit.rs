@@ -378,7 +378,9 @@ pub fn walk_expr<'ast, V: Visitor<'ast>>(v: &mut V, expr: &'ast Expr) {
         ExprKind::Spawn(block) | ExprKind::Concurrent(block) | ExprKind::Block(block) => {
             v.visit_block(block);
         }
-        ExprKind::Closure { params, ret, body } => {
+        ExprKind::Closure {
+            params, ret, body, ..
+        } => {
             v.visit_closure(params, ret.as_ref(), body);
         }
         ExprKind::Cast { expr, ty } => {
