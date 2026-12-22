@@ -70,7 +70,11 @@ impl<'s> Parser<'s> {
             .boxed()
     }
 
-    fn import_parser<'a>(&'a self, ident: BoxedP<'a, Ident>) -> BoxedP<'a, ParsedItem> {
+    fn import_parser<'a>(
+        &'a self,
+        visibility: BoxedP<'a, (Visibility, Option<Token>)>,
+        ident: BoxedP<'a, Ident>,
+    ) -> BoxedP<'a, ParsedItem> {
         let glob_suffix = self
             .kind(TokenKind::DoubleColon)
             .ignore_then(self.kind(TokenKind::Star));
@@ -88,12 +92,14 @@ impl<'s> Parser<'s> {
         ))
         .or_not();
 
-        self.kind(TokenKind::ImportKw)
+        visibility
+            .then(self.kind(TokenKind::ImportKw))
             .then(self.path_parser().clone())
             .then(suffix)
             .then(self.kind(TokenKind::Semicolon))
-            .map(|(((import_tok, path), suffix), semi_tok)| {
-                let span = import_tok.span.merge(semi_tok.span);
+            .map(|((((vis, import_tok), path), suffix), semi_tok)| {
+                let begin = vis.1.map_or(import_tok.span, |pub_tok| pub_tok.span);
+                let span = begin.merge(semi_tok.span);
                 let (alias, glob) = match suffix {
                     Some(ImportSuffix::Glob) => (None, true),
                     Some(ImportSuffix::Alias(name)) => (Some(name), false),
@@ -101,6 +107,7 @@ impl<'s> Parser<'s> {
                 };
                 let import = Import {
                     id: self.session.next_node_id(),
+                    visibility: vis.0,
                     path,
                     alias,
                     glob,
@@ -708,7 +715,7 @@ impl<'s> Parser<'s> {
 
         let module_decl = self.module_decl_parser();
 
-        let import = self.import_parser(ident.clone());
+        let import = self.import_parser(visibility.clone(), ident.clone());
 
         choice((
             function_decl(/*allow_no_impl=*/ true)
@@ -1122,6 +1129,19 @@ mod tests {
                 assert_eq!(i.path.segments.len(), 2);
                 assert!(!i.glob);
                 assert!(i.alias.is_none());
+                assert!(matches!(i.visibility, Visibility::Private));
+            }
+            other => panic!("expected an import item, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_public_import() {
+        let item = parse_parsed_item("public import math::vector;");
+        match &item {
+            ParsedItem::Import(i) => {
+                assert_eq!(i.path.segments.len(), 2);
+                assert!(matches!(i.visibility, Visibility::Public));
             }
             other => panic!("expected an import item, got {other:?}"),
         }

@@ -580,7 +580,7 @@ impl<'a> BodyLowerCtx<'a> {
         (current, count)
     }
 
-    fn find_field_index(&self, ty: Ty, member: crate::ast::interner::Symbol) -> u32 {
+    pub(crate) fn find_field_index(&self, ty: Ty, member: crate::ast::interner::Symbol) -> u32 {
         if matches!(self.tcx.kind(ty), TyKind::Tuple(_)) {
             return self
                 .session

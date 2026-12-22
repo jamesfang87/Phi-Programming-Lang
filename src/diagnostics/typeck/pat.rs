@@ -33,6 +33,22 @@ pub fn report_tuple_pattern_mismatch(cx: DisplayCtx<'_>, err: UnifyError, span: 
     );
 }
 
+pub fn report_struct_pattern_mismatch(cx: DisplayCtx<'_>, err: UnifyError, span: SrcSpan) {
+    cx.emit_unify(
+        err,
+        span,
+        "this struct pattern does not match the value's type",
+    );
+}
+
+pub fn report_struct_pattern_not_a_struct(session: &Session, span: SrcSpan) {
+    session.emit(
+        Diagnostic::error("only a struct can be destructured with `{ .. }`", span)
+            .with_code(codes::STRUCT_PATTERN_NOT_A_STRUCT)
+            .with_label("not a struct"),
+    );
+}
+
 pub fn report_variant_type_unknown(session: &Session, variant: Ident, span: SrcSpan) {
     session.emit(
         Diagnostic::error(

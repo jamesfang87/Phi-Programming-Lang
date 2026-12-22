@@ -1,16 +1,18 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::ast::{Ident, Literal, Mutability, Symbol};
+use crate::diagnostics::typeck::expr::report_duplicate_field;
 use crate::diagnostics::typeck::pat::{
     report_literal_pattern_mismatch, report_match_needs_wildcard, report_match_not_exhaustive,
     report_no_payload_field, report_or_pattern_binding, report_payload_shape,
+    report_struct_pattern_mismatch, report_struct_pattern_not_a_struct,
     report_tuple_pattern_mismatch, report_variant_type_unknown,
 };
-use crate::diagnostics::typeck::report_no_variant;
+use crate::diagnostics::typeck::{report_no_field, report_no_variant, report_private_field};
 use crate::driver::source::SrcSpan;
 use crate::hir::{
-    ArmId, BindingMode, DefId, Hir, HirId, OwnerNode, Pat, PatId, PatKind, Payload, PayloadField,
-    VariantPayload,
+    ArmId, BindingMode, DefId, Hir, HirId, OwnerNode, Pat, PatId, PatKind, Path, Payload,
+    PayloadField, Res, TyDef, Type, VariantPayload,
 };
 use crate::nameres::PrimTy;
 use crate::typeck::Typeck;
@@ -68,8 +70,13 @@ impl<'hir> Typeck<'hir> {
             PatKind::Variant { variant, payload } => {
                 self.check_variant_pat(expected, *variant, payload, span, mode)
             }
+            PatKind::Struct {
+                path,
+                fields,
+                has_rest,
+            } => self.check_struct_pat(expected, id, path, fields, *has_rest, mode),
             PatKind::Or(alternatives) => self.check_or_pattern(expected, alternatives, mode, span),
-
+            PatKind::Rest => expected,
             PatKind::Error => self.tcx.error(),
         };
 
@@ -109,22 +116,167 @@ impl<'hir> Typeck<'hir> {
         mode: BindingMode,
         span: SrcSpan,
     ) -> Ty {
-        let vars: Vec<Ty> = elems.iter().map(|_| self.tcx.next_infer_var()).collect();
-        let tuple = self.tcx.mk_tuple(vars.clone());
+        let rest_index = elems
+            .iter()
+            .position(|&elem| matches!(self.hir.pat(elem).kind, PatKind::Rest));
+        let Some(rest_index) = rest_index else {
+            let vars: Vec<Ty> = elems.iter().map(|_| self.tcx.next_infer_var()).collect();
+            let tuple = self.tcx.mk_tuple(vars.clone());
+            if let Err(err) = self.unifier.unify(&self.tcx, expected, tuple) {
+                report_tuple_pattern_mismatch(self.display_cx(), err, span);
+                for &elem in elems {
+                    let error = self.tcx.error();
+                    self.check_pat(elem, error, mode);
+                }
+                return self.tcx.error();
+            }
+            for (&elem, &var) in elems.iter().zip(vars.iter()) {
+                self.check_pat(elem, var, mode);
+            }
+            return expected;
+        };
 
-        if let Err(err) = self.unifier.unify(&self.tcx, expected, tuple) {
-            report_tuple_pattern_mismatch(self.display_cx(), err, span);
-            for &elem in elems {
+        let resolved = self.unifier.find_deep(&mut self.tcx, expected);
+        let tuple_elems = match self.tcx.kind(resolved).clone() {
+            TyKind::Tuple(elems) => elems,
+            TyKind::Error => {
                 let error = self.tcx.error();
+                for &elem in elems {
+                    self.check_pat(elem, error, mode);
+                }
+                return error;
+            }
+            _ => {
+                let fixed_count = elems.len() - 1;
+                let vars: Vec<Ty> = (0..fixed_count)
+                    .map(|_| self.tcx.next_infer_var())
+                    .collect();
+                let tuple = self.tcx.mk_tuple(vars);
+                if let Err(err) = self.unifier.unify(&self.tcx, expected, tuple) {
+                    report_tuple_pattern_mismatch(self.display_cx(), err, span);
+                    let error = self.tcx.error();
+                    for &elem in elems {
+                        self.check_pat(elem, error, mode);
+                    }
+                    return error;
+                }
+                let resolved = self.unifier.find_deep(&mut self.tcx, expected);
+                match self.tcx.kind(resolved).clone() {
+                    TyKind::Tuple(elems) => elems,
+                    _ => unreachable!("a tuple pattern unified with a tuple type"),
+                }
+            }
+        };
+
+        let fixed_count = elems
+            .iter()
+            .filter(|&&elem| !matches!(self.hir.pat(elem).kind, PatKind::Rest))
+            .count();
+        if tuple_elems.len() < fixed_count {
+            let vars: Vec<Ty> = (0..fixed_count)
+                .map(|_| self.tcx.next_infer_var())
+                .collect();
+            let tuple = self.tcx.mk_tuple(vars);
+            if let Err(err) = self.unifier.unify(&self.tcx, resolved, tuple) {
+                report_tuple_pattern_mismatch(self.display_cx(), err, span);
+            }
+            let error = self.tcx.error();
+            for &elem in elems {
                 self.check_pat(elem, error, mode);
             }
+            return error;
+        }
+
+        let suffix_count = elems.len() - rest_index - 1;
+        for (index, &elem) in elems.iter().enumerate() {
+            if matches!(self.hir.pat(elem).kind, PatKind::Rest) {
+                continue;
+            }
+            let tuple_index = if index < rest_index {
+                index
+            } else {
+                tuple_elems.len() - suffix_count + (index - rest_index - 1)
+            };
+            self.check_pat(elem, tuple_elems[tuple_index], mode);
+        }
+        expected
+    }
+
+    fn check_struct_pat(
+        &mut self,
+        expected: Ty,
+        id: HirId,
+        path: &'hir Path,
+        fields: &'hir [PayloadField],
+        _has_rest: bool,
+        mode: BindingMode,
+    ) -> Ty {
+        let (owner, span) = (id.owner, self.hir.pat(id).span);
+        let def = match path.res {
+            Res::Type(Type::Def(TyDef::Struct(def))) => def,
+            Res::Err => {
+                self.check_failed_struct_fields(fields, mode);
+                return self.tcx.error();
+            }
+            _ => {
+                report_struct_pattern_not_a_struct(self.session, span);
+                self.check_failed_struct_fields(fields, mode);
+                return self.tcx.error();
+            }
+        };
+
+        let struct_node = self.hir.struct_(def);
+        let args: Vec<Ty> = struct_node
+            .generics
+            .iter()
+            .map(|_| self.tcx.next_infer_var())
+            .collect();
+        let struct_ty = self.tcx.mk_adt(def, args);
+        if let Err(err) = self.unifier.unify(&self.tcx, expected, struct_ty) {
+            report_struct_pattern_mismatch(self.display_cx(), err, span);
+            self.check_failed_struct_fields(fields, mode);
             return self.tcx.error();
         }
 
-        for (&elem, &var) in elems.iter().zip(vars.iter()) {
-            self.check_pat(elem, var, mode);
+        let resolved = self.unifier.find_deep(&mut self.tcx, expected);
+        let Some((found_def, declared)) = self.struct_fields(resolved) else {
+            self.check_failed_struct_fields(fields, mode);
+            return self.tcx.error();
+        };
+        debug_assert_eq!(found_def, def);
+
+        let struct_module = self.hir.module_of(def);
+        let mut seen = HashSet::new();
+        for field in fields {
+            if !seen.insert(field.name.text) {
+                report_duplicate_field(self.session, field.name);
+            }
+            match declared
+                .iter()
+                .find(|(name, _, _)| name.text == field.name.text)
+            {
+                Some(&(_, field_id, want)) => {
+                    let visibility = self.hir.field(field_id).visibility;
+                    if !self.is_visible_from(struct_module, owner, visibility) {
+                        report_private_field(self.session, field.name);
+                    }
+                    self.check_pat(field.value, want, mode);
+                }
+                None => {
+                    report_no_field(self.display_cx(), field.name, resolved);
+                    let error = self.tcx.error();
+                    self.check_pat(field.value, error, mode);
+                }
+            }
         }
-        expected
+        resolved
+    }
+
+    fn check_failed_struct_fields(&mut self, fields: &'hir [PayloadField], mode: BindingMode) {
+        let error = self.tcx.error();
+        for field in fields {
+            self.check_pat(field.value, error, mode);
+        }
     }
 
     pub(crate) fn peel_for_pattern(
@@ -248,20 +400,26 @@ impl<'hir> Typeck<'hir> {
             PatKind::Variant { payload, .. } => payload_pats(payload)
                 .iter()
                 .any(|&pat| self.pattern_binds_names(pat)),
-            PatKind::Wildcard | PatKind::Literal(_) | PatKind::Error => false,
+            PatKind::Struct { fields, .. } => fields
+                .iter()
+                .any(|field| self.pattern_binds_names(field.value)),
+            PatKind::Wildcard | PatKind::Literal(_) | PatKind::Rest | PatKind::Error => false,
         }
     }
 
     fn pat_children(&self, id: impl Into<HirId>) -> Vec<HirId> {
         let id = id.into();
         match &self.hir.pat(id).kind {
-            PatKind::Wildcard | PatKind::Binding { .. } | PatKind::Literal(_) | PatKind::Error => {
-                Vec::new()
-            }
+            PatKind::Wildcard
+            | PatKind::Binding { .. }
+            | PatKind::Literal(_)
+            | PatKind::Rest
+            | PatKind::Error => Vec::new(),
             PatKind::Tuple(elems) | PatKind::Or(elems) => {
                 elems.iter().map(|p| (*p).into()).collect()
             }
             PatKind::Variant { payload, .. } => payload_pats(payload),
+            PatKind::Struct { fields, .. } => fields.iter().map(|field| field.value).collect(),
         }
     }
 
@@ -340,15 +498,20 @@ impl<'hir> Typeck<'hir> {
         }
     }
 
-    fn has_irrefutable_arm(&self, arms: &[ArmId]) -> bool {
-        let hir = self.hir;
-        arms.iter()
-            .filter(|&&arm| hir.arm(arm).guard.is_none())
-            .any(|&arm| {
-                flatten_or(hir, hir.pat(hir.arm(arm).pat))
-                    .iter()
-                    .any(|pat| matches!(pat.kind, PatKind::Wildcard | PatKind::Binding { .. }))
+    fn has_irrefutable_arm(&mut self, arms: &[ArmId]) -> bool {
+        let candidates: Vec<HirId> = arms
+            .iter()
+            .filter(|&&arm| self.hir.arm(arm).guard.is_none())
+            .flat_map(|&arm| {
+                flatten_or(self.hir, self.hir.pat(self.hir.arm(arm).pat))
+                    .into_iter()
+                    .map(|pat| HirId::from(pat.hir_id))
+                    .collect::<Vec<_>>()
             })
+            .collect();
+        candidates
+            .into_iter()
+            .any(|pat_id| self.pat_is_irrefutable(pat_id))
     }
 
     fn check_bool_exhaustive(&self, arms: &[ArmId], span: SrcSpan) {
@@ -558,7 +721,7 @@ impl<'hir> Typeck<'hir> {
 fn pat_peels(pat: &Pat) -> bool {
     matches!(
         pat.kind,
-        PatKind::Variant { .. } | PatKind::Tuple(_) | PatKind::Literal(_)
+        PatKind::Variant { .. } | PatKind::Struct { .. } | PatKind::Tuple(_) | PatKind::Literal(_)
     )
 }
 
@@ -968,7 +1131,10 @@ impl<'hir> Typeck<'hir> {
             }
             PatKind::Tuple(elems) => elems.iter().all(|&elem| self.pat_is_irrefutable(elem)),
             PatKind::Or(elems) => elems.iter().any(|&elem| self.pat_is_irrefutable(elem)),
-            PatKind::Error => true,
+            PatKind::Struct { fields, .. } => fields
+                .iter()
+                .all(|field| self.pat_is_irrefutable(field.value)),
+            PatKind::Rest | PatKind::Error => true,
         }
     }
 

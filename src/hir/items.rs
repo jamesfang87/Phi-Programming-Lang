@@ -17,6 +17,7 @@ pub struct Module {
 #[derive(Debug)]
 pub struct Import {
     pub hir_id: HirId,
+    pub visibility: Visibility,
     pub path: AstPath,
     pub glob: bool,
     pub alias: Option<Ident>,

@@ -6,6 +6,7 @@ Import {
     id: NodeId(
         5,
     ),
+    visibility: Private,
     path: Path {
         segments: [
             Ident {
@@ -48,6 +49,7 @@ Import {
     id: NodeId(
         6,
     ),
+    visibility: Private,
     path: Path {
         segments: [
             Ident {

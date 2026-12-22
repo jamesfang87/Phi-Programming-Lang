@@ -92,7 +92,12 @@ fn for_each_binding(hir: &Hir, pat: impl Into<HirId>, f: &mut impl FnMut(HirId, 
                 }
             }
         },
-        PatKind::Wildcard | PatKind::Literal(_) | PatKind::Error => {}
+        PatKind::Struct { fields, .. } => {
+            for field in fields {
+                for_each_binding(hir, field.value, f);
+            }
+        }
+        PatKind::Wildcard | PatKind::Literal(_) | PatKind::Rest | PatKind::Error => {}
     }
 }
 

@@ -305,6 +305,50 @@ fn import_glob_and_alias_are_lowered_into_the_module() {
 }
 
 #[test]
+fn a_public_import_keeps_its_visibility() {
+    let hir = lower_to_hir("public import math::vector;");
+    let import = hir.import(hir.root().imports[0]);
+    assert!(matches!(import.visibility, crate::ast::Visibility::Public));
+}
+
+#[test]
+fn struct_patterns_and_rest_are_lowered() {
+    let hir = lower_to_hir(
+        "struct Point { public x: i32, public y: i32 }
+         fun f(p: Point) { let Point { x, y: other, .. } = p; }",
+    );
+    let f_id = find_value(&hir, hir.root(), "f");
+    let f = hir.function(f_id);
+    let body = hir.block(f.block.unwrap());
+    let StmtKind::Let { pat, .. } = &hir.stmt(body.stmts[0]).kind else {
+        panic!("expected a let statement")
+    };
+    match &hir.pat(*pat).kind {
+        PatKind::Struct {
+            path,
+            fields,
+            has_rest,
+        } => {
+            assert!(matches!(
+                path.res,
+                crate::hir::Res::Type(crate::hir::Type::Def(crate::hir::TyDef::Struct(_)))
+            ));
+            assert!(has_rest);
+            assert_eq!(fields.len(), 2);
+            assert!(matches!(
+                hir.pat(fields[0].value).kind,
+                PatKind::Binding { .. }
+            ));
+            assert!(matches!(
+                hir.pat(fields[1].value).kind,
+                PatKind::Binding { .. }
+            ));
+        }
+        other => panic!("expected a struct pattern, got {other:?}"),
+    }
+}
+
+#[test]
 fn nested_module_declaration_synthesizes_ancestor_modules() {
     let mut unit = parse_src("fun helper() {}");
     let path_span = unit.span;

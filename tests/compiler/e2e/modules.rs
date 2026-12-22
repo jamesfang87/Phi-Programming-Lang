@@ -182,3 +182,66 @@ impl Circle with Shape { fun area(&self) -> i32 { return self.radius * self.radi
         "ok",
     );
 }
+
+#[test]
+fn public_import_re_exports_a_function() {
+    run_project(
+        "public_reexport_function",
+        &[
+            (
+                "src/main.phi",
+                r#"module app;
+import facade::helper;
+fun main() {
+    println(helper(2));
+}
+"#,
+            ),
+            (
+                "src/facade.phi",
+                r#"module facade;
+public import api::helper;
+"#,
+            ),
+            (
+                "src/api.phi",
+                r#"module api;
+public fun helper(x: i32) -> i32 { return x * 5; }
+"#,
+            ),
+        ],
+        "10\n",
+    );
+}
+
+#[test]
+fn public_import_re_exports_a_struct_and_glob() {
+    run_project(
+        "public_reexport_struct_glob",
+        &[
+            (
+                "src/main.phi",
+                r#"module app;
+import facade::*;
+fun main() {
+    let p = Point { x: 3, y: 4 };
+    println(p.x + p.y);
+}
+"#,
+            ),
+            (
+                "src/facade.phi",
+                r#"module facade;
+public import shapes::*;
+"#,
+            ),
+            (
+                "src/shapes.phi",
+                r#"module shapes;
+public struct Point { public x: i32, public y: i32 }
+"#,
+            ),
+        ],
+        "7\n",
+    );
+}

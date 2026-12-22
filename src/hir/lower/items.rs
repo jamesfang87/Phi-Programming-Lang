@@ -137,6 +137,7 @@ impl OwnerLowerer<'_, '_> {
             hir_id,
             Node::Import(Import {
                 hir_id,
+                visibility: imp.visibility,
                 path: imp.path.clone(),
                 glob: imp.glob,
                 alias: imp.alias,

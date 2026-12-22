@@ -450,12 +450,22 @@ pub fn walk_pat<'hir, V: Visitor<'hir>>(v: &mut V, id: HirId) {
                 v.visit_pat(value);
             }
         }
+        PatKind::Struct { path, fields, .. } => {
+            v.visit_path(path);
+            for field in fields {
+                v.visit_pat(field.value);
+            }
+        }
         PatKind::Tuple(elems) | PatKind::Or(elems) => {
             for &elem in elems {
                 v.visit_pat(elem.into());
             }
         }
-        PatKind::Wildcard | PatKind::Binding { .. } | PatKind::Literal(_) | PatKind::Error => {}
+        PatKind::Wildcard
+        | PatKind::Binding { .. }
+        | PatKind::Literal(_)
+        | PatKind::Rest
+        | PatKind::Error => {}
     }
 }
 

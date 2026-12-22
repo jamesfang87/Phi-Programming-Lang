@@ -1,5 +1,5 @@
 module std::prelude;
 
-import std::fmt::Display;
-import std::io::print;
-import std::io::println;
+public import std::fmt::Display;
+public import std::io::print;
+public import std::io::println;

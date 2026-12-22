@@ -12,8 +12,6 @@ pub struct Pat {
 
 #[derive(Clone, Debug)]
 pub enum PatKind {
-    // TODO: no struct patterns (mirrors the `ast::PatKind` gap), so `let Point { x, y }`
-    // never survives lowering even if the parser learned it.
     /// `_`. Matches anything and binds nothing.
     Wildcard,
     /// A plain name. Binds whatever it matches, such as `x` in `let x = ..` or `r` in
@@ -29,8 +27,14 @@ pub enum PatKind {
         variant: Ident,
         payload: Payload, // -> Node::Pat
     },
+    Struct {
+        path: crate::hir::Path,
+        fields: Vec<crate::hir::PayloadField>,
+        has_rest: bool,
+    },
     /// `(a, b, ..)`. Destructures a tuple.
     Tuple(Vec<PatId>),
+    Rest,
     /// Alternatives separated by `|`, such as `1 | 2 | 3`.
     Or(Vec<PatId>),
     /// A pattern that failed to parse. Lowering carries it through rather than aborting.

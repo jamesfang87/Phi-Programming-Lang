@@ -843,3 +843,70 @@ fun main() {
         "abcdef",
     );
 }
+
+#[test]
+fn struct_patterns_and_rest_destructure_fields() {
+    run(
+        "struct_patterns_and_rest",
+        r#"module app;
+struct Point { public x: i32, public y: i32, public z: i32 }
+fun sum(p: Point) -> i32 {
+    let Point { x, y: other, .. } = p;
+    return x + other;
+}
+fun main() {
+    let p = Point { x: 1, y: 2, z: 3 };
+    println(sum(p));
+    let skipped = Point { x: 1, y: 2, z: 3 };
+    let Point { .. } = skipped;
+    let (head, .., tail) = (10, 20, 30, 40);
+    println(head);
+    println(tail);
+    let matched = Point { x: 1, y: 2, z: 3 };
+    match matched {
+        Point { x: 1, .. } => println(100),
+        _ => println(0),
+    }
+}
+"#,
+        "3\n10\n40\n100\n",
+    );
+}
+
+#[test]
+fn struct_patterns_check_field_names_and_types() {
+    run(
+        "struct_patterns_fields",
+        r#"module app;
+struct Point { public x: i32, public y: bool }
+fun main() {
+    let p = Point { x: 1, y: true };
+    let Point { y, x } = p;
+    if y && x == 1 { println("ok"); }
+}
+"#,
+        "ok\n",
+    );
+}
+
+#[test]
+fn struct_patterns_peel_references_and_bind_fields() {
+    run(
+        "struct_patterns_borrowed",
+        r#"module app;
+struct Point { public x: i32, public y: i32 }
+fun sum(p: &Point) -> i32 {
+    let Point { x, y } = p;
+    return *x + *y;
+}
+fun main() {
+    let mut p = Point { x: 1, y: 2 };
+    println(sum(&p));
+    let Point { x, .. } = &mut p;
+    *x = 10;
+    println(p.x);
+}
+"#,
+        "3\n10\n",
+    );
+}

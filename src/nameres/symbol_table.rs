@@ -1,7 +1,7 @@
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
-use crate::ast::{Ast, Ident, Import, Item, ItemKind, NodeId, Path, Symbol, TyKind, Visibility};
+use crate::ast::{Ast, Ident, Import, ItemKind, NodeId, Path, Symbol, TyKind, Visibility};
 use crate::diagnostics::nameres::{
     report_ambiguous_import, report_conflict, report_dyn_not_trait, report_not_found,
     report_private_item, report_self_unavailable,
@@ -55,7 +55,6 @@ pub struct SymbolTable<'ast> {
     self_scopes: Vec<SelfScope>,
     module_scopes: HashMap<NodeId, ModuleScope>,
 
-    item_map: HashMap<NodeId, &'ast Item>,
     preludes: Vec<NodeId>,
     ast: &'ast Ast,
 }
@@ -67,17 +66,48 @@ enum ModuleBinding {
     Module(NodeId),
 }
 
-impl ModuleBinding {
-    fn node_id(self) -> NodeId {
-        match self {
-            ModuleBinding::Function(id) | ModuleBinding::Module(id) => id,
-            ModuleBinding::Type(def) => def.node_id(),
-        }
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ScopedBinding {
+    binding: ModuleBinding,
+    visibility: Visibility,
+}
+
+fn reexported_visibility(import: Visibility, source: Visibility) -> Visibility {
+    match (import, source) {
+        (Visibility::Public, Visibility::Public) => Visibility::Public,
+        _ => Visibility::Private,
     }
 }
 
+fn import_name(import: &Import) -> Ident {
+    import.alias.unwrap_or(
+        *import
+            .path
+            .segments
+            .last()
+            .expect("a path always has at least one segment"),
+    )
+}
+
+enum ImportTarget {
+    Type(TyDefRes, Visibility),
+    Value(NodeId, Visibility),
+    Module(NodeId, Visibility),
+}
+
+enum ImportFailure {
+    Private,
+    NotFound,
+    Ambiguous,
+}
+
+enum ImportResolution {
+    Target(ImportTarget),
+    Failure(ImportFailure),
+}
+
 struct ModuleScope {
-    bindings: HashMap<(Namespace, Symbol), ModuleBinding>,
+    bindings: HashMap<(Namespace, Symbol), ScopedBinding>,
 }
 
 impl ModuleScope {
@@ -93,25 +123,59 @@ impl ModuleScope {
         namespace: Namespace,
         name: Ident,
         binding: ModuleBinding,
+        visibility: Visibility,
     ) {
         match self.bindings.entry((namespace, name.text)) {
             Entry::Occupied(_) => report_conflict(session, name),
             Entry::Vacant(e) => {
-                e.insert(binding);
+                e.insert(ScopedBinding {
+                    binding,
+                    visibility,
+                });
             }
         }
     }
 
-    fn insert_function(&mut self, session: &Session, name: Ident, id: NodeId) {
-        self.insert(session, Namespace::Value, name, ModuleBinding::Function(id));
+    fn insert_function(
+        &mut self,
+        session: &Session,
+        name: Ident,
+        id: NodeId,
+        visibility: Visibility,
+    ) {
+        self.insert(
+            session,
+            Namespace::Value,
+            name,
+            ModuleBinding::Function(id),
+            visibility,
+        );
     }
 
-    fn insert_type(&mut self, session: &Session, name: Ident, def: TyDefRes) {
-        self.insert(session, Namespace::Type, name, ModuleBinding::Type(def));
+    fn insert_type(
+        &mut self,
+        session: &Session,
+        name: Ident,
+        def: TyDefRes,
+        visibility: Visibility,
+    ) {
+        self.insert(
+            session,
+            Namespace::Type,
+            name,
+            ModuleBinding::Type(def),
+            visibility,
+        );
     }
 
-    fn insert_mod(&mut self, session: &Session, name: Ident, id: NodeId) {
-        self.insert(session, Namespace::Module, name, ModuleBinding::Module(id));
+    fn insert_mod(&mut self, session: &Session, name: Ident, id: NodeId, visibility: Visibility) {
+        self.insert(
+            session,
+            Namespace::Module,
+            name,
+            ModuleBinding::Module(id),
+            visibility,
+        );
     }
 }
 
@@ -159,7 +223,6 @@ impl<'ast> SymbolTable<'ast> {
             generic_scopes: Vec::new(),
             self_scopes: Vec::new(),
             module_scopes: HashMap::new(),
-            item_map: HashMap::new(),
             preludes: Vec::new(),
             ast,
         };
@@ -172,17 +235,21 @@ impl<'ast> SymbolTable<'ast> {
 
         let mut scope = ModuleScope::new();
         for item in &module.items {
-            self.item_map.insert(item.id, item);
             match &item.kind {
-                ItemKind::Function(f) => scope.insert_function(self.session, f.name, item.id),
-                ItemKind::Struct(s) => {
-                    scope.insert_type(self.session, s.name, TyDefRes::Struct(item.id))
+                ItemKind::Function(f) => {
+                    scope.insert_function(self.session, f.name, item.id, f.visibility)
                 }
+                ItemKind::Struct(s) => scope.insert_type(
+                    self.session,
+                    s.name,
+                    TyDefRes::Struct(item.id),
+                    s.visibility,
+                ),
                 ItemKind::Enum(e) => {
-                    scope.insert_type(self.session, e.name, TyDefRes::Enum(item.id))
+                    scope.insert_type(self.session, e.name, TyDefRes::Enum(item.id), e.visibility)
                 }
                 ItemKind::Trait(t) => {
-                    scope.insert_type(self.session, t.name, TyDefRes::Trait(item.id))
+                    scope.insert_type(self.session, t.name, TyDefRes::Trait(item.id), t.visibility)
                 }
                 // `impl` blocks are unnamed, so neither namespace can hold them.
                 ItemKind::ImplBlock(_) => {}
@@ -199,7 +266,7 @@ impl<'ast> SymbolTable<'ast> {
                 .segments
                 .last()
                 .expect("a module's path always has at least one segment");
-            scope.insert_mod(self.session, name, child_id);
+            scope.insert_mod(self.session, name, child_id, Visibility::Public);
         }
 
         self.module_scopes.insert(module_id, scope);
@@ -224,15 +291,47 @@ impl<'ast> SymbolTable<'ast> {
             }
         }
 
-        for (module_id, import) in &named {
-            self.resolve_import(*module_id, import);
+        let mut resolved = vec![false; named.len()];
+        loop {
+            let mut progressed = false;
+            for (index, (module_id, import)) in named.iter().enumerate() {
+                if resolved[index] {
+                    continue;
+                }
+                if let ImportResolution::Target(target) =
+                    self.resolve_import_target(*module_id, import)
+                {
+                    self.apply_import_target(*module_id, import, target);
+                    resolved[index] = true;
+                    progressed = true;
+                }
+            }
+            if !progressed {
+                break;
+            }
+        }
+        for (index, (module_id, import)) in named.iter().enumerate() {
+            if resolved[index] {
+                continue;
+            }
+            match self.resolve_import_target(*module_id, import) {
+                ImportResolution::Target(target) => {
+                    self.apply_import_target(*module_id, import, target);
+                }
+                ImportResolution::Failure(failure) => self.report_import_failure(import, failure),
+            }
         }
 
         let root = self.ast.root_id();
         let globs: Vec<(NodeId, Import, Option<NodeId>)> = globs
             .into_iter()
             .map(|(module_id, import)| {
-                let source = self.resolve_import_mod_path(root, &import.path);
+                let source = self
+                    .resolve_import_mod_path(module_id, root, &import.path)
+                    .and_then(|(owner, id, visibility)| {
+                        self.is_visible_from(module_id, owner, visibility)
+                            .then_some(id)
+                    });
                 if source.is_none() {
                     let suggestions = self.suggest_import_names(&import.path);
                     report_not_found(
@@ -263,73 +362,89 @@ impl<'ast> SymbolTable<'ast> {
         }
     }
 
-    fn resolve_import(&mut self, importing_module: NodeId, import: &Import) {
-        // TODO: imports are always module-private (`Import` carries no `Visibility`, and the
-        // parser accepts no `public import`), so re-exports are impossible. Real crates need
-        // `pub import` to re-export items and build a public API facade.
+    fn resolve_import_target(&self, importing_module: NodeId, import: &Import) -> ImportResolution {
         let root = self.ast.root_id();
-
-        let name = import.alias.unwrap_or(
-            *import
-                .path
-                .segments
-                .last()
-                .expect("a path always has at least one segment"),
-        );
-
         let mut private_hit = false;
-        let type_res =
-            self.resolve_import_type_path(root, &import.path)
-                .and_then(|(module, def)| {
-                    if self.is_visible_from(
-                        importing_module,
-                        module,
-                        self.visibility(def.node_id()),
-                    ) {
-                        Some(def)
-                    } else {
-                        private_hit = true;
-                        None
-                    }
-                });
-        let val_res =
-            self.resolve_import_value_path(root, &import.path)
-                .and_then(|(module, id)| {
-                    if self.is_visible_from(importing_module, module, self.visibility(id)) {
-                        Some(id)
-                    } else {
-                        private_hit = true;
-                        None
-                    }
-                });
-        let mod_res = self.resolve_import_mod_path(root, &import.path);
-
-        if type_res.is_none() && val_res.is_none() && mod_res.is_none() && private_hit {
-            report_private_item(self.session, name);
-            return;
-        }
+        let type_res = self
+            .resolve_import_type_path(importing_module, root, &import.path)
+            .and_then(|(module, def, visibility)| {
+                if self.is_visible_from(importing_module, module, visibility) {
+                    Some((def, visibility))
+                } else {
+                    private_hit = true;
+                    None
+                }
+            });
+        let val_res = self
+            .resolve_import_value_path(importing_module, root, &import.path)
+            .and_then(|(module, id, visibility)| {
+                if self.is_visible_from(importing_module, module, visibility) {
+                    Some((id, visibility))
+                } else {
+                    private_hit = true;
+                    None
+                }
+            });
+        let mod_res = self
+            .resolve_import_mod_path(importing_module, root, &import.path)
+            .and_then(|(module, id, visibility)| {
+                if self.is_visible_from(importing_module, module, visibility) {
+                    Some((id, visibility))
+                } else {
+                    private_hit = true;
+                    None
+                }
+            });
 
         match (type_res, val_res, mod_res) {
-            (Some(def), None, None) => self
-                .module_scopes
-                .get_mut(&importing_module)
-                .unwrap()
-                .insert_type(self.session, name, def),
-            (None, Some(id), None) => self
-                .module_scopes
-                .get_mut(&importing_module)
-                .unwrap()
-                .insert_function(self.session, name, id),
-            (None, None, Some(id)) => self
-                .module_scopes
-                .get_mut(&importing_module)
-                .unwrap()
-                .insert_mod(self.session, name, id),
-            (None, None, None) => {
+            (Some((def, source)), None, None) => ImportResolution::Target(ImportTarget::Type(
+                def,
+                reexported_visibility(import.visibility, source),
+            )),
+            (None, Some((id, source)), None) => ImportResolution::Target(ImportTarget::Value(
+                id,
+                reexported_visibility(import.visibility, source),
+            )),
+            (None, None, Some((id, source))) => ImportResolution::Target(ImportTarget::Module(
+                id,
+                reexported_visibility(import.visibility, source),
+            )),
+            (None, None, None) if private_hit => ImportResolution::Failure(ImportFailure::Private),
+            (None, None, None) => ImportResolution::Failure(ImportFailure::NotFound),
+            _ => ImportResolution::Failure(ImportFailure::Ambiguous),
+        }
+    }
+
+    fn apply_import_target(
+        &mut self,
+        importing_module: NodeId,
+        import: &Import,
+        target: ImportTarget,
+    ) {
+        let name = import_name(import);
+        let scope = self.module_scopes.get_mut(&importing_module).unwrap();
+        match target {
+            ImportTarget::Type(def, visibility) => {
+                scope.insert_type(self.session, name, def, visibility)
+            }
+            ImportTarget::Value(id, visibility) => {
+                scope.insert_function(self.session, name, id, visibility)
+            }
+            ImportTarget::Module(id, visibility) => {
+                scope.insert_mod(self.session, name, id, visibility)
+            }
+        }
+    }
+
+    fn report_import_failure(&self, import: &Import, failure: ImportFailure) {
+        let name = import_name(import);
+        match failure {
+            ImportFailure::Private => report_private_item(self.session, name),
+            ImportFailure::NotFound => {
                 let suggestions = self.suggest_import_names(&import.path);
                 report_not_found(self.session, name, &suggestions);
             }
-            _ => report_ambiguous_import(self.session, name),
+            ImportFailure::Ambiguous => report_ambiguous_import(self.session, name),
         }
     }
 
@@ -353,21 +468,15 @@ impl<'ast> SymbolTable<'ast> {
             span: import.span,
         };
 
-        for ((namespace, text), binding) in bindings {
-            if namespace != Namespace::Module
-                && !self.is_visible_from(into, source, self.visibility(binding.node_id()))
-            {
+        for ((namespace, text), entry) in bindings {
+            if !self.is_visible_from(into, source, entry.visibility) {
                 continue;
             }
-            let existing = match namespace {
-                Namespace::Value => self
-                    .lookup_function(into, text)
-                    .map(ModuleBinding::Function),
-                Namespace::Type => self.lookup_type(into, text).map(ModuleBinding::Type),
-                Namespace::Module => self.lookup_mod(into, text).map(ModuleBinding::Module),
-            };
+            let existing = self
+                .lookup_binding(into, namespace, text)
+                .map(|existing| existing.binding);
             match existing {
-                Some(existing) if existing == binding => {}
+                Some(existing) if existing == entry.binding => {}
                 Some(_) => {
                     if reported.insert((into, text, namespace)) {
                         report_conflict(self.session, ident(text));
@@ -378,7 +487,8 @@ impl<'ast> SymbolTable<'ast> {
                         self.session,
                         namespace,
                         ident(text),
-                        binding,
+                        entry.binding,
+                        reexported_visibility(import.visibility, entry.visibility),
                     );
                     changed = true;
                 }
@@ -388,23 +498,40 @@ impl<'ast> SymbolTable<'ast> {
         changed
     }
 
-    fn resolve_import_value_path(&self, base: NodeId, path: &Path) -> Option<(NodeId, NodeId)> {
+    fn resolve_import_value_path(
+        &self,
+        from: NodeId,
+        base: NodeId,
+        path: &Path,
+    ) -> Option<(NodeId, NodeId, Visibility)> {
         let (name, modules) = path.segments.split_last()?;
-        let module = self.walk_modules(base, modules)?;
-        self.lookup_function(module, name.text)
-            .map(|id| (module, id))
+        let module = self.walk_modules_from(from, base, modules)?;
+        self.lookup_function_binding(module, name.text)
+            .map(|(id, visibility)| (module, id, visibility))
     }
 
-    fn resolve_import_type_path(&self, base: NodeId, path: &Path) -> Option<(NodeId, TyDefRes)> {
+    fn resolve_import_type_path(
+        &self,
+        from: NodeId,
+        base: NodeId,
+        path: &Path,
+    ) -> Option<(NodeId, TyDefRes, Visibility)> {
         let (name, modules) = path.segments.split_last()?;
-        let module = self.walk_modules(base, modules)?;
-        self.lookup_type(module, name.text).map(|def| (module, def))
+        let module = self.walk_modules_from(from, base, modules)?;
+        self.lookup_type_binding(module, name.text)
+            .map(|(def, visibility)| (module, def, visibility))
     }
 
-    fn resolve_import_mod_path(&self, base: NodeId, path: &Path) -> Option<NodeId> {
+    fn resolve_import_mod_path(
+        &self,
+        from: NodeId,
+        base: NodeId,
+        path: &Path,
+    ) -> Option<(NodeId, NodeId, Visibility)> {
         let (name, modules) = path.segments.split_last()?;
-        let module = self.walk_modules(base, modules)?;
-        self.lookup_mod(module, name.text)
+        let module = self.walk_modules_from(from, base, modules)?;
+        self.lookup_mod_binding(module, name.text)
+            .map(|(id, visibility)| (module, id, visibility))
     }
 
     //-------------------------------------------------------------------------
@@ -443,9 +570,9 @@ impl<'ast> SymbolTable<'ast> {
         }
 
         self.in_module_chain(from, |base| {
-            let module = self.walk_modules(base, prefix)?;
-            let id = self.lookup_function(module, last.text)?;
-            self.is_visible_from(from, module, self.visibility(id))
+            let module = self.walk_modules_from(from, base, prefix)?;
+            let (id, visibility) = self.lookup_function_binding(module, last.text)?;
+            self.is_visible_from(from, module, visibility)
                 .then_some(Res::Function(id))
         })
     }
@@ -514,9 +641,9 @@ impl<'ast> SymbolTable<'ast> {
         }
 
         self.in_module_chain(from, |base| {
-            let module = self.walk_modules(base, prefix)?;
-            let def = self.lookup_type(module, last.text)?;
-            self.is_visible_from(from, module, self.visibility(def.node_id()))
+            let module = self.walk_modules_from(from, base, prefix)?;
+            let (def, visibility) = self.lookup_type_binding(module, last.text)?;
+            self.is_visible_from(from, module, visibility)
                 .then_some(TypeRes::Def(def))
         })
     }
@@ -608,57 +735,62 @@ impl<'ast> SymbolTable<'ast> {
 
     //-------------------------------------------------------------------------
 
-    pub fn lookup_function(&self, module: NodeId, name: Symbol) -> Option<NodeId> {
-        match self
-            .module_scopes
+    fn lookup_binding(
+        &self,
+        module: NodeId,
+        namespace: Namespace,
+        name: Symbol,
+    ) -> Option<ScopedBinding> {
+        self.module_scopes
             .get(&module)?
             .bindings
-            .get(&(Namespace::Value, name))
-        {
-            Some(ModuleBinding::Function(id)) => Some(*id),
+            .get(&(namespace, name))
+            .copied()
+    }
+
+    fn lookup_function_binding(
+        &self,
+        module: NodeId,
+        name: Symbol,
+    ) -> Option<(NodeId, Visibility)> {
+        let entry = self.lookup_binding(module, Namespace::Value, name)?;
+        match entry.binding {
+            ModuleBinding::Function(id) => Some((id, entry.visibility)),
             _ => None,
         }
     }
 
-    pub fn lookup_type(&self, module: NodeId, name: Symbol) -> Option<TyDefRes> {
-        match self
-            .module_scopes
-            .get(&module)?
-            .bindings
-            .get(&(Namespace::Type, name))
-        {
-            Some(ModuleBinding::Type(def)) => Some(*def),
+    fn lookup_type_binding(&self, module: NodeId, name: Symbol) -> Option<(TyDefRes, Visibility)> {
+        let entry = self.lookup_binding(module, Namespace::Type, name)?;
+        match entry.binding {
+            ModuleBinding::Type(def) => Some((def, entry.visibility)),
             _ => None,
         }
+    }
+
+    fn lookup_mod_binding(&self, module: NodeId, name: Symbol) -> Option<(NodeId, Visibility)> {
+        let entry = self.lookup_binding(module, Namespace::Module, name)?;
+        match entry.binding {
+            ModuleBinding::Module(id) => Some((id, entry.visibility)),
+            _ => None,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn lookup_function(&self, module: NodeId, name: Symbol) -> Option<NodeId> {
+        self.lookup_function_binding(module, name).map(|(id, _)| id)
+    }
+
+    #[cfg(test)]
+    pub fn lookup_type(&self, module: NodeId, name: Symbol) -> Option<TyDefRes> {
+        self.lookup_type_binding(module, name).map(|(def, _)| def)
     }
 
     pub fn lookup_mod(&self, module: NodeId, name: Symbol) -> Option<NodeId> {
-        match self
-            .module_scopes
-            .get(&module)?
-            .bindings
-            .get(&(Namespace::Module, name))
-        {
-            Some(ModuleBinding::Module(id)) => Some(*id),
-            _ => None,
-        }
+        self.lookup_mod_binding(module, name).map(|(id, _)| id)
     }
 
     //-------------------------------------------------------------------------
-
-    fn item(&self, id: NodeId) -> Option<&'ast Item> {
-        self.item_map.get(&id).copied()
-    }
-
-    fn visibility(&self, id: NodeId) -> Visibility {
-        match self.item(id).map(|item| &item.kind) {
-            Some(ItemKind::Function(f)) => f.visibility,
-            Some(ItemKind::Struct(s)) => s.visibility,
-            Some(ItemKind::Enum(e)) => e.visibility,
-            Some(ItemKind::Trait(t)) => t.visibility,
-            _ => Visibility::Public,
-        }
-    }
 
     fn is_visible_from(&self, from: NodeId, owner: NodeId, visibility: Visibility) -> bool {
         match visibility {
@@ -667,10 +799,14 @@ impl<'ast> SymbolTable<'ast> {
         }
     }
 
-    fn walk_modules(&self, base: NodeId, segments: &[Ident]) -> Option<NodeId> {
+    fn walk_modules_from(&self, from: NodeId, base: NodeId, segments: &[Ident]) -> Option<NodeId> {
         let mut current = base;
         for segment in segments {
-            current = self.lookup_mod(current, segment.text)?;
+            let (next, visibility) = self.lookup_mod_binding(current, segment.text)?;
+            if !self.is_visible_from(from, current, visibility) {
+                return None;
+            }
+            current = next;
         }
         Some(current)
     }
@@ -746,7 +882,7 @@ impl<'ast> SymbolTable<'ast> {
         prefix: &[Ident],
         namespace: Namespace,
     ) -> Vec<String> {
-        match self.in_module_chain(from, |base| self.walk_modules(base, prefix)) {
+        match self.in_module_chain(from, |base| self.walk_modules_from(from, base, prefix)) {
             Some(module) => self.module_names(from, module, namespace),
             None => Vec::new(),
         }
@@ -770,10 +906,7 @@ impl<'ast> SymbolTable<'ast> {
             .bindings
             .iter()
             .filter(|((bound_namespace, _), _)| *bound_namespace == namespace)
-            .filter(|(_, binding)| match namespace {
-                Namespace::Module => true,
-                _ => self.is_visible_from(from, module, self.visibility(binding.node_id())),
-            })
+            .filter(|(_, entry)| self.is_visible_from(from, module, entry.visibility))
             .map(|((_, name), _)| self.session.resolve(*name).to_string())
             .collect()
     }

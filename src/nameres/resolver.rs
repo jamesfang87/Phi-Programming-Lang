@@ -484,6 +484,12 @@ impl<'ast> Visitor<'ast> for Resolver<'ast> {
                 self.visit_pat_payload(payload);
                 return;
             }
+            PatKind::Struct { path, fields, .. } => {
+                let res = self.table.lookup_type_path(self.current_module, path);
+                self.results.record(pat.id, path.clone(), res);
+                self.visit_record_pat_fields(fields);
+                return;
+            }
             _ => {}
         }
         visit::walk_pat(self, pat);

@@ -1377,7 +1377,7 @@ fn a_glob_import_does_not_copy_a_private_name() {
 fn a_glob_import_sees_names_a_later_glob_brings_in() {
     let ast = ast_from_files(&[
         "module a; import b::*;",
-        "module b; import c::*;",
+        "module b; public import c::*;",
         "module c; public fun f() {}",
     ]);
     let table = SymbolTable::new(crate::testing::session(), &ast);
@@ -1620,5 +1620,49 @@ fn an_enum_variant_may_reference_its_own_enum_through_a_reference() {
     assert!(
         non_lang_item_diags(&diags).is_empty(),
         "unexpected diagnostics: {diags:?}"
+    );
+}
+
+#[test]
+fn a_public_import_re_exports_a_function_to_another_module() {
+    let ast = ast_from_files(&[
+        "module app; import facade::helper; fun f() { helper(); }",
+        "module facade; public import api::helper;",
+        "module api; public fun helper() {}",
+    ]);
+    let (_, diags) = with_diags(|| resolve(crate::testing::session(), &ast));
+    assert!(
+        non_lang_item_diags(&diags).is_empty(),
+        "unexpected diagnostics for a public re-export: {diags:?}"
+    );
+}
+
+#[test]
+fn a_private_import_is_not_re_exported() {
+    let ast = ast_from_files(&[
+        "module facade; import api::helper;",
+        "module app; import facade::helper; fun f() { helper(); }",
+        "module api; public fun helper() {}",
+    ]);
+    let (_, diags) = with_diags(|| resolve(crate::testing::session(), &ast));
+    assert!(
+        non_lang_item_diags(&diags)
+            .iter()
+            .any(|d| d.message.contains("cannot find `helper`")),
+        "expected the private import not to be re-exported: {diags:?}"
+    );
+}
+
+#[test]
+fn a_public_glob_import_re_exports_every_public_name() {
+    let ast = ast_from_files(&[
+        "module app; import facade::*; fun f() { helper(); }",
+        "module facade; public import api::*;",
+        "module api; public fun helper() {}",
+    ]);
+    let (_, diags) = with_diags(|| resolve(crate::testing::session(), &ast));
+    assert!(
+        non_lang_item_diags(&diags).is_empty(),
+        "unexpected diagnostics for a public glob re-export: {diags:?}"
     );
 }

@@ -414,12 +414,23 @@ pub fn walk_pat<'ast, V: Visitor<'ast>>(v: &mut V, pat: &'ast Pat) {
                 v.visit_pat(value);
             }
         }
+        PatKind::Struct { fields, .. } => {
+            for field in fields {
+                if let Some(value) = &field.value {
+                    v.visit_pat(value);
+                }
+            }
+        }
         PatKind::Tuple(elems) | PatKind::Or(elems) => {
             for elem in elems {
                 v.visit_pat(elem);
             }
         }
-        PatKind::Wildcard | PatKind::Binding(_) | PatKind::Literal(_) | PatKind::Error => {}
+        PatKind::Wildcard
+        | PatKind::Binding(_)
+        | PatKind::Literal(_)
+        | PatKind::Rest
+        | PatKind::Error => {}
     }
 }
 

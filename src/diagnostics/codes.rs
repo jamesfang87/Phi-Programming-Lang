@@ -164,6 +164,8 @@ pub const WRITE_THROUGH_SHARED_REF: &str = "E0372";
 
 pub const RETURNED_LOCAL_REFERENCE: &str = "E0373";
 
+pub const STRUCT_PATTERN_NOT_A_STRUCT: &str = "E0374";
+
 pub const NO_METHOD: &str = "E0401";
 
 pub const WRONG_ARG_COUNT: &str = "E0402";

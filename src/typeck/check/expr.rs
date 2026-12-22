@@ -2434,7 +2434,7 @@ mod tests {
 
     const OPTION_AND_RANGE: [&str; 3] = [
         "module core::option; public enum Option<T> { some: T, none }",
-        "module core::prelude; import core::option::Option;",
+        "module core::prelude; public import core::option::Option;",
         "module std::range;
          public struct Range<T> {
              public left: Option<T>,

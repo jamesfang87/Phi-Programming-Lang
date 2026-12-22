@@ -16,7 +16,9 @@ impl<'s> Parser<'s> {
                     self.pattern_wildcard_parser(),
                     self.pattern_literal_parser(),
                     self.pattern_tuple_parser(pattern.clone()),
-                    self.pattern_variant_parser(pattern),
+                    self.pattern_variant_parser(pattern.clone()),
+                    self.pattern_struct_parser(pattern),
+                    self.pattern_rest_parser(),
                     self.pattern_binding_parser(),
                 ))
                 .labelled("a pattern")
@@ -134,13 +136,19 @@ impl<'s> Parser<'s> {
                 .map(|(inner, close_tok)| (Payload::Single(Box::new(inner)), close_tok.span)),
             self.kind(TokenKind::OpenBrace)
                 .ignore_then(
-                    self.pattern_payload_field_parser(pattern)
-                        .separated_by(self.kind(TokenKind::Comma))
-                        .allow_trailing()
-                        .collect::<Vec<_>>(),
+                    choice((
+                        self.kind(TokenKind::ExclRange).map(|_| None),
+                        self.pattern_payload_field_parser(pattern).map(Some),
+                    ))
+                    .separated_by(self.kind(TokenKind::Comma))
+                    .allow_trailing()
+                    .collect::<Vec<_>>(),
                 )
                 .then(self.kind(TokenKind::CloseBrace))
-                .map(|(fields, close_tok)| (Payload::Record(fields), close_tok.span)),
+                .map(|(fields, close_tok)| {
+                    let fields = fields.into_iter().flatten().collect();
+                    (Payload::Record(fields), close_tok.span)
+                }),
         ))
         .boxed()
     }
@@ -157,6 +165,51 @@ impl<'s> Parser<'s> {
                 };
                 Pat::new(self.session, PatKind::Variant { variant, payload }, span)
             })
+            .boxed()
+    }
+
+    fn pattern_struct_parser<'a>(&'a self, pattern: BoxedP<'a, Pat>) -> BoxedP<'a, Pat> {
+        let item = choice((
+            self.kind(TokenKind::ExclRange).map(|_| None),
+            self.pattern_payload_field_parser(pattern).map(Some),
+        ));
+
+        self.path_parser()
+            .then(
+                self.kind(TokenKind::OpenBrace)
+                    .ignore_then(
+                        item.separated_by(self.kind(TokenKind::Comma))
+                            .allow_trailing()
+                            .collect::<Vec<_>>(),
+                    )
+                    .then(self.kind(TokenKind::CloseBrace)),
+            )
+            .map(|(path, (items, close_tok))| {
+                let mut fields = Vec::new();
+                let mut has_rest = false;
+                for item in items {
+                    match item {
+                        Some(field) => fields.push(field),
+                        None => has_rest = true,
+                    }
+                }
+                let span = path.span().merge(close_tok.span);
+                Pat::new(
+                    self.session,
+                    PatKind::Struct {
+                        path,
+                        fields,
+                        has_rest,
+                    },
+                    span,
+                )
+            })
+            .boxed()
+    }
+
+    fn pattern_rest_parser<'a>(&'a self) -> BoxedP<'a, Pat> {
+        self.kind(TokenKind::ExclRange)
+            .map(|t: Token| Pat::new(self.session, PatKind::Rest, t.span))
             .boxed()
     }
 
@@ -420,5 +473,79 @@ mod tests {
             matches!(pat.kind, PatKind::Binding(_)),
             "expected `(x)` to parse as a binding, got {pat:?}"
         );
+    }
+
+    #[test]
+    fn parses_record_variant_pattern_with_rest() {
+        let pat = parse_pattern(".square { l, .. }");
+        match &pat.kind {
+            PatKind::Variant { variant, payload } => {
+                assert_eq!(crate::testing::resolve(variant.text), "square");
+                let fields = record(payload);
+                assert_eq!(fields.len(), 1);
+                assert_eq!(crate::testing::resolve(fields[0].name.text), "l");
+            }
+            other => panic!("expected a variant pattern, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_struct_pattern_with_named_fields_and_rest() {
+        let pat = parse_pattern("Point { x, y: other, .. }");
+        match &pat.kind {
+            PatKind::Struct {
+                path,
+                fields,
+                has_rest,
+            } => {
+                assert_eq!(crate::testing::resolve(path.segments[0].text), "Point");
+                assert!(has_rest);
+                assert_eq!(fields.len(), 2);
+                assert_eq!(crate::testing::resolve(fields[0].name.text), "x");
+                assert!(fields[0].value.is_none());
+                assert_eq!(crate::testing::resolve(fields[1].name.text), "y");
+                match &fields[1].value.as_ref().expect("`y:` has a pattern").kind {
+                    PatKind::Binding(name) => {
+                        assert_eq!(crate::testing::resolve(name.text), "other")
+                    }
+                    other => panic!("expected a binding, got {other:?}"),
+                }
+            }
+            other => panic!("expected a struct pattern, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_struct_pattern_with_only_rest() {
+        let pat = parse_pattern("Point { .. }");
+        match &pat.kind {
+            PatKind::Struct {
+                fields, has_rest, ..
+            } => {
+                assert!(fields.is_empty());
+                assert!(has_rest);
+            }
+            other => panic!("expected a struct pattern, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_tuple_pattern_with_rest() {
+        let pat = parse_pattern("(head, .., tail)");
+        match &pat.kind {
+            PatKind::Tuple(elems) => {
+                assert_eq!(elems.len(), 3);
+                assert!(matches!(elems[0].kind, PatKind::Binding(_)));
+                assert!(matches!(elems[1].kind, PatKind::Rest));
+                assert!(matches!(elems[2].kind, PatKind::Binding(_)));
+            }
+            other => panic!("expected a tuple pattern, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_rest_pattern() {
+        let pat = parse_pattern("..");
+        assert!(matches!(pat.kind, PatKind::Rest));
     }
 }

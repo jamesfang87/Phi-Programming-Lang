@@ -84,9 +84,6 @@ pub struct Config {
 struct Manifest {
     project: ManifestProject,
     profile: Option<ManifestProfile>,
-    // TODO: `Phi.toml` has no `[dependencies]` table, so a project cannot depend on
-    // other packages/versions. Real projects need dependency resolution (even if v1 only
-    // supports local path dependencies), otherwise every program is a single crate.
 }
 
 #[derive(Deserialize)]

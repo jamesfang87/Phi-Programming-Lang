@@ -184,13 +184,22 @@ impl<'a> BodyLowerCtx<'a> {
                 self.restore_payload_bindings(ty, variant_idx, payload, payload_place, span);
             }
             PatKind::Tuple(elems) => {
-                for (index, &elem) in elems.iter().enumerate() {
+                for (elem, index) in self.tuple_pat_positions(pat_id, elems) {
                     let mut elem_place = place.clone();
-                    elem_place.projections.push(Projection::Field(index as u32));
+                    elem_place.projections.push(Projection::Field(index));
                     self.restore_pat_bindings(elem, elem_place, span);
                 }
             }
-            PatKind::Or(_) => {}
+            PatKind::Struct { fields, .. } => {
+                let ty = self.pat_ty(pat_id);
+                for field in fields {
+                    let index = self.find_field_index(ty, field.name.text);
+                    let mut field_place = place.clone();
+                    field_place.projections.push(Projection::Field(index));
+                    self.restore_pat_bindings(field.value, field_place, span);
+                }
+            }
+            PatKind::Or(_) | PatKind::Rest => {}
             PatKind::Error => unreachable!("a fully type-checked body contains no PatKind::Error"),
         }
     }
@@ -250,8 +259,18 @@ impl<'a> BodyLowerCtx<'a> {
             PatKind::Variant { variant, payload } => {
                 self.test_variant_pat(pat_id, *variant, payload, place, fail, span)
             }
-            PatKind::Tuple(elems) => self.test_tuple_pat(elems, place, fail),
+            PatKind::Tuple(elems) => self.test_tuple_pat(pat_id, elems, place, fail),
+            PatKind::Struct { fields, .. } => {
+                let ty = self.pat_ty(pat_id);
+                for field in fields {
+                    let index = self.find_field_index(ty, field.name.text);
+                    let mut field_place = place.clone();
+                    field_place.projections.push(Projection::Field(index));
+                    self.test_pat(field.value, field_place, fail);
+                }
+            }
             PatKind::Or(alternatives) => self.test_or_pat(alternatives, place, fail, span),
+            PatKind::Rest => {}
             PatKind::Error => unreachable!("a fully type-checked body contains no PatKind::Error"),
         }
     }
@@ -357,10 +376,10 @@ impl<'a> BodyLowerCtx<'a> {
         self.test_payload(ty, variant_idx, payload, payload_place, fail);
     }
 
-    fn test_tuple_pat(&mut self, elems: &[PatId], place: Place, fail: BasicBlock) {
-        for (i, &elem) in elems.iter().enumerate() {
+    fn test_tuple_pat(&mut self, pat_id: HirId, elems: &[PatId], place: Place, fail: BasicBlock) {
+        for (elem, index) in self.tuple_pat_positions(pat_id, elems) {
             let mut elem_place = place.clone();
-            elem_place.projections.push(Projection::Field(i as u32));
+            elem_place.projections.push(Projection::Field(index));
             self.test_pat(elem, elem_place, fail);
         }
     }
@@ -405,8 +424,17 @@ impl<'a> BodyLowerCtx<'a> {
             PatKind::Variant { variant, payload } => {
                 self.bind_variant_pat(pat_id, *variant, payload, place)
             }
-            PatKind::Tuple(elems) => self.bind_tuple_pat(elems, place),
-            PatKind::Or(_) => {}
+            PatKind::Tuple(elems) => self.bind_tuple_pat(pat_id, elems, place),
+            PatKind::Struct { fields, .. } => {
+                let ty = self.pat_ty(pat_id);
+                for field in fields {
+                    let index = self.find_field_index(ty, field.name.text);
+                    let mut field_place = place.clone();
+                    field_place.projections.push(Projection::Field(index));
+                    self.bind_pat(field.value, field_place);
+                }
+            }
+            PatKind::Or(_) | PatKind::Rest => {}
             PatKind::Error => unreachable!("a fully type-checked body contains no PatKind::Error"),
         }
     }
@@ -454,12 +482,43 @@ impl<'a> BodyLowerCtx<'a> {
         self.bind_payload(ty, variant_idx, payload, payload_place);
     }
 
-    fn bind_tuple_pat(&mut self, elems: &[PatId], place: Place) {
-        for (i, &elem) in elems.iter().enumerate() {
+    fn bind_tuple_pat(&mut self, pat_id: HirId, elems: &[PatId], place: Place) {
+        for (elem, index) in self.tuple_pat_positions(pat_id, elems) {
             let mut elem_place = place.clone();
-            elem_place.projections.push(Projection::Field(i as u32));
+            elem_place.projections.push(Projection::Field(index));
             self.bind_pat(elem, elem_place);
         }
+    }
+
+    fn tuple_pat_positions(&mut self, pat_id: HirId, elems: &[PatId]) -> Vec<(PatId, u32)> {
+        let ty = self.pat_ty(pat_id);
+        let TyKind::Tuple(tuple_elems) = self.tcx.kind(ty).clone() else {
+            panic!("mir::lower: a tuple pattern's type is not a tuple")
+        };
+        let rest_index = elems
+            .iter()
+            .position(|&elem| matches!(self.hir.pat(elem).kind, PatKind::Rest));
+        let suffix_count = rest_index.map_or(0, |rest| elems.len() - rest - 1);
+        let fixed_count = elems
+            .iter()
+            .filter(|&&elem| !matches!(self.hir.pat(elem).kind, PatKind::Rest))
+            .count();
+        debug_assert!(fixed_count <= tuple_elems.len());
+        elems
+            .iter()
+            .enumerate()
+            .filter_map(|(index, &elem)| {
+                if matches!(self.hir.pat(elem).kind, PatKind::Rest) {
+                    return None;
+                }
+                let position = match rest_index {
+                    None => index,
+                    Some(rest) if index < rest => index,
+                    Some(rest) => tuple_elems.len() - suffix_count + (index - rest - 1),
+                };
+                Some((elem, position as u32))
+            })
+            .collect()
     }
 
     /// Returns `place` with the dereferences `pat_id`'s binding adjustment strips from its

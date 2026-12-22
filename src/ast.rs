@@ -38,7 +38,7 @@ pub struct Module {
 // Utils
 // ===========================================================================
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Visibility {
     Public,
     Private,
@@ -215,10 +215,8 @@ pub struct ModuleHeader {
 
 #[derive(Clone, Debug)]
 pub struct Import {
-    // TODO: `Import` carries no `Visibility`, so `public import foo::Bar;` re-exports are
-    // impossible and every import stays private to its module. Real multi-module programs
-    // need re-exports to build a public API surface.
     pub id: NodeId,
+    pub visibility: Visibility,
     pub path: Path,
     /// This is `true` when the import is a glob import, such as `import math::*;`.
     pub glob: bool,
@@ -786,9 +784,6 @@ impl Pat {
 
 #[derive(Clone, Debug)]
 pub enum PatKind {
-    // TODO: no struct patterns (`Point { x, y }`), `..` rest, or `@` bindings exist -- only
-    // wildcard/binding/literal/variant/tuple/or patterns. Real programs need at least struct
-    // destructuring in `let`/`match`.
     Wildcard,
     Binding(Ident),
     Literal(Literal),
@@ -797,8 +792,14 @@ pub enum PatKind {
         variant: Ident,
         payload: Payload<Pat>,
     },
+    Struct {
+        path: Path,
+        fields: Vec<PayloadField<Pat>>,
+        has_rest: bool,
+    },
     /// A tuple pattern, such as the `(x, y)` in `let (x, y) = point;`.
     Tuple(Vec<Pat>),
+    Rest,
     /// Alternatives separated by `|`, such as `1 | 2 | 3`.
     Or(Vec<Pat>),
     Error,
